@@ -7,6 +7,7 @@ import '../../models/pin.dart';
 import '../../providers/ranking_provider.dart';
 import '../../providers/sport_preference_provider.dart';
 import '../../widgets/common/loading_indicator.dart';
+import '../../widgets/common/pull_down_selector.dart';
 import '../../widgets/ranking/ranking_list_tile.dart';
 
 /// 핀 선택 바텀시트
@@ -103,48 +104,18 @@ class _PinDetailSheetState extends ConsumerState<PinDetailSheet> {
 
           const SizedBox(height: 14),
 
-          // 스포츠 선택 칩 (Wrap으로 여러 줄 표시)
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: allSports.map((sport) {
-              final isSelected = _selectedSport == sport.value;
-              return GestureDetector(
-                onTap: () {
-                  setState(() => _selectedSport = sport.value);
-                },
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 180),
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: isSelected ? AppTheme.primaryColor : const Color(0xFF2A2A2A),
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(
-                      color: isSelected ? AppTheme.primaryColor : const Color(0xFF2A2A2A),
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        sport.icon,
-                        size: 14,
-                        color: isSelected ? Colors.white : AppTheme.textSecondary,
-                      ),
-                      const SizedBox(width: 5),
-                      Text(
-                        sport.label,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: isSelected ? Colors.white : AppTheme.textPrimary,
-                        ),
-                      ),
-                    ],
-                  ),
+          // 스포츠 선택 — 내 랭킹 화면과 동일한 공용 PullDownSelector 사용
+          PullDownSelector<String>(
+            items: [
+              for (final sport in allSports)
+                PullDownSelectorItem<String>(
+                  value: sport.value,
+                  label: sport.label,
+                  icon: sport.icon,
                 ),
-              );
-            }).toList(),
+            ],
+            selected: _selectedSport,
+            onSelected: (value) => setState(() => _selectedSport = value),
           ),
 
           const SizedBox(height: 14),

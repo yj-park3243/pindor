@@ -80,7 +80,7 @@ class SportsProfileScreen extends ConsumerWidget {
             );
           }
 
-          return ListView.builder(
+          return ReorderableListView.builder(
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             padding: EdgeInsets.fromLTRB(
               16,
@@ -89,23 +89,18 @@ class SportsProfileScreen extends ConsumerWidget {
               MediaQuery.of(context).padding.bottom + 100,
             ),
             itemCount: profiles.length,
+            onReorder: (oldIndex, newIndex) {
+              ref
+                  .read(sportsProfilesProvider.notifier)
+                  .reorder(oldIndex, newIndex);
+            },
             itemBuilder: (context, index) {
-              final isFirst = index == 0;
-              final isLast = index == profiles.length - 1;
               return _SportProfileCard(
+                key: ValueKey(profiles[index].id),
+                index: index,
                 profile: profiles[index],
                 onEditMessage: () =>
                     _showEditMessageSheet(context, ref, profiles[index]),
-                onMoveUp: isFirst
-                    ? null
-                    : () => ref
-                        .read(sportsProfilesProvider.notifier)
-                        .moveUp(index),
-                onMoveDown: isLast
-                    ? null
-                    : () => ref
-                        .read(sportsProfilesProvider.notifier)
-                        .moveDown(index),
               );
             },
           );
@@ -361,14 +356,13 @@ class SportsProfileScreen extends ConsumerWidget {
 class _SportProfileCard extends StatelessWidget {
   final SportsProfile profile;
   final VoidCallback onEditMessage;
-  final VoidCallback? onMoveUp;
-  final VoidCallback? onMoveDown;
+  final int index;
 
   const _SportProfileCard({
+    super.key,
     required this.profile,
     required this.onEditMessage,
-    this.onMoveUp,
-    this.onMoveDown,
+    required this.index,
   });
 
   @override
@@ -419,20 +413,13 @@ class _SportProfileCard extends StatelessWidget {
                   color: AppTheme.primaryColor,
                 ),
                 const SizedBox(width: 4),
-                Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _ReorderButton(
-                      icon: Icons.keyboard_arrow_up_rounded,
-                      onTap: onMoveUp,
-                      tooltip: '위로',
-                    ),
-                    _ReorderButton(
-                      icon: Icons.keyboard_arrow_down_rounded,
-                      onTap: onMoveDown,
-                      tooltip: '아래로',
-                    ),
-                  ],
+                ReorderableDragStartListener(
+                  index: index,
+                  child: const Icon(
+                    Icons.drag_handle_rounded,
+                    size: 22,
+                    color: AppTheme.textDisabled,
+                  ),
                 ),
               ],
             ),
@@ -556,34 +543,3 @@ class _Stat extends StatelessWidget {
   }
 }
 
-class _ReorderButton extends StatelessWidget {
-  final IconData icon;
-  final VoidCallback? onTap;
-  final String tooltip;
-
-  const _ReorderButton({
-    required this.icon,
-    required this.onTap,
-    required this.tooltip,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final enabled = onTap != null;
-    return Tooltip(
-      message: tooltip,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(6),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-          child: Icon(
-            icon,
-            size: 20,
-            color: enabled ? AppTheme.textPrimary : AppTheme.textDisabled,
-          ),
-        ),
-      ),
-    );
-  }
-}

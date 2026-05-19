@@ -72,6 +72,20 @@ class SportsProfilesNotifier
     state = AsyncData(next);
   }
 
+  /// 드래그&드롭 reorder (ReorderableListView.onReorder 콜백용)
+  Future<void> reorder(int oldIndex, int newIndex) async {
+    final current = state.value ?? [];
+    if (oldIndex < 0 || oldIndex >= current.length) return;
+    // Flutter의 ReorderableListView는 newIndex가 oldIndex보다 클 때 1을 더해 전달함
+    final adjustedNew = newIndex > oldIndex ? newIndex - 1 : newIndex;
+    if (adjustedNew == oldIndex) return;
+    final next = [...current];
+    final item = next.removeAt(oldIndex);
+    next.insert(adjustedNew, item);
+    await _saveOrder(next.map((p) => p.sportType).toList());
+    state = AsyncData(next);
+  }
+
   /// index 카드를 한 칸 위로 이동
   Future<void> moveUp(int index) async {
     final current = state.value ?? [];

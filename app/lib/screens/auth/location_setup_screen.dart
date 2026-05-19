@@ -38,10 +38,20 @@ class _LocationSetupScreenState extends ConsumerState<LocationSetupScreen> {
   List<Pin>? _lastPins;
   bool _isSubmitting = false;
 
+  // ─── 검색 ───
+  final _searchController = TextEditingController();
+  String _searchQuery = '';
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) => _initLocation());
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
   }
 
   Future<void> _initLocation() async {
@@ -119,7 +129,13 @@ class _LocationSetupScreenState extends ConsumerState<LocationSetupScreen> {
   }
 
   void _onPinTap(Pin pin) {
-    setState(() => _selectedPin = pin);
+    setState(() {
+      _selectedPin = pin;
+      // 검색창에서 선택했을 때 검색 닫기
+      _searchQuery = '';
+      _searchController.clear();
+    });
+    FocusScope.of(context).unfocus();
     _mapController?.updateCamera(
       NCameraUpdate.scrollAndZoomTo(
         target: NLatLng(pin.centerLatitude, pin.centerLongitude),
@@ -129,6 +145,16 @@ class _LocationSetupScreenState extends ConsumerState<LocationSetupScreen> {
     if (_lastPins != null) {
       _addPinMarkers(_lastPins!);
     }
+  }
+
+  /// 검색 쿼리로 핀 목록 필터링 (name + searchKeywords 대상)
+  List<Pin> _filterPins(List<Pin> pins, String query) {
+    final q = query.trim().toLowerCase();
+    if (q.isEmpty) return [];
+    return pins.where((pin) {
+      if (pin.name.toLowerCase().contains(q)) return true;
+      return pin.searchKeywords.any((kw) => kw.toLowerCase().contains(q));
+    }).take(20).toList();
   }
 
   Future<void> _submit() async {
@@ -235,13 +261,73 @@ class _LocationSetupScreenState extends ConsumerState<LocationSetupScreen> {
                 ),
                 const SizedBox(height: 4),
                 const Text(
-                  '지도에서 핀을 탭하면 선택됩니다.',
+                  '지도에서 탭하거나 이름으로 검색하세요.',
                   style: TextStyle(
                     fontSize: 13,
                     color: AppTheme.textSecondary,
                   ),
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 12),
+
+                // 검색 입력창
+                TextField(
+                  controller: _searchController,
+                  decoration: InputDecoration(
+                    hintText: '핀 이름으로 검색',
+                    hintStyle: const TextStyle(
+                      fontSize: 14,
+                      color: AppTheme.textDisabled,
+                    ),
+                    prefixIcon: const Icon(
+                      Icons.search,
+                      size: 20,
+                      color: AppTheme.textSecondary,
+                    ),
+                    suffixIcon: _searchQuery.isNotEmpty
+                        ? IconButton(
+                            icon: const Icon(Icons.clear, size: 18),
+                            color: AppTheme.textSecondary,
+                            onPressed: () => setState(() {
+                              _searchQuery = '';
+                              _searchController.clear();
+                            }),
+                          )
+                        : null,
+                    contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 10),
+                    filled: true,
+                    fillColor: const Color(0xFF1E1E1E),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: const BorderSide(
+                          color: Color(0xFF2A2A2A)),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: const BorderSide(
+                          color: Color(0xFF2A2A2A)),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: BorderSide(
+                          color: AppTheme.primaryColor.withValues(alpha: 0.6)),
+                    ),
+                  ),
+                  style: const TextStyle(fontSize: 14),
+                  onChanged: (v) => setState(() => _searchQuery = v),
+                ),
+
+                // 검색 결과 드롭다운
+                if (_searchQuery.trim().isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  _PinSearchResults(
+                    pins: _filterPins(
+                        pinsAsync.valueOrNull ?? [], _searchQuery),
+                    onSelect: _onPinTap,
+                  ),
+                ],
+
+                const SizedBox(height: 8),
               ],
             ),
           ),
@@ -268,8 +354,9 @@ class _LocationSetupScreenState extends ConsumerState<LocationSetupScreen> {
                         zoom: initialZoom,
                       ),
                       mapType: NMapType.basic,
-                      locationButtonEnable: true,
+                      locationButtonEnable: false,
                       rotationGesturesEnable: false,
+                      minZoom: 6,
                     ),
                     onMapReady: (controller) async {
                       _mapController = controller;
@@ -397,6 +484,88 @@ class _LocationSetupScreenState extends ConsumerState<LocationSetupScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// 핀 검색 결과 리스트
+class _PinSearchResults extends StatelessWidget {
+  final List<Pin> pins;
+  final ValueChanged<Pin> onSelect;
+
+  const _PinSearchResults({required this.pins, required this.onSelect});
+
+  @override
+  Widget build(BuildContext context) {
+    if (pins.isEmpty) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        decoration: BoxDecoration(
+          color: const Color(0xFF1E1E1E),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: const Color(0xFF2A2A2A)),
+        ),
+        child: const Text(
+          '검색 결과가 없습니다.',
+          style: TextStyle(fontSize: 13, color: AppTheme.textDisabled),
+        ),
+      );
+    }
+
+    return Container(
+      constraints: const BoxConstraints(maxHeight: 200),
+      decoration: BoxDecoration(
+        color: const Color(0xFF1E1E1E),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: const Color(0xFF2A2A2A)),
+      ),
+      child: ListView.separated(
+        shrinkWrap: true,
+        padding: EdgeInsets.zero,
+        itemCount: pins.length,
+        separatorBuilder: (_, __) => const Divider(
+          height: 1,
+          color: Color(0xFF2A2A2A),
+          indent: 14,
+          endIndent: 14,
+        ),
+        itemBuilder: (context, i) {
+          final pin = pins[i];
+          return InkWell(
+            onTap: () => onSelect(pin),
+            borderRadius: i == 0
+                ? const BorderRadius.vertical(top: Radius.circular(10))
+                : i == pins.length - 1
+                    ? const BorderRadius.vertical(
+                        bottom: Radius.circular(10))
+                    : BorderRadius.zero,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                  horizontal: 14, vertical: 10),
+              child: Row(
+                children: [
+                  const Icon(Icons.location_on_outlined,
+                      size: 16, color: AppTheme.textSecondary),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      pin.name,
+                      style: const TextStyle(
+                          fontSize: 13, fontWeight: FontWeight.w500),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  Text(
+                    pin.levelDisplayName,
+                    style: const TextStyle(
+                        fontSize: 11, color: AppTheme.textDisabled),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
       ),
     );
   }

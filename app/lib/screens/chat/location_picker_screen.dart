@@ -2,9 +2,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_naver_map/flutter_naver_map.dart';
 import 'package:geocoding/geocoding.dart';
-import 'package:geolocator/geolocator.dart';
 import '../../config/theme.dart';
 import '../../core/utils/location_utils.dart';
+import '../../widgets/map/map_zoom_buttons.dart';
 
 /// 위치 선택 화면
 /// - 네이버 지도 전체화면
@@ -114,9 +114,10 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
               locationButtonEnable: false,
               consumeSymbolTapEvents: false,
               rotationGesturesEnable: false,
+              minZoom: 6,
             ),
             onMapReady: (controller) {
-              _mapController = controller;
+              setState(() => _mapController = controller);
               LocationUtils.hasPermission().then((granted) {
                 if (granted && mounted) {
                   try {
@@ -191,6 +192,13 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
           // 중앙 고정 핀 (지도가 움직여도 항상 화면 중앙에 고정)
           const Center(
             child: _CenterPin(),
+          ),
+
+          // 줌 버튼
+          Positioned(
+            right: 16,
+            bottom: 200,
+            child: MapZoomButtons(mapController: _mapController),
           ),
 
           // 로딩 인디케이터

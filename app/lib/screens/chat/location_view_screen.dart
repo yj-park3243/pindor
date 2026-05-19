@@ -4,6 +4,7 @@ import 'package:flutter_naver_map/flutter_naver_map.dart';
 import '../../config/theme.dart';
 import '../../models/message.dart';
 import '../../widgets/common/app_toast.dart';
+import '../../widgets/map/map_zoom_buttons.dart';
 
 /// 위치 메시지 전체화면 보기
 /// - 전달받은 좌표에 마커 표시
@@ -100,12 +101,20 @@ class _LocationViewScreenState extends State<LocationViewScreen> {
               zoomGesturesEnable: true,
               scrollGesturesEnable: true,
               rotationGesturesEnable: false,
+              minZoom: 6,
             ),
             onMapReady: (controller) {
-              _mapController = controller;
+              setState(() => _mapController = controller);
               _mapReady = true;
               _addMarker();
             },
+          ),
+
+          // 줌 버튼
+          Positioned(
+            right: 16,
+            top: MediaQuery.of(context).size.height * 0.35,
+            child: MapZoomButtons(mapController: _mapController),
           ),
 
           // 하단 주소 복사 버튼

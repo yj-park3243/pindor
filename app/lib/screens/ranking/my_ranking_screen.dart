@@ -1,11 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
-import 'package:pull_down_button/pull_down_button.dart';
 import '../../config/sports.dart';
 import '../../config/theme.dart';
 import '../../models/pin.dart';
-import '../../models/sports_profile.dart';
 import '../../providers/pin_provider.dart';
 import '../../providers/profile_provider.dart';
 import '../../providers/ranking_provider.dart';
@@ -16,6 +14,7 @@ import '../../widgets/common/loading_indicator.dart';
 import '../../widgets/common/error_view.dart';
 
 import '../../widgets/ranking/ranking_list_tile.dart';
+import '../../widgets/common/pull_down_selector.dart';
 
 /// 내 랭킹 화면 — 참여 핀 + 참여 종목 선택 → 해당 핀/종목 랭킹 표시
 class MyRankingScreen extends ConsumerStatefulWidget {
@@ -131,10 +130,23 @@ class _MyRankingScreenState extends ConsumerState<MyRankingScreen> {
                         });
                       }
 
-                      return _PinSelector(
-                        pins: myPins,
-                        selected: _selectedPin,
-                        onSelected: (p) => setState(() => _selectedPin = p),
+                      return PullDownSelector<String>(
+                        items: myPins
+                            .map((p) => PullDownSelectorItem(
+                                  value: p.id,
+                                  label: p.name,
+                                  icon: Icons.location_on_rounded,
+                                ))
+                            .toList(),
+                        selected: _selectedPin?.id,
+                        onSelected: (id) {
+                          final pin =
+                              myPins.firstWhere((p) => p.id == id);
+                          setState(() => _selectedPin = pin);
+                        },
+                        placeholder: '핀 선택',
+                        placeholderIcon: Icons.location_on_rounded,
+                        emptyLabel: '참여한 핀이 없습니다',
                       );
                     },
                   ),
@@ -160,10 +172,19 @@ class _MyRankingScreenState extends ConsumerState<MyRankingScreen> {
                         });
                       }
 
-                      return _SportSelector(
-                        profiles: profiles,
+                      return PullDownSelector<String>(
+                        items: profiles
+                            .map((p) => PullDownSelectorItem(
+                                  value: p.sportType,
+                                  label: sportLabel(p.sportType),
+                                  icon: sportIcon(p.sportType),
+                                ))
+                            .toList(),
                         selected: _selectedSport,
                         onSelected: (s) => setState(() => _selectedSport = s),
+                        placeholder: '종목 선택',
+                        placeholderIcon: Icons.sports_rounded,
+                        emptyLabel: '참여한 종목이 없습니다',
                       );
                     },
                   ),
@@ -190,149 +211,6 @@ class _MyRankingScreenState extends ConsumerState<MyRankingScreen> {
                   ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-/// 핀 선택 PullDown 트리거
-class _PinSelector extends StatelessWidget {
-  final List<Pin> pins;
-  final Pin? selected;
-  final ValueChanged<Pin> onSelected;
-
-  const _PinSelector({
-    required this.pins,
-    required this.selected,
-    required this.onSelected,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final label = selected?.name ?? '핀 선택';
-    return PullDownButton(
-      itemBuilder: (context) {
-        if (pins.isEmpty) {
-          return [
-            const PullDownMenuItem(
-              title: '참여한 핀이 없습니다',
-              enabled: false,
-              onTap: null,
-            ),
-          ];
-        }
-        return [
-          for (final pin in pins)
-            PullDownMenuItem.selectable(
-              title: pin.name,
-              icon: Icons.location_on_rounded,
-              selected: selected?.id == pin.id,
-              onTap: () => onSelected(pin),
-            ),
-        ];
-      },
-      buttonBuilder: (context, showMenu) => _SelectorTrigger(
-        icon: Icons.location_on_rounded,
-        label: label,
-        onTap: showMenu,
-      ),
-    );
-  }
-}
-
-/// 종목 선택 PullDown 트리거
-class _SportSelector extends StatelessWidget {
-  final List<SportsProfile> profiles;
-  final String? selected;
-  final ValueChanged<String> onSelected;
-
-  const _SportSelector({
-    required this.profiles,
-    required this.selected,
-    required this.onSelected,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final label = selected != null ? sportLabel(selected!) : '종목 선택';
-    final icon = selected != null ? sportIcon(selected!) : Icons.sports_rounded;
-    return PullDownButton(
-      itemBuilder: (context) {
-        if (profiles.isEmpty) {
-          return [
-            const PullDownMenuItem(
-              title: '참여한 종목이 없습니다',
-              enabled: false,
-              onTap: null,
-            ),
-          ];
-        }
-        return [
-          for (final profile in profiles)
-            PullDownMenuItem.selectable(
-              title: sportLabel(profile.sportType),
-              icon: sportIcon(profile.sportType),
-              selected: selected == profile.sportType,
-              onTap: () => onSelected(profile.sportType),
-            ),
-        ];
-      },
-      buttonBuilder: (context, showMenu) => _SelectorTrigger(
-        icon: icon,
-        label: label,
-        onTap: showMenu,
-      ),
-    );
-  }
-}
-
-class _SelectorTrigger extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-
-  const _SelectorTrigger({
-    required this.icon,
-    required this.label,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      behavior: HitTestBehavior.opaque,
-      child: Container(
-        height: 40,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        decoration: BoxDecoration(
-          color: const Color(0xFF1E1E1E),
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: const Color(0xFF2A2A2A)),
-        ),
-        child: Row(
-          children: [
-            Icon(icon, size: 16, color: AppTheme.primaryColor),
-            const SizedBox(width: 6),
-            Expanded(
-              child: Text(
-                label,
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: AppTheme.textPrimary,
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-            const Icon(
-              Icons.keyboard_arrow_down_rounded,
-              size: 18,
-              color: AppTheme.textSecondary,
-            ),
-          ],
-        ),
       ),
     );
   }

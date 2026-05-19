@@ -106,64 +106,8 @@ class HomeScreen extends ConsumerWidget {
               // ─── 공지사항 배너 ───
               _PinnedNoticeBanner(),
 
-              // ─── 오늘 대결 버튼 ───
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: GestureDetector(
-                  onTap: () => context.go(AppRoutes.map),
-                  child: Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(18),
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [AppTheme.primaryColor, AppTheme.primaryDark],
-                        begin: Alignment.centerLeft,
-                        end: Alignment.centerRight,
-                      ),
-                      borderRadius: BorderRadius.circular(16),
-                      boxShadow: [
-                        BoxShadow(
-                          color: AppTheme.primaryColor.withOpacity(0.38),
-                          blurRadius: 14,
-                          offset: const Offset(0, 5),
-                        ),
-                      ],
-                    ),
-                    child: const Row(
-                      children: [
-                        Icon(Icons.bolt_rounded,
-                            color: Colors.white, size: 28),
-                        SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                '오늘 대결 나가고 싶다!',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 17,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                              SizedBox(height: 2),
-                              Text(
-                                '핀 기반 즉시 매칭',
-                                style: TextStyle(
-                                  color: Colors.white70,
-                                  fontSize: 13,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Icon(Icons.arrow_forward_ios_rounded,
-                            color: Colors.white70, size: 16),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
+              // ─── 오늘 대결 버튼 / 진행 중 매칭 카드 ───
+              _TodayMatchOrCta(),
 
               const SizedBox(height: 16),
 
@@ -259,7 +203,6 @@ class _MyPinStatusCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final pinAsync = ref.watch(userPrimaryPinProvider);
-    final user = ref.watch(currentUserProvider);
     final selectedSport = ref.watch(sportPreferenceProvider);
 
     return Padding(
@@ -305,11 +248,6 @@ class _MyPinStatusCard extends ConsumerWidget {
               ),
             );
           }
-
-          // 선택된 스포츠에 맞는 프로필 찾기
-          final profile = user?.sportsProfiles
-              .where((p) => p.sportType == selectedSport && p.isActive)
-              .firstOrNull;
 
           final sportDisplayName = sportLabel(selectedSport);
 
@@ -771,24 +709,95 @@ class _PendingAcceptBanner extends ConsumerWidget {
   }
 }
 
-/// 진행 중 매칭(CHAT/CONFIRMED) + 매칭 요청 큐(WAITING) 요약 카드
-/// — 홈 화면에서 한눈에 활성 매칭 상태 파악 + 매칭 탭으로 빠른 진입
-class _ActiveMatchSummary extends ConsumerWidget {
+/// 진행 중 매칭이 있으면 첫 번째 매칭 카드를, 없으면 "오늘 대결" CTA를 표시한다.
+class _TodayMatchOrCta extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final matchListAsync = ref.watch(matchListProvider(null));
-    final requestsAsync = ref.watch(matchRequestProvider);
-
     final activeMatches = matchListAsync.valueOrNull
             ?.where((m) => m.isChat || m.isConfirmed)
             .toList() ??
         const [];
+
+    if (activeMatches.isNotEmpty) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: _ActiveMatchCard(match: activeMatches.first),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: GestureDetector(
+        onTap: () => context.go(AppRoutes.map),
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              colors: [AppTheme.primaryColor, AppTheme.primaryDark],
+              begin: Alignment.centerLeft,
+              end: Alignment.centerRight,
+            ),
+            borderRadius: BorderRadius.circular(16),
+            boxShadow: [
+              BoxShadow(
+                color: AppTheme.primaryColor.withOpacity(0.38),
+                blurRadius: 14,
+                offset: const Offset(0, 5),
+              ),
+            ],
+          ),
+          child: const Row(
+            children: [
+              Icon(Icons.bolt_rounded, color: Colors.white, size: 28),
+              SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '오늘 대결 나가고 싶다!',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 17,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    SizedBox(height: 2),
+                    Text(
+                      '핀 기반 즉시 매칭',
+                      style: TextStyle(
+                        color: Colors.white70,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(Icons.arrow_forward_ios_rounded,
+                  color: Colors.white70, size: 16),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 매칭 요청 큐(WAITING) 요약 카드.
+/// 진행 중 매칭(CHAT/CONFIRMED)은 _TodayMatchOrCta가 담당하므로 여기서는 제외.
+class _ActiveMatchSummary extends ConsumerWidget {
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final requestsAsync = ref.watch(matchRequestProvider);
+
     final waitingRequests = requestsAsync.valueOrNull?.sent
             .where((r) => r.isWaiting)
             .toList() ??
         const [];
 
-    if (activeMatches.isEmpty && waitingRequests.isEmpty) {
+    if (waitingRequests.isEmpty) {
       return const SizedBox.shrink();
     }
 
@@ -796,10 +805,6 @@ class _ActiveMatchSummary extends ConsumerWidget {
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
       child: Column(
         children: [
-          for (final m in activeMatches) ...[
-            _ActiveMatchCard(match: m),
-            const SizedBox(height: 8),
-          ],
           for (final r in waitingRequests) ...[
             _WaitingRequestSummaryCard(request: r),
             const SizedBox(height: 8),

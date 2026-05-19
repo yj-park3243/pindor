@@ -11,6 +11,7 @@ import '../../core/utils/permission_helper.dart';
 import '../../models/pin.dart';
 import '../../providers/pin_provider.dart';
 import '../../widgets/map/sport_marker.dart';
+import '../../widgets/map/map_zoom_buttons.dart';
 import '../../widgets/common/safe_bottom_sheet.dart';
 import '../profile/profile_screen.dart';
 import 'pin_detail_sheet.dart';
@@ -49,6 +50,13 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   }
 
   Future<void> _initLocation() async {
+    // E2E 테스트에선 권한 다이얼로그 차단
+    const isE2E = bool.fromEnvironment('TEST_MODE', defaultValue: false);
+    if (isE2E) {
+      if (mounted) setState(() => _locationDenied = true);
+      return;
+    }
+
     final serviceEnabled = await Geolocator.isLocationServiceEnabled();
     if (!serviceEnabled) {
       if (mounted) setState(() => _locationDenied = true);
@@ -133,13 +141,20 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   }
 
   /// 클러스터 원형 아이콘 Canvas 렌더링
-  /// 레퍼런스 앱 크기(100/120/130/140/160) 대비 1.5배: 150/180/195/210/240
+  /// count < 5: 오렌지(primary), 5 ≤ count < 10: 블루(accept), count ≥ 10: 레드(reject)
   static Future<NOverlayImage> _createClusterIcon(int count) async {
     final cached = _clusterIconCache[count];
     if (cached != null) return cached;
 
-    final double size = count >= 50 ? 240 : (count >= 20 ? 210 : (count >= 10 ? 195 : (count >= 5 ? 180 : 150)));
-    final double fontSize = count >= 50 ? 72 : (count >= 20 ? 66 : (count >= 10 ? 60 : (count >= 5 ? 54 : 48)));
+    final double size = count >= 10 ? 220 : (count >= 5 ? 200 : 175);
+    final double fontSize = count >= 10 ? 68 : (count >= 5 ? 60 : 52);
+
+    // 구간별 색상
+    final Color clusterColor = count >= 10
+        ? AppTheme.rejectColor          // 10개 이상: 레드
+        : (count >= 5
+            ? AppTheme.acceptColor      // 5~9: 블루
+            : AppTheme.primaryColor);   // 1~4: 오렌지
 
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder);
@@ -147,9 +162,9 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     final r = size / 2;
 
     // 외곽 글로우
-    canvas.drawCircle(center, r, Paint()..color = AppTheme.primaryColor.withValues(alpha: 0.25));
+    canvas.drawCircle(center, r, Paint()..color = clusterColor.withValues(alpha: 0.25));
     // 메인 원
-    canvas.drawCircle(center, r - 9, Paint()..color = AppTheme.primaryColor);
+    canvas.drawCircle(center, r - 9, Paint()..color = clusterColor);
 
     // 숫자
     final textPainter = TextPainter(textDirection: ui.TextDirection.ltr, textAlign: TextAlign.center);
@@ -307,16 +322,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       final favoritePin = ref.read(selectedPinProvider);
       if (favoritePin != null) {
         _didAutoNavigateToFavoritePin = true;
-        // 자주가는 핀 위치로 지도만 이동 (상세 페이지는 열지 않음)
+        // 자주 가는 핀 위치로 이동하고 상세 바텀시트 자동 오픈 (세션 1회)
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) {
-            _mapController?.updateCamera(
-              NCameraUpdate.scrollAndZoomTo(
-                target: NLatLng(favoritePin.centerLatitude, favoritePin.centerLongitude),
-                zoom: 14,
-              ),
-            );
-          }
+          if (!mounted) return;
+          _onPinTap(favoritePin);
         });
       }
       // favoritePin이 null이면 _didAutoNavigateToFavoritePin은 false 유지
@@ -398,8 +407,9 @@ class _MapScreenState extends ConsumerState<MapScreen> {
               initialCameraPosition: NCameraPosition(target: initialTarget, zoom: initialZoom),
               mapType: NMapType.navi,
               nightModeEnable: true,
-              locationButtonEnable: true,
+              locationButtonEnable: false,
               rotationGesturesEnable: false,
+              minZoom: 6,
             ),
             onMapReady: (controller) async {
               _mapController = controller;
@@ -413,17 +423,13 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                 debugPrint('[MapScreen] 위치 트래킹 설정 실패: $e');
               }
               if (!mounted) return;
-              // 2) 마커
+              // 2) 마커 (async, 백그라운드에서 진행 — 자동 바텀시트는 _addPinMarkers 내부에서 처리)
               final pins = pinsAsync.valueOrNull;
               if (pins != null && pins.isNotEmpty) _addPinMarkers(pins);
-              // 3) 카메라 강제 — 자주가는 핀이 있으면 거기, 없으면 내 위치
-              if (favoritePin != null && !_didAutoNavigateToFavoritePin) {
-                _didAutoNavigateToFavoritePin = true;
-                controller.updateCamera(NCameraUpdate.scrollAndZoomTo(
-                  target: NLatLng(favoritePin.centerLatitude, favoritePin.centerLongitude),
-                  zoom: 14,
-                ));
-              } else if (_hasLocation) {
+              // 3) 카메라 강제 — favoritePin은 initialCameraPosition에서 이미 처리됨.
+              //    favoritePin이 없을 때만 GPS 위치로 카메라 보정.
+              //    (favoritePin이 있으면 _addPinMarkers가 _onPinTap을 통해 카메라 이동 + 바텀시트 동시 처리)
+              if (favoritePin == null && _hasLocation) {
                 controller.updateCamera(NCameraUpdate.scrollAndZoomTo(target: _currentLocation, zoom: 13));
               }
             },
@@ -578,6 +584,13 @@ class _MapScreenState extends ConsumerState<MapScreen> {
               elevation: 6,
               child: const Icon(Icons.my_location_rounded),
             ),
+          ),
+
+          // 줌 버튼
+          Positioned(
+            right: 16,
+            bottom: 120,
+            child: MapZoomButtons(mapController: _mapController),
           ),
 
           // 핀 개수 표시

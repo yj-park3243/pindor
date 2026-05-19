@@ -625,35 +625,103 @@ class _CreateMatchScreenState extends ConsumerState<CreateMatchScreen> {
               stepNumber: 2,
               title: '매칭 모드',
               icon: Icons.tune_rounded,
-              child: Row(
-                children: [
-                  Icon(
-                    _isCasual ? Icons.handshake_outlined : Icons.leaderboard,
-                    size: 18,
-                    color: _isCasual ? Colors.orange : AppTheme.primaryColor,
-                  ),
-                  const SizedBox(width: 10),
-                  Text(
-                    _isCasual ? '친선 (점수 미반영)' : '랭크 (점수 반영)',
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                      color: _isCasual ? Colors.orange : AppTheme.textPrimary,
+              child: Container(
+                height: 44,
+                padding: const EdgeInsets.all(3),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF2A2A2A),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: GestureDetector(
+                        onTap: () => setState(() {
+                          _isCasual = false;
+                          // 랭크로 전환 시 친선 전용 옵션(OPPOSITE) 자동 리셋
+                          if (_genderPreference == 'OPPOSITE') {
+                            _genderPreference = 'ANY';
+                          }
+                        }),
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 180),
+                          decoration: BoxDecoration(
+                            color: !_isCasual ? AppTheme.primaryColor : Colors.transparent,
+                            borderRadius: BorderRadius.circular(8),
+                            boxShadow: !_isCasual
+                                ? [
+                                    BoxShadow(
+                                      color: AppTheme.primaryColor.withOpacity(0.25),
+                                      blurRadius: 6,
+                                      offset: const Offset(0, 2),
+                                    ),
+                                  ]
+                                : null,
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(
+                                Icons.leaderboard,
+                                size: 15,
+                                color: !_isCasual ? Colors.white : AppTheme.textSecondary,
+                              ),
+                              const SizedBox(width: 5),
+                              Text(
+                                '랭크',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: !_isCasual ? FontWeight.w700 : FontWeight.w500,
+                                  color: !_isCasual ? Colors.white : AppTheme.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                     ),
-                  ),
-                  const Spacer(),
-                  Switch.adaptive(
-                    value: !_isCasual,
-                    onChanged: (v) => setState(() {
-                      _isCasual = !v;
-                      // 랭크로 전환 시 친선 전용 옵션(OPPOSITE) 자동 리셋
-                      if (!_isCasual && _genderPreference == 'OPPOSITE') {
-                        _genderPreference = 'ANY';
-                      }
-                    }),
-                    activeColor: AppTheme.primaryColor,
-                  ),
-                ],
+                    Expanded(
+                      child: GestureDetector(
+                        onTap: () => setState(() => _isCasual = true),
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 180),
+                          decoration: BoxDecoration(
+                            color: _isCasual ? Colors.orange.shade700 : Colors.transparent,
+                            borderRadius: BorderRadius.circular(8),
+                            boxShadow: _isCasual
+                                ? [
+                                    BoxShadow(
+                                      color: Colors.orange.withOpacity(0.25),
+                                      blurRadius: 6,
+                                      offset: const Offset(0, 2),
+                                    ),
+                                  ]
+                                : null,
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(
+                                Icons.handshake_outlined,
+                                size: 15,
+                                color: _isCasual ? Colors.white : AppTheme.textSecondary,
+                              ),
+                              const SizedBox(width: 5),
+                              Text(
+                                '친선',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: _isCasual ? FontWeight.w700 : FontWeight.w500,
+                                  color: _isCasual ? Colors.white : AppTheme.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
 

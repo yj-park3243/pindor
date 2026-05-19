@@ -5,10 +5,10 @@ import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import '../../config/theme.dart';
 import '../../core/network/api_client.dart';
-import '../../core/utils/permission_helper.dart';
 import '../../repositories/support_repository.dart';
 import '../../repositories/upload_repository.dart';
 import '../../widgets/common/app_toast.dart';
+import '../../widgets/common/pull_down_selector.dart';
 
 /// 문의 카테고리 옵션
 const _inquiryCategories = [
@@ -185,21 +185,18 @@ class _InquiryScreenState extends ConsumerState<InquiryScreen> {
                     ),
                   ),
                   const SizedBox(height: 6),
-                  DropdownButtonFormField<String>(
-                    initialValue: _selectedCategory,
-                    decoration: const InputDecoration(
-                      contentPadding:
-                          EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                    ),
+                  PullDownSelector<String>(
                     items: _inquiryCategories
-                        .map((cat) => DropdownMenuItem(
+                        .map((cat) => PullDownSelectorItem(
                               value: cat.$1,
-                              child: Text(cat.$2),
+                              label: cat.$2,
+                              icon: Icons.help_outline_rounded,
                             ))
                         .toList(),
-                    onChanged: (v) {
-                      if (v != null) setState(() => _selectedCategory = v);
-                    },
+                    selected: _selectedCategory,
+                    onSelected: (v) => setState(() => _selectedCategory = v),
+                    placeholder: '문의 유형 선택',
+                    placeholderIcon: Icons.help_outline_rounded,
                   ),
 
                   const SizedBox(height: 14),
