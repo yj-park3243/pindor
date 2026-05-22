@@ -17,6 +17,7 @@ import type { ListNotificationsQuery } from './notification.schema.js';
 const TYPE_TO_SETTING: Record<NotificationType, string> = {
   MATCH_FOUND: 'matchFound',
   MATCH_REQUEST_RECEIVED: 'matchRequest',
+  PIN_MATCH_REQUEST: 'matchRequest',
   MATCH_PENDING_ACCEPT: 'matchFound',
   MATCH_ACCEPTED: 'matchFound',
   MATCH_BOTH_ACCEPTED: 'matchFound',

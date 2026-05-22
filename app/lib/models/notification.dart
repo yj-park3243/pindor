@@ -132,6 +132,8 @@ class NotificationSettings {
   // 캠페인 알림
   final bool inactiveNudge;    // 휴면 알림 받기
   final bool rankDropAlert;    // 랭킹 하락 알림 받기
+  // 매칭 수락 요청 긴급 알람 (강한 진동 + 알람음)
+  final bool urgentMatchAlert;
 
   const NotificationSettings({
     this.chatMessage = true,
@@ -144,6 +146,7 @@ class NotificationSettings {
     this.doNotDisturbEnd,
     this.inactiveNudge = true,
     this.rankDropAlert = true,
+    this.urgentMatchAlert = true,
   });
 
   factory NotificationSettings.fromJson(Map<String, dynamic> json) {
@@ -158,6 +161,7 @@ class NotificationSettings {
       doNotDisturbEnd: json['doNotDisturbEnd'] as String?,
       inactiveNudge: json['inactiveNudge'] as bool? ?? true,
       rankDropAlert: json['rankDropAlert'] as bool? ?? true,
+      urgentMatchAlert: json['urgentMatchAlert'] as bool? ?? true,
     );
   }
 
@@ -172,6 +176,7 @@ class NotificationSettings {
         'doNotDisturbEnd': doNotDisturbEnd,
         'inactiveNudge': inactiveNudge,
         'rankDropAlert': rankDropAlert,
+        'urgentMatchAlert': urgentMatchAlert,
       };
 
   NotificationSettings copyWith({
@@ -185,6 +190,7 @@ class NotificationSettings {
     String? doNotDisturbEnd,
     bool? inactiveNudge,
     bool? rankDropAlert,
+    bool? urgentMatchAlert,
   }) {
     return NotificationSettings(
       chatMessage: chatMessage ?? this.chatMessage,
@@ -197,6 +203,7 @@ class NotificationSettings {
       doNotDisturbEnd: doNotDisturbEnd ?? this.doNotDisturbEnd,
       inactiveNudge: inactiveNudge ?? this.inactiveNudge,
       rankDropAlert: rankDropAlert ?? this.rankDropAlert,
+      urgentMatchAlert: urgentMatchAlert ?? this.urgentMatchAlert,
     );
   }
 }

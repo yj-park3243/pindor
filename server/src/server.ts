@@ -312,6 +312,30 @@ async function start(): Promise<void> {
     `CREATE UNIQUE INDEX IF NOT EXISTS uidx_users_firebase_uid ON users(firebase_uid) WHERE firebase_uid IS NOT NULL;`
   ).catch((e: any) => console.warn('[Server] CREATE INDEX uidx_users_firebase_uid:', e.message));
 
+  // landing_visits 테이블 (synchronize 백업) + 인덱스
+  await AppDataSource.query(`
+    CREATE TABLE IF NOT EXISTS landing_visits (
+      id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      page        VARCHAR(32) NOT NULL,
+      ip          INET,
+      user_agent  TEXT,
+      platform    VARCHAR(32),
+      referrer    TEXT,
+      session_id  VARCHAR(64),
+      lang        VARCHAR(16),
+      screen      VARCHAR(24),
+      created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+  `).catch((e: any) => console.warn('[Server] CREATE TABLE landing_visits:', e.message));
+
+  await AppDataSource.query(`
+    CREATE INDEX IF NOT EXISTS idx_landing_visits_created_at ON landing_visits(created_at DESC);
+  `).catch((e: any) => console.warn('[Server] CREATE INDEX idx_landing_visits_created_at:', e.message));
+
+  await AppDataSource.query(`
+    CREATE INDEX IF NOT EXISTS idx_landing_visits_page_created ON landing_visits(page, created_at DESC);
+  `).catch((e: any) => console.warn('[Server] CREATE INDEX idx_landing_visits_page_created:', e.message));
+
   // ─────────────────────────────────────
   // Firebase 초기화
   // ─────────────────────────────────────

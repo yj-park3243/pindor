@@ -70,10 +70,10 @@ class AuthNotifier extends AsyncNotifier<AuthState> {
       final repo = ref.read(userRepositoryProvider);
       final user = await repo.getMe();
 
-      // 가입 단계 판단: 본인인증 미완료 or 프로필 미설정 → isNewUser 유지
+      // 가입 단계 판단: 본인인증 미완료 or 온보딩 단계 미완료(setupStep<4) → isNewUser 유지.
+      // 닉네임은 가입 시 서버가 자동 생성하므로 판단 근거가 못 된다 — setupStep 으로 판단한다.
       final isVerified = user?.isVerified ?? false;
-      final hasNickname = user?.nickname != null && user!.nickname!.isNotEmpty;
-      final isSetupIncomplete = !isVerified || !hasNickname;
+      final isSetupIncomplete = !isVerified || (user?.setupStep ?? 0) < 4;
 
       return AuthState(
         isAuthenticated: true,
@@ -435,10 +435,8 @@ class AuthNotifier extends AsyncNotifier<AuthState> {
       final repo = ref.read(userRepositoryProvider);
       final user = await repo.getMe();
       if (user != null) {
-        final isVerified = user.isVerified ?? false;
-        final hasNickname =
-            user.nickname != null && user.nickname!.isNotEmpty;
-        final isSetupIncomplete = !isVerified || !hasNickname;
+        final isVerified = user.isVerified;
+        final isSetupIncomplete = !isVerified || user.setupStep < 4;
         state = AsyncData(state.requireValue.copyWith(
           user: user,
           isNewUser: isSetupIncomplete,
@@ -450,11 +448,24 @@ class AuthNotifier extends AsyncNotifier<AuthState> {
     }
   }
 
-  /// 회원가입 모든 단계 완료 — isNewUser=false로 강제
-  void completeSetup() {
+  /// 가입 온보딩 단계 진행 — 서버에 저장하고 로컬 상태(setupStep, isNewUser)를 갱신.
+  /// step: 1=프로필, 2=글자크기, 3=스포츠, 4=완료
+  Future<void> advanceSetupStep(int step) async {
     final current = state.valueOrNull;
-    if (current == null) return;
-    state = AsyncData(current.copyWith(isNewUser: false));
+    final user = current?.user;
+    if (current == null || user == null) return;
+
+    try {
+      await ref.read(userRepositoryProvider).updateSetupStep(step);
+    } catch (e) {
+      // 서버 저장 실패 시 로컬은 진행시키되, 재시작 시 서버값(이전 단계)으로 복구된다
+      debugPrint('[Auth] setupStep($step) 저장 실패: $e');
+    }
+
+    state = AsyncData(current.copyWith(
+      user: user.copyWith(setupStep: step),
+      isNewUser: !current.isVerified || step < 4,
+    ));
   }
 
   /// 로그아웃 재진입 방지 플래그 — onForceLogout이 logout 중에 다시 호출되어

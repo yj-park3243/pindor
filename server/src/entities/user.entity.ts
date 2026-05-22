@@ -23,6 +23,7 @@ import type { UserPin } from './user-pin.entity.js';
 import type { AdminProfile } from './admin-profile.entity.js';
 import type { TeamMember } from './team-member.entity.js';
 import type { MatchAcceptance } from './match-acceptance.entity.js';
+import type { PinActivity } from './pin-activity.entity.js';
 
 @Entity('users')
 export class User {
@@ -112,6 +113,14 @@ export class User {
   @Column({ name: 'device_platform', type: 'varchar', length: 10, nullable: true })
   devicePlatform!: string | null;
 
+  // 가입 온보딩 진행 단계 (0=시작전, 1=프로필, 2=글자크기, 3=스포츠, 4=완료)
+  @Column({ name: 'setup_step', type: 'int', default: 0 })
+  setupStep!: number;
+
+  // 홈그라운드 (유저당 1개) — 핀 매칭 푸시 알림 대상 판단 등에 사용
+  @Column({ name: 'favorite_pin_id', type: 'uuid', nullable: true })
+  favoritePinId!: string | null;
+
   // Relations
   @OneToMany('SocialAccount', 'user')
   socialAccounts!: SocialAccount[];
@@ -157,4 +166,8 @@ export class User {
 
   @OneToMany('MatchAcceptance', 'user')
   matchAcceptances!: MatchAcceptance[];
+
+  // 홈그라운드 활동 기록
+  @OneToMany('PinActivity', 'user')
+  pinActivities!: PinActivity[];
 }

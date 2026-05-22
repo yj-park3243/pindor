@@ -94,7 +94,7 @@ export async function pinsRoutes(fastify: FastifyInstance): Promise<void> {
       onRequest: [fastify.authenticate],
       schema: {
         tags: ['Pins'],
-        summary: '자주 가는 핀 등록',
+        summary: '홈그라운드 등록',
         security: [{ bearerAuth: [] }],
         body: {
           type: 'object',
@@ -107,7 +107,7 @@ export async function pinsRoutes(fastify: FastifyInstance): Promise<void> {
     },
     async (request: FastifyRequest<{ Body: { pinId: string } }>, reply: FastifyReply) => {
       await pinsService.setFavoritePin(request.user.userId, request.body.pinId);
-      return reply.send({ success: true, data: { message: '자주 가는 핀이 등록되었습니다.' } });
+      return reply.send({ success: true, data: { message: '홈그라운드가 등록되었습니다.' } });
     },
   );
 
@@ -121,7 +121,7 @@ export async function pinsRoutes(fastify: FastifyInstance): Promise<void> {
       onRequest: [fastify.authenticate],
       schema: {
         tags: ['Pins'],
-        summary: '자주 가는 핀 조회 (가장 최근 활동 1개)',
+        summary: '홈그라운드 조회 (가장 최근 활동 1개)',
         security: [{ bearerAuth: [] }],
       },
     },

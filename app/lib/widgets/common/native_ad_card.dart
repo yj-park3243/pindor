@@ -28,10 +28,14 @@ class NativeAdCard extends StatefulWidget {
   final bool highlightAdLabel;
   final EdgeInsetsGeometry padding;
 
+  /// true면 작은 사이즈(small 템플릿)로 렌더링. 기본은 medium.
+  final bool compact;
+
   const NativeAdCard({
     super.key,
     this.highlightAdLabel = false,
     this.padding = const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+    this.compact = false,
   });
 
   @override
@@ -66,7 +70,8 @@ class _NativeAdCardState extends State<NativeAdCard> {
         },
       ),
       nativeTemplateStyle: NativeTemplateStyle(
-        templateType: TemplateType.medium,
+        templateType:
+            widget.compact ? TemplateType.small : TemplateType.medium,
         mainBackgroundColor: const Color(0xFF141414),
         cornerRadius: 12,
         callToActionTextStyle: NativeTemplateTextStyle(
@@ -108,11 +113,12 @@ class _NativeAdCardState extends State<NativeAdCard> {
     // 원격 토글 OFF면 카드 자체를 그리지 않음
     if (!VersionCheckService.showAd) return const SizedBox.shrink();
     if (_failed) return const SizedBox.shrink();
+    final adHeight = widget.compact ? 110.0 : 360.0;
     if (!_loaded || _ad == null) {
       return Padding(
         padding: widget.padding,
         child: Container(
-          height: 360,
+          height: adHeight,
           decoration: BoxDecoration(
             color: const Color(0xFF141414),
             borderRadius: BorderRadius.circular(12),
@@ -124,7 +130,7 @@ class _NativeAdCardState extends State<NativeAdCard> {
     final adView = ClipRRect(
       borderRadius: BorderRadius.circular(12),
       child: SizedBox(
-        height: 360,
+        height: adHeight,
         child: AdWidget(ad: _ad!),
       ),
     );

@@ -4,9 +4,11 @@ import {
   updateUserSchema,
   updateLocationSchema,
   deleteUserSchema,
+  updateSetupStepSchema,
   type UpdateUserDto,
   type UpdateLocationDto,
   type DeleteUserDto,
+  type UpdateSetupStepDto,
 } from './users.schema.js';
 import { AppDataSource } from '../../config/database.js';
 import { AppError, ErrorCode } from '../../shared/errors/app-error.js';
@@ -69,6 +71,29 @@ export async function usersRoutes(fastify: FastifyInstance): Promise<void> {
     async (request: FastifyRequest<{ Body: UpdateUserDto }>, reply: FastifyReply) => {
       const dto = updateUserSchema.parse(request.body);
       const data = await usersService.updateMe(request.user.userId, dto);
+      return reply.send({ success: true, data });
+    },
+  );
+
+  // ─── PATCH /users/me/setup-step ── 가입 온보딩 단계 저장 ───
+  fastify.patch(
+    '/users/me/setup-step',
+    {
+      onRequest: [fastify.authenticate],
+      schema: {
+        tags: ['Users'],
+        summary: '가입 온보딩 단계 저장',
+        security: [{ bearerAuth: [] }],
+        body: {
+          type: 'object',
+          properties: { step: { type: 'integer', minimum: 0, maximum: 4 } },
+          required: ['step'],
+        },
+      },
+    },
+    async (request: FastifyRequest<{ Body: UpdateSetupStepDto }>, reply: FastifyReply) => {
+      const dto = updateSetupStepSchema.parse(request.body);
+      const data = await usersService.updateSetupStep(request.user.userId, dto.step);
       return reply.send({ success: true, data });
     },
   );

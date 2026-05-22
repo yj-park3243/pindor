@@ -83,7 +83,7 @@ export const pushWorker = new Worker<PushJobData>(
         android: {
           priority: 'high',
           notification: {
-            channelId: getAndroidChannel(type),
+            channelId: getAndroidChannel(type, settings),
             sound: 'default',
             clickAction: 'FLUTTER_NOTIFICATION_CLICK',
           },
@@ -153,8 +153,18 @@ pushWorker.on('failed', (job, err) => {
 // 헬퍼 함수
 // ─────────────────────────────────────
 
-function getAndroidChannel(type: NotificationType): string {
+function getAndroidChannel(
+  type: NotificationType,
+  settings: NotificationSettings | null,
+): string {
   if (type.startsWith('CHAT_')) return 'chat_messages';
+  // 매칭 수락 요청/리마인더 — 긴급 알람 토글이 켜져 있으면 강한 진동 채널 사용
+  if (
+    (type === 'MATCH_PENDING_ACCEPT' || type === 'MATCH_ACCEPT_REMINDER') &&
+    settings?.urgentMatchAlert !== false
+  ) {
+    return 'match_urgent';
+  }
   if (type.startsWith('MATCH_')) return 'match_alerts';
   return 'general';
 }

@@ -38,6 +38,8 @@ export const updateNotificationSettingsSchema = z.object({
   // 캠페인 알림 설정
   inactiveNudge: z.boolean().optional(),
   rankDropAlert: z.boolean().optional(),
+  // 매칭 수락 요청 긴급 알람
+  urgentMatchAlert: z.boolean().optional(),
 });
 
 export type ListNotificationsQuery = z.infer<typeof listNotificationsQuerySchema>;

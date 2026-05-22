@@ -151,18 +151,29 @@ Future<void> runUserBFlowUI(
       (myCode == reqCode ? oppCode : reqCode) ?? '';
   debugPrint('[UserB] myCode=$myCode, counterpartCode=$counterpartCode');
 
-  try {
-    await api.submitGameResult(
-      token,
-      gameId,
-      myScore: TestConfig.userBScore,
-      opponentScore: TestConfig.userAScore,
-      verificationCode: counterpartCode,
-      claimedResult: 'LOSS',
-    );
-    debugPrint('[UserB] 결과 제출 (B 패)');
-  } catch (e) {
-    debugPrint('[UserB] 결과 제출 에러 (이미 제출 또는 순서 문제): $e');
+  // 만남 확인 — 양쪽 confirmMet 후에만 결과 입력 가능 (MATCH_004 방지)
+  await api.confirmMet(token, matchId);
+  debugPrint('[UserB] confirmMet 완료');
+
+  // 양쪽 confirmMet 완료까지 결과 제출 재시도 (최대 ~30초)
+  for (var attempt = 0;; attempt++) {
+    try {
+      await api.submitGameResult(
+        token,
+        gameId,
+        myScore: TestConfig.userBScore,
+        opponentScore: TestConfig.userAScore,
+        claimedResult: 'LOSS',
+      );
+      debugPrint('[UserB] 결과 제출 (B 패)');
+      break;
+    } catch (e) {
+      if (attempt >= 14) {
+        debugPrint('[UserB] 결과 제출 최종 실패 (A 제출로 게임 확정 가능): $e');
+        break;
+      }
+      await Future.delayed(const Duration(seconds: 2));
+    }
   }
 
   // 10. VERIFIED 대기

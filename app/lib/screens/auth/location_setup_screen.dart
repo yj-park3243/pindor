@@ -15,7 +15,7 @@ import '../profile/profile_screen.dart' show selectedPinProvider;
 import '../../widgets/common/app_toast.dart';
 import '../../core/network/api_client.dart';
 
-/// 3단계: 자주 가는 핀 선택 화면
+/// 3단계: 홈그라운드 선택 화면
 class LocationSetupScreen extends ConsumerStatefulWidget {
   const LocationSetupScreen({super.key});
 
@@ -165,11 +165,11 @@ class _LocationSetupScreenState extends ConsumerState<LocationSetupScreen> {
       // 선택한 핀을 SharedPreferences에 저장
       await ref.read(selectedPinProvider.notifier).select(_selectedPin);
 
+      // 회원가입 4단계 전체 완료 → setupStep=4 저장 (isNewUser=false 로 전환)
+      await ref.read(authStateProvider.notifier).advanceSetupStep(4);
+
       // 유저 정보 새로 고침 (sportsProfiles 포함)
       await ref.read(authStateProvider.notifier).refreshUser();
-
-      // 회원가입 4단계 전체 완료 → isNewUser=false로 강제
-      ref.read(authStateProvider.notifier).completeSetup();
 
       if (mounted) context.go(AppRoutes.home);
     } catch (e) {
@@ -253,7 +253,7 @@ class _LocationSetupScreenState extends ConsumerState<LocationSetupScreen> {
                 ),
                 const SizedBox(height: 14),
                 const Text(
-                  '자주 가는 핀을 선택하세요',
+                  '홈그라운드를 선택하세요',
                   style: TextStyle(
                     fontSize: 22,
                     fontWeight: FontWeight.w800,

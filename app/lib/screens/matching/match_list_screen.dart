@@ -20,6 +20,7 @@ import '../../widgets/common/safe_bottom_sheet.dart';
 import '../../core/network/api_client.dart';
 import '../../widgets/common/user_avatar.dart';
 import '../../widgets/common/score_display.dart';
+import '../../widgets/common/tier_badge.dart';
 import '../../providers/chat_provider.dart';
 import '../../core/network/socket_service.dart';
 
@@ -103,23 +104,13 @@ class _MatchListScreenState extends ConsumerState<MatchListScreen> {
     return Scaffold(
       backgroundColor: AppTheme.backgroundDark,
       appBar: AppBar(
-        title: const Text('매칭'),
+        title: const Text(
+          '나의 매치',
+          style: TextStyle(fontWeight: FontWeight.w800),
+        ),
         backgroundColor: const Color(0xFF0A0A0A),
         elevation: 0,
         actions: [
-          // 매칭 데이터 꼬임 복구 — 로컬 캐시 정리 + 자동 redirect 가드 리셋 + 서버 강제 재조회
-          IconButton(
-            icon: const Icon(Icons.refresh, color: AppTheme.textSecondary),
-            tooltip: '매칭 데이터 새로고침',
-            onPressed: () async {
-              setState(() => _redirectedAcceptIds.clear());
-              ref.read(matchingRepositoryProvider).clearLocalCache();
-              ref.read(matchListForceRefreshProvider.notifier).state = true;
-              ref.invalidate(matchListProvider(null));
-              ref.invalidate(matchRequestProvider);
-              AppToast.info('매칭 데이터를 새로고침했습니다.');
-            },
-          ),
           IconButton(
             icon: Icon(
               _showFilters ? Icons.search_off : Icons.search,
@@ -272,11 +263,14 @@ class _MatchListScreenState extends ConsumerState<MatchListScreen> {
             );
           }
 
-          // 3단(진행중 → 대기 → 완료)을 단순 슬롯 배열로 평탄화 후
-          // 섹션 경계 + 완료 매칭 8개마다 광고 슬롯을 삽입한다.
+          // 3단(진행중 → 대기 → 완료)을 단순 슬롯 배열로 평탄화.
+          // 진행중/대기가 있고 완료가 있을 때만 "지난 매치" 디바이더를 삽입.
+          final hasUpper = activeMatches.isNotEmpty || waitingRequests.isNotEmpty;
+          final hasDivider = hasUpper && completedMatches.isNotEmpty;
           final slots = <_MatchSlot>[
             for (final m in activeMatches) _MatchSlot.active(m),
             for (final r in waitingRequests) _MatchSlot.waiting(r),
+            if (hasDivider) _MatchSlot.divider(),
             for (final m in completedMatches) _MatchSlot.completed(m),
           ];
 
@@ -291,13 +285,15 @@ class _MatchListScreenState extends ConsumerState<MatchListScreen> {
               completedRun = 0;
             }
             // 광고 삽입 규칙:
-            //  - 진행중→대기 또는 진행중/대기→완료 섹션 경계 직후 1회
-            //  - 완료 매칭이 연속 8개마다 (마지막 슬롯엔 광고 안 붙임)
+            //  - 디바이더 주변에는 광고 안 붙임 (디바이더가 경계 역할)
+            //  - 그 외 섹션 경계 직후 1회 + 완료 8개마다 (마지막 슬롯엔 안 붙임)
             final next = i + 1 < slots.length ? slots[i + 1] : null;
-            final isBoundary = next != null && cur.kind != next.kind;
+            if (next == null) continue;
+            if (cur.kind == _MatchSlotKind.divider ||
+                next.kind == _MatchSlotKind.divider) continue;
+            final isBoundary = cur.kind != next.kind;
             final isPeriodic = cur.kind == _MatchSlotKind.completed &&
-                completedRun == 8 &&
-                next != null;
+                completedRun == 8;
             if (isBoundary || isPeriodic) {
               items.add(_MatchSlot.ad());
               if (isPeriodic) completedRun = 0;
@@ -331,6 +327,8 @@ class _MatchListScreenState extends ConsumerState<MatchListScreen> {
                       highlightAdLabel: true,
                       padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                     );
+                  case _MatchSlotKind.divider:
+                    return const _PastMatchesDivider();
                 }
               },
             ),
@@ -1395,55 +1393,16 @@ class _MatchRuleInfoBanner extends ConsumerWidget {
   }
 }
 
-class _MatchListTile extends ConsumerStatefulWidget {
+/// 매칭 목록의 타일 — 진행중(active)/완료(completed)에 따라 다른 카드를 그린다.
+class _MatchListTile extends ConsumerWidget {
   final Match match;
   final VoidCallback? onTap;
 
   const _MatchListTile({required this.match, this.onTap});
 
-  @override
-  ConsumerState<_MatchListTile> createState() => _MatchListTileState();
-}
-
-class _MatchListTileState extends ConsumerState<_MatchListTile>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _lightController;
-  late final Animation<double> _lightX;
-  late final Animation<double> _lightY;
-  late final double _seed;
-
-  @override
-  void initState() {
-    super.initState();
-    final hash = widget.match.id.hashCode;
-    _seed = ((hash & 0xFFFF) % 1000) / 1000.0;
-    final seed2 = (((hash >> 16) & 0xFFFF) % 1000) / 1000.0;
-    final duration = Duration(milliseconds: 4000 + ((_seed * 3000).toInt()));
-    _lightController = AnimationController(vsync: this, duration: duration)
-      ..repeat(reverse: true);
-    // 시작점/끝점 모두 seed 기반 랜덤 → 카드마다 완전히 다른 궤적
-    final startX = -0.8 + seed2 * 1.6; // -0.8 ~ 0.8
-    final startY = -0.6 + _seed * 1.2;  // -0.6 ~ 0.6
-    final endX = -0.8 + _seed * 1.6;
-    final endY = -0.6 + seed2 * 1.2;
-    _lightX = Tween<double>(begin: startX, end: endX)
-        .animate(CurvedAnimation(parent: _lightController, curve: Curves.easeInOut));
-    _lightY = Tween<double>(begin: startY, end: endY)
-        .animate(CurvedAnimation(parent: _lightController, curve: const Interval(0.15, 0.85, curve: Curves.easeInOutSine)));
-  }
-
-  @override
-  void dispose() {
-    _lightController.dispose();
-    super.dispose();
-  }
-
-  Match get match => widget.match;
-  VoidCallback? get onTap => widget.onTap;
-
-  /// scheduledDate(YYYY-MM-DD)를 "오늘" / "내일" / 날짜 문자열로 변환
-  String _dateLabel(String? scheduledDate) {
-    if (scheduledDate == null) return '';
+  /// YYYY-MM-DD → "오늘"/"내일"/"M월 D일"/"YYYY년 M월 D일"
+  String _formatDate(String? scheduledDate) {
+    if (scheduledDate == null || scheduledDate.isEmpty) return '';
     try {
       final date = DateTime.parse(scheduledDate);
       final now = DateTime.now();
@@ -1452,588 +1411,338 @@ class _MatchListTileState extends ConsumerState<_MatchListTile>
       final diff = target.difference(today).inDays;
       if (diff == 0) return '오늘';
       if (diff == 1) return '내일';
-      return scheduledDate;
+      if (date.year == now.year) return '${date.month}월 ${date.day}일';
+      return '${date.year}년 ${date.month}월 ${date.day}일';
     } catch (_) {
       return scheduledDate;
     }
   }
 
-  /// 좌측 강조 색상 (tokens.js stateXXX 기반)
-  Color _statusAccentColor() {
-    if (match.isCompleted && match.gameResult != null) {
-      switch (match.gameResult) {
-        case 'WIN':
-          return AppTheme.stateCompleted;
-        case 'LOSS':
-          return AppTheme.rejectColor;
-        case 'DRAW':
-          return AppTheme.stateCanceled;
-      }
-    }
-    if (match.isCancelled) return AppTheme.stateCanceled;
-    switch (match.status) {
-      case 'PENDING_ACCEPT':
-        return AppTheme.statePendingAccept;
-      case 'CHAT':
-      case 'CONFIRMED':
-        return AppTheme.stateAccepted;
-      default:
-        return AppTheme.textSecondary;
-    }
-  }
-
   @override
-  Widget build(BuildContext context) {
-    final accentColor = _statusAccentColor();
+  Widget build(BuildContext context, WidgetRef ref) {
     final unreadCount = (match.chatRoomId.isNotEmpty)
         ? ref.watch(roomUnreadCountProvider(match.chatRoomId))
         : 0;
-
-    final tierColor = AppTheme.tierColor(match.opponent.tier);
+    final dateLabel = _formatDate(match.desiredDate);
 
     return Stack(
       children: [
-      AnimatedBuilder(
-        animation: _lightController,
-        builder: (context, child) => GestureDetector(
-        onTap: onTap,
-        child: Padding(
+        Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-          child: ClipRRect(
-          borderRadius: BorderRadius.circular(18),
-          child: Container(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [
-                Color.lerp(AppTheme.cardDark, accentColor, 0.14)!,
-                AppTheme.cardDark,
-              ],
-            ),
-            border: Border(
-              left: BorderSide(color: accentColor, width: 3),
-              top: BorderSide(color: AppTheme.borderColor, width: 0.5),
-              right: BorderSide(color: AppTheme.borderColor, width: 0.5),
-              bottom: BorderSide(color: AppTheme.borderColor, width: 0.5),
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: accentColor.withValues(alpha: 0.18),
-                blurRadius: 14,
-                offset: const Offset(0, 4),
-              ),
-            ],
-          ),
-          foregroundDecoration: BoxDecoration(
-            gradient: RadialGradient(
-              center: Alignment(_lightX.value, _lightY.value),
-              radius: 1.5,
-              colors: [
-                accentColor.withValues(alpha: 0.25),
-                accentColor.withValues(alpha: 0.05),
-                Colors.transparent,
-              ],
-              stops: const [0.0, 0.5, 1.0],
-            ),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Row(
-              children: [
-                // 큰 아바타 + 티어 테두리
-                Container(
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    border: Border.all(color: tierColor.withValues(alpha: 0.5), width: 2),
-                  ),
-                  child: UserAvatar(
-                    imageUrl: match.opponent.profileImageUrl,
-                    size: 56,
-                    nickname: match.opponent.nickname,
-                  ),
-                ),
-                const SizedBox(width: 14),
-
-                // 정보 영역
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // 1행: 닉네임 + 결과
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              match.opponent.nickname,
-                              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: Colors.white),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Padding(
-                            padding: const EdgeInsets.only(right: 4),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: (match.isCasual ? Colors.orange : AppTheme.secondaryColor)
-                                    .withValues(alpha: 0.15),
-                                borderRadius: BorderRadius.circular(5),
-                              ),
-                              child: Text(
-                                match.isCasual ? '친선' : '랭크',
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w700,
-                                  color: match.isCasual
-                                      ? Colors.orange.shade300
-                                      : AppTheme.secondaryColor,
-                                ),
-                              ),
-                            ),
-                          ),
-                          if (match.isCompleted && match.gameResult != null)
-                            _GameResultChip(
-                              gameResult: match.gameResult!,
-                              scoreChange: match.myScoreChange,
-                              isCasual: match.isCasual,
-                              noshowReportedByMe: match.noshowReportedByMe,
-                              noshowReportedAgainstMe:
-                                  match.noshowReportedAgainstMe,
-                            )
-                          else
-                            _StatusChip(status: match.status),
-                        ],
-                      ),
-
-                      const SizedBox(height: 6),
-
-                      // 진행중 상태
-                      if (match.isChat || match.isConfirmed)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 4),
-                          child: _ActiveStatusRow(match: match),
-                        ),
-
-                      // 2행: 티어
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 4),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                          decoration: BoxDecoration(
-                            color: tierColor.withValues(alpha: 0.15),
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: Text(
-                            match.opponent.tier,
-                            style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: tierColor),
-                          ),
-                        ),
-                      ),
-
-                      // 3행: 종목 / 날짜 / 핀
-                      Row(
-                        children: [
-                          Icon(sports_config.sportIcon(match.sportType), size: 12, color: const Color(0xFFB0B7C3)),
-                          const SizedBox(width: 3),
-                          Text(match.sportTypeDisplayName, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFFB0B7C3))),
-                          if (match.desiredDate != null) ...[
-                            const Text(' / ', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF6B7580))),
-                            Text(
-                              '${_dateLabel(match.desiredDate)}${match.desiredTimeSlot != null && match.desiredTimeSlot != 'ANY' ? ' ${match.desiredTimeSlotDisplayName}' : ''}',
-                              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF8B95A5)),
-                            ),
-                          ],
-                          if (match.pinName != null) ...[
-                            const Text(' / ', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF6B7580))),
-                            Flexible(
-                              child: Text(match.pinName!, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF8B95A5)), overflow: TextOverflow.ellipsis),
-                            ),
-                          ],
-                        ],
-                      ),
-
-                      // PENDING_ACCEPT 칩
-                      if (match.isPendingAccept) ...[
-                        const SizedBox(height: 6),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 4,
-                          children: [
-                            _InfoChip(
-                              icon: match.encounterCount > 0 ? Icons.people_rounded : Icons.person_add_rounded,
-                              text: match.encounterCount > 0 ? '${match.encounterCount}번 만남' : '첫 매칭',
-                              color: match.encounterCount > 0 ? const Color(0xFF10B981) : null,
-                            ),
-                          ],
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-                // 진행중 매치만 [상세]/[채팅방] 액션 버튼
-                if (match.isPendingAccept || match.isChat || match.isConfirmed) ...[
-                  const SizedBox(width: 8),
-                  _MatchCardActions(match: match),
-                ],
-              ],
-            ),
-          ),
+          child: match.isCompleted
+              ? _CompletedMatchCard(
+                  match: match, onTap: onTap, dateLabel: dateLabel)
+              : _ActiveMatchCard(
+                  match: match, onTap: onTap, dateLabel: dateLabel),
         ),
-      ),
-      ),
-      ),
-      ),
-      // 읽지 않은 메시지 배지
-      if (unreadCount > 0)
-        Positioned(
-          key: ValueKey('match_unread_badge_${match.id}'),
-          top: 0,
-          right: 8,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-            decoration: BoxDecoration(
-              color: Colors.red,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Text(
-              unreadCount > 99 ? '99+' : '$unreadCount',
-              style: const TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w800,
-                color: Colors.white,
+        if (unreadCount > 0)
+          Positioned(
+            key: ValueKey('match_unread_badge_${match.id}'),
+            top: 0,
+            right: 8,
+            child: Container(
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: Colors.red,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Text(
+                unreadCount > 99 ? '99+' : '$unreadCount',
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                  color: Colors.white,
+                ),
               ),
             ),
           ),
-        ),
       ],
     );
   }
-
 }
 
-/// 진행중 매치 카드 오른쪽 액션 버튼 (상세 / 채팅방)
-class _MatchCardActions extends StatelessWidget {
+/// 진행중(PENDING_ACCEPT(내가 수락)/CHAT/CONFIRMED) 매칭 카드
+class _ActiveMatchCard extends StatelessWidget {
   final Match match;
+  final VoidCallback? onTap;
+  final String dateLabel;
 
-  const _MatchCardActions({required this.match});
-
-  @override
-  Widget build(BuildContext context) {
-    final hasChat = match.chatRoomId.isNotEmpty;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        _CardActionButton(
-          icon: Icons.info_outline_rounded,
-          tooltip: '매칭 상세',
-          color: AppTheme.primaryColor,
-          onTap: () => context.go('${AppRoutes.matchList}/${match.id}'),
-        ),
-        if (hasChat) ...[
-          const SizedBox(height: 8),
-          _CardActionButton(
-            icon: Icons.chat_bubble_outline_rounded,
-            tooltip: '채팅방',
-            color: AppTheme.secondaryColor,
-            onTap: () => context.push('/chats/${match.chatRoomId}'),
-          ),
-        ],
-      ],
-    );
-  }
-}
-
-class _CardActionButton extends StatelessWidget {
-  final IconData icon;
-  final String tooltip;
-  final Color color;
-  final VoidCallback onTap;
-
-  const _CardActionButton({
-    required this.icon,
-    required this.tooltip,
-    required this.color,
-    required this.onTap,
+  const _ActiveMatchCard({
+    required this.match,
+    required this.dateLabel,
+    this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    // GestureDetector로 감싸 부모 카드 onTap으로 이벤트 전파 차단
+    final modeLabel = match.isCasual ? '친선 매칭' : '랭크 매칭';
+    final timeLabel = (match.desiredTimeSlot != null &&
+            match.desiredTimeSlot != 'ANY' &&
+            match.desiredTimeSlot!.isNotEmpty)
+        ? match.desiredTimeSlotDisplayName
+        : '시간 미정';
+    final pinName = match.pinName ?? '';
+    final record =
+        '${match.opponent.wins}승 ${match.opponent.losses}패';
+
     return GestureDetector(
       onTap: onTap,
       behavior: HitTestBehavior.opaque,
-      child: Tooltip(
-        message: tooltip,
-        child: Container(
-          width: 36,
-          height: 36,
-          decoration: BoxDecoration(
-            color: color.withValues(alpha: 0.15),
-            shape: BoxShape.circle,
-            border: Border.all(color: color.withValues(alpha: 0.4), width: 1),
+      child: Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            colors: [Color(0xFF1FA85B), Color(0xFF0F6E3B)],
+            begin: Alignment.centerLeft,
+            end: Alignment.centerRight,
           ),
-          child: Icon(icon, size: 18, color: color),
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // 1행: 아바타 + 닉네임 + 전적 / 티어 배지
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                UserAvatar(
+                  imageUrl: match.opponent.profileImageUrl,
+                  size: 40,
+                  nickname: match.opponent.nickname,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          match.opponent.nickname,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                            color: Colors.white,
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        record,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                          color: Colors.white70,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                TierTag(tier: match.opponent.tier),
+              ],
+            ),
+            const SizedBox(height: 14),
+            // 2행: 종목 · 모드  /  날짜
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '${match.sportTypeDisplayName} · $modeLabel',
+                    style: const TextStyle(
+                      fontSize: 13,
+                      color: Colors.white70,
+                    ),
+                  ),
+                ),
+                Text(
+                  dateLabel,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            // 3행: 핀(지역)  /  시간
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    pinName,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                Text(
+                  timeLabel,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
+                  ),
+                ),
+              ],
+            ),
+          ],
         ),
       ),
     );
   }
 }
 
-/// PENDING_ACCEPT 카드용 정보 칩
-class _InfoChip extends StatelessWidget {
-  final IconData icon;
-  final String text;
-  final Color? color;
-
-  const _InfoChip({required this.icon, required this.text, this.color});
-
-  @override
-  Widget build(BuildContext context) {
-    final c = color ?? AppTheme.textSecondary;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 11, color: c),
-        const SizedBox(width: 3),
-        Text(
-          text,
-          style: TextStyle(fontSize: 11, color: c),
-        ),
-      ],
-    );
-  }
-}
-
-/// 진행중 탭 전용 상태 인디케이터 행
-class _ActiveStatusRow extends StatelessWidget {
+/// 완료된 매칭 카드 — WIN/LOSS 단일 색 배경, 글로우 없음
+class _CompletedMatchCard extends StatelessWidget {
   final Match match;
+  final VoidCallback? onTap;
+  final String dateLabel;
 
-  const _ActiveStatusRow({required this.match});
-
-  @override
-  Widget build(BuildContext context) {
-    Color dotColor;
-    String label;
-
-    if (match.isPendingAccept) {
-      dotColor = Colors.amber;
-      label = '수락 대기중';
-    } else {
-      // CHAT / CONFIRMED
-      dotColor = Colors.blue;
-      label = '매칭 성사 · 경기 전';
-    }
-
-    return Row(
-      children: [
-        Container(
-          width: 8,
-          height: 8,
-          decoration: BoxDecoration(
-            color: dotColor,
-            shape: BoxShape.circle,
-          ),
-        ),
-        const SizedBox(width: 5),
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-            color: dotColor,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-/// 날짜 배지 — "오늘" / "내일" 강조 표시
-class _DateBadge extends StatelessWidget {
-  final String label;
-
-  const _DateBadge({required this.label});
-
-  @override
-  Widget build(BuildContext context) {
-    final isToday = label == '오늘';
-    final isTomorrow = label == '내일';
-    final highlight = isToday || isTomorrow;
-
-    if (!highlight) {
-      return Text(
-        label,
-        style:
-            const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
-      );
-    }
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-      decoration: BoxDecoration(
-        color: isToday
-            ? AppTheme.secondaryColor.withOpacity(0.12)
-            : Colors.blue.withOpacity(0.10),
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.w700,
-          color:
-              isToday ? AppTheme.secondaryColor : Colors.blue.shade700,
-        ),
-      ),
-    );
-  }
-}
-
-class _GameResultChip extends StatelessWidget {
-  final String gameResult;
-  final int? scoreChange;
-  final bool isCasual;
-  final bool noshowReportedByMe;
-  final bool noshowReportedAgainstMe;
-
-  const _GameResultChip({
-    required this.gameResult,
-    this.scoreChange,
-    this.isCasual = false,
-    this.noshowReportedByMe = false,
-    this.noshowReportedAgainstMe = false,
+  const _CompletedMatchCard({
+    required this.match,
+    required this.dateLabel,
+    this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    String label;
-    Color color;
-    IconData icon;
+    final modeLabel = match.isCasual ? '친선 매칭' : '랭크 매칭';
+    final pinName = match.pinName ?? '';
+    final result = match.gameResult;
+    final noshowByMe = match.noshowReportedByMe;
+    final noshowAgainstMe = match.noshowReportedAgainstMe;
 
-    // NO_RESULT인데 노쇼 신고가 있으면 노쇼 라벨로 표시
-    if (gameResult == 'NO_RESULT' && noshowReportedByMe) {
-      label = '상대 노쇼';
-      color = Colors.deepOrange;
-      icon = Icons.report_rounded;
-    } else if (gameResult == 'NO_RESULT' && noshowReportedAgainstMe) {
-      label = '노쇼 신고 받음';
-      color = Colors.red;
-      icon = Icons.warning_amber_rounded;
+    Color bg;
+    Color resultColor;
+    String resultLabel;
+
+    if (result == 'WIN') {
+      bg = const Color(0xFF15315A);
+      resultColor = const Color(0xFF6FAFFF);
+      resultLabel = '승리';
+    } else if (result == 'LOSS') {
+      bg = const Color(0xFF551A1F);
+      resultColor = const Color(0xFFF87171);
+      resultLabel = '패배';
+    } else if (result == 'DRAW') {
+      bg = const Color(0xFF2A2F3A);
+      resultColor = const Color(0xFFB0B7C3);
+      resultLabel = '무승부';
+    } else if (result == 'DISPUTED') {
+      bg = const Color(0xFF3A2A12);
+      resultColor = Colors.orange;
+      resultLabel = '이의제기';
+    } else if (result == 'NO_RESULT' && noshowByMe) {
+      bg = const Color(0xFF3A1F0F);
+      resultColor = Colors.deepOrange;
+      resultLabel = '상대 노쇼';
+    } else if (result == 'NO_RESULT' && noshowAgainstMe) {
+      bg = const Color(0xFF3A1212);
+      resultColor = Colors.red;
+      resultLabel = '노쇼 신고 받음';
+    } else if (match.isCancelled) {
+      bg = const Color(0xFF1F232B);
+      resultColor = const Color(0xFF9CA3AF);
+      resultLabel = '취소';
     } else {
-      switch (gameResult) {
-        case 'WIN':
-          label = '승리';
-          color = AppTheme.secondaryColor;
-          icon = Icons.emoji_events_rounded;
-          break;
-        case 'LOSS':
-          label = '패배';
-          color = AppTheme.errorColor;
-          icon = Icons.sentiment_very_dissatisfied_rounded;
-          break;
-        case 'DRAW':
-          label = '무승부';
-          color = const Color(0xFF9CA3AF);
-          icon = Icons.handshake_rounded;
-          break;
-        case 'DISPUTED':
-          label = '이의제기';
-          color = Colors.orange;
-          icon = Icons.gavel_rounded;
-          break;
-        case 'NO_RESULT':
-          label = '미입력';
-          color = const Color(0xFF6B7280);
-          icon = Icons.help_outline_rounded;
-          break;
-        default:
-          label = '완료';
-          color = const Color(0xFF9CA3AF);
-          icon = Icons.check_rounded;
-      }
+      bg = const Color(0xFF1F232B);
+      resultColor = const Color(0xFF9CA3AF);
+      resultLabel = result == 'NO_RESULT' ? '미입력' : '완료';
     }
 
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: color.withOpacity(0.15),
-        borderRadius: BorderRadius.circular(6),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 12, color: color),
-          const SizedBox(width: 3),
-          Text(
-            label,
-            style: TextStyle(
-              color: color,
-              fontSize: 11,
-              fontWeight: FontWeight.w800,
+    final infoParts = <String>[
+      match.sportTypeDisplayName,
+      modeLabel,
+      if (pinName.isNotEmpty) pinName,
+      if (dateLabel.isNotEmpty) dateLabel,
+    ];
+
+    return GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            UserAvatar(
+              imageUrl: match.opponent.profileImageUrl,
+              size: 44,
+              nickname: match.opponent.nickname,
             ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _StatusChip extends StatelessWidget {
-  final String status;
-
-  const _StatusChip({required this.status});
-
-  @override
-  Widget build(BuildContext context) {
-    Color color;
-    String label;
-
-    switch (status) {
-      case 'PENDING_ACCEPT':
-        color = Colors.amber.shade700;
-        label = '상대 응답 대기';
-        break;
-      case 'CHAT':
-      case 'CONFIRMED':
-        color = Colors.blue;
-        label = '채팅 중';
-        break;
-      case 'COMPLETED':
-        color = AppTheme.textSecondary;
-        label = '완료';
-        break;
-      case 'CANCELLED':
-        color = AppTheme.textDisabled;
-        label = '취소';
-        break;
-      case 'DISPUTED':
-        color = AppTheme.errorColor;
-        label = '분쟁';
-        break;
-      default:
-        color = AppTheme.textSecondary;
-        label = status;
-    }
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: color.withOpacity(0.12),
-        borderRadius: BorderRadius.circular(6),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-          color: color,
-          fontSize: 11,
-          fontWeight: FontWeight.w700,
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: RichText(
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          text: TextSpan(
+                            children: [
+                              TextSpan(
+                                text: resultLabel,
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w800,
+                                  color: resultColor,
+                                ),
+                              ),
+                              const TextSpan(
+                                text: ' · ',
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.white,
+                                ),
+                              ),
+                              TextSpan(
+                                text: match.opponent.nickname,
+                                style: const TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w800,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      TierTag(tier: match.opponent.tier),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    infoParts.join(' · '),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: Color(0xFFB0B7C3),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
 }
+
 
 /// 공통 확인 바텀시트 — 파괴적 액션(빨간 버튼)용
 Future<bool?> _showConfirmSheet({
@@ -2137,7 +1846,38 @@ Future<bool?> _showConfirmSheet({
   );
 }
 
-enum _MatchSlotKind { active, waiting, completed, ad }
+/// "지난 매치" 섹션 디바이더 — 진행중/대기와 완료 매치 사이에 표시
+class _PastMatchesDivider extends StatelessWidget {
+  const _PastMatchesDivider();
+
+  @override
+  Widget build(BuildContext context) {
+    const lineColor = Color(0xFF2A2F3A);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
+      child: Row(
+        children: [
+          const Expanded(child: Divider(color: lineColor, thickness: 1, height: 1)),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Text(
+              '지난 매치',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: Colors.white.withValues(alpha: 0.7),
+                letterSpacing: 0.3,
+              ),
+            ),
+          ),
+          const Expanded(child: Divider(color: lineColor, thickness: 1, height: 1)),
+        ],
+      ),
+    );
+  }
+}
+
+enum _MatchSlotKind { active, waiting, completed, ad, divider }
 
 class _MatchSlot {
   final _MatchSlotKind kind;
@@ -2153,4 +1893,5 @@ class _MatchSlot {
   factory _MatchSlot.waiting(MatchRequest r) =>
       _MatchSlot._(_MatchSlotKind.waiting, request: r);
   factory _MatchSlot.ad() => const _MatchSlot._(_MatchSlotKind.ad);
+  factory _MatchSlot.divider() => const _MatchSlot._(_MatchSlotKind.divider);
 }

@@ -44,6 +44,10 @@ export class NotificationSettings {
   @Column({ name: 'rank_drop_alert', type: 'boolean', default: true })
   rankDropAlert!: boolean;
 
+  // 매칭 수락 요청 긴급 알람 (강한 진동 + 강조 알림음)
+  @Column({ name: 'urgent_match_alert', type: 'boolean', default: true })
+  urgentMatchAlert!: boolean;
+
   @UpdateDateColumn({ name: 'updated_at', type: 'timestamptz' })
   updatedAt!: Date;
 

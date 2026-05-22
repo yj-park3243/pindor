@@ -9,6 +9,7 @@ export const ROUTES = {
   PROFILES: '/profiles',
 
   MATCHES: '/matches',
+  MATCH_REQUESTS: '/match-requests',
 
   GAMES: '/games',
   GAME_DETAIL: '/games/:id',
@@ -40,4 +41,6 @@ export const ROUTES = {
   INQUIRIES: '/inquiries',
 
   NOSHOW_REPORTS: '/noshow-reports',
+
+  LANDING_STATS: '/landing-stats',
 } as const;

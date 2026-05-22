@@ -82,6 +82,14 @@ class UserRepository {
     });
   }
 
+  // ─── 가입 온보딩 단계 ────────────────────────────────
+
+  /// 가입 온보딩 진행 단계를 서버에 저장 (0=시작전 ~ 4=완료).
+  /// 서버는 후퇴를 막아 더 높은 단계만 반영한다.
+  Future<void> updateSetupStep(int step) async {
+    await _api.patch('/users/me/setup-step', body: {'step': step});
+  }
+
   // ─── 타 사용자 프로필 ────────────────────────────────
 
   Future<UserProfile> getUserProfile(String userId) async {

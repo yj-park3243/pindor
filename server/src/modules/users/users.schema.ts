@@ -31,6 +31,12 @@ export const deleteUserSchema = z.object({
   reason: z.string().max(500).optional(),
 });
 
+// 가입 온보딩 단계 (0=시작전 ~ 4=완료)
+export const updateSetupStepSchema = z.object({
+  step: z.number().int().min(0).max(4),
+});
+
 export type UpdateUserDto = z.infer<typeof updateUserSchema>;
 export type UpdateLocationDto = z.infer<typeof updateLocationSchema>;
 export type DeleteUserDto = z.infer<typeof deleteUserSchema>;
+export type UpdateSetupStepDto = z.infer<typeof updateSetupStepSchema>;

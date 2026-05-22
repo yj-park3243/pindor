@@ -1,13 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import '../../config/sports.dart';
 import '../../config/theme.dart';
 import '../../models/pin.dart';
 import '../../providers/ranking_provider.dart';
 import '../../providers/sport_preference_provider.dart';
 import '../../widgets/common/loading_indicator.dart';
-import '../../widgets/common/pull_down_selector.dart';
+import '../../widgets/common/sport_selector.dart';
 import '../../widgets/ranking/ranking_list_tile.dart';
 
 /// 핀 선택 바텀시트
@@ -104,16 +103,8 @@ class _PinDetailSheetState extends ConsumerState<PinDetailSheet> {
 
           const SizedBox(height: 14),
 
-          // 스포츠 선택 — 내 랭킹 화면과 동일한 공용 PullDownSelector 사용
-          PullDownSelector<String>(
-            items: [
-              for (final sport in allSports)
-                PullDownSelectorItem<String>(
-                  value: sport.value,
-                  label: sport.label,
-                  icon: sport.icon,
-                ),
-            ],
+          // 스포츠 선택 — 매칭 요청 페이지와 동일한 공용 SportSelector 사용
+          SportSelector(
             selected: _selectedSport,
             onSelected: (value) => setState(() => _selectedSport = value),
           ),

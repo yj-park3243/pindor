@@ -197,6 +197,7 @@ export async function notificationRoutes(fastify: FastifyInstance): Promise<void
           doNotDisturbEnd: null,
           inactiveNudge: true,
           rankDropAlert: true,
+          urgentMatchAlert: true,
         },
       });
     },
@@ -229,6 +230,7 @@ export async function notificationRoutes(fastify: FastifyInstance): Promise<void
       if (dto.communityReply !== undefined) updateData.communityReply = dto.communityReply;
       if (dto.inactiveNudge !== undefined) (updateData as any).inactiveNudge = dto.inactiveNudge;
       if (dto.rankDropAlert !== undefined) (updateData as any).rankDropAlert = dto.rankDropAlert;
+      if (dto.urgentMatchAlert !== undefined) (updateData as any).urgentMatchAlert = dto.urgentMatchAlert;
 
       // doNotDisturbStart/End는 time 타입 (HH:MM 문자열) 그대로 저장
       if (dto.doNotDisturbStart !== undefined) {

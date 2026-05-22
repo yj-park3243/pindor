@@ -351,8 +351,8 @@ Future<void> _handleOnboarding(
   }
 
   // 핀 & 종목 설정 화면
-  if (find.text('자주 가는 핀을 선택하세요').evaluate().isNotEmpty ||
-      find.text('자주 가는 핀 설정').evaluate().isNotEmpty) {
+  if (find.text('홈그라운드를 선택하세요').evaluate().isNotEmpty ||
+      find.text('홈그라운드 설정').evaluate().isNotEmpty) {
     debugPrint('[UserB] 온보딩: 핀 설정 화면');
     await tester.pumpAndSettle(const Duration(seconds: 8));
     await screenshot('09e_pin_setup');

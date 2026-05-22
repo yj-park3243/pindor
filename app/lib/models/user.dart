@@ -17,6 +17,9 @@ class User {
   final String? preferredSportType;
   final bool isVerified;
 
+  /// 가입 온보딩 진행 단계 (0=시작전, 1=프로필, 2=글자크기, 3=스포츠, 4=완료)
+  final int setupStep;
+
   const User({
     required this.id,
     this.email,
@@ -32,6 +35,7 @@ class User {
     this.birthDate,
     this.preferredSportType,
     this.isVerified = false,
+    this.setupStep = 0,
   });
 
   factory User.fromJson(Map<String, dynamic> json) {
@@ -59,6 +63,7 @@ class User {
           : null,
       preferredSportType: json['preferredSportType'] as String?,
       isVerified: json['isVerified'] as bool? ?? false,
+      setupStep: json['setupStep'] as int? ?? 0,
     );
   }
 
@@ -77,6 +82,7 @@ class User {
         'birthDate': birthDate?.toIso8601String(),
         'preferredSportType': preferredSportType,
         'isVerified': isVerified,
+        'setupStep': setupStep,
       };
 
   User copyWith({
@@ -90,6 +96,7 @@ class User {
     DateTime? birthDate,
     String? preferredSportType,
     bool? isVerified,
+    int? setupStep,
   }) {
     return User(
       id: id,
@@ -106,6 +113,7 @@ class User {
       birthDate: birthDate ?? this.birthDate,
       preferredSportType: preferredSportType ?? this.preferredSportType,
       isVerified: isVerified ?? this.isVerified,
+      setupStep: setupStep ?? this.setupStep,
     );
   }
 

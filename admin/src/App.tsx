@@ -10,6 +10,7 @@ import { UserListPage } from '@/pages/users/UserListPage';
 import { UserDetailPage } from '@/pages/users/UserDetailPage';
 import { ProfileListPage } from '@/pages/profiles/ProfileListPage';
 import { MatchListPage } from '@/pages/matches/MatchListPage';
+import { MatchRequestListPage } from '@/pages/matches/MatchRequestListPage';
 import { GameListPage } from '@/pages/games/GameListPage';
 import { GameReviewPage } from '@/pages/games/GameReviewPage';
 import { PinListPage } from '@/pages/pins/PinListPage';
@@ -28,6 +29,7 @@ import { NoticeListPage } from '@/pages/notices/NoticeListPage';
 import { DisputeListPage } from '@/pages/disputes/DisputeListPage';
 import { InquiryListPage } from '@/pages/inquiries/InquiryListPage';
 import { NoshowReportPage } from '@/pages/matches/NoshowReportPage';
+import { LandingStatsPage } from '@/pages/landing/LandingStatsPage';
 
 // 인증 가드 컴포넌트
 function RequireAuth({ children }: { children: React.ReactNode }) {
@@ -93,6 +95,7 @@ export function App() {
 
         {/* 매칭 관리 */}
         <Route path={ROUTES.MATCHES} element={<MatchListPage />} />
+        <Route path={ROUTES.MATCH_REQUESTS} element={<MatchRequestListPage />} />
 
         {/* 경기 결과 관리 */}
         <Route path={ROUTES.GAMES} element={<GameListPage />} />
@@ -133,6 +136,9 @@ export function App() {
 
         {/* 노쇼 신고 */}
         <Route path={ROUTES.NOSHOW_REPORTS} element={<NoshowReportPage />} />
+
+        {/* 랜딩 방문 통계 */}
+        <Route path={ROUTES.LANDING_STATS} element={<LandingStatsPage />} />
 
         {/* 설정 — SUPER_ADMIN, ADMIN만 접근 가능 */}
         <Route

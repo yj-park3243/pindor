@@ -42,11 +42,13 @@ import { teamsRoutes } from './modules/teams/teams.routes.js';
 import { reportsRoutes } from './modules/reports/reports.routes.js';
 import { versionRoutes } from './modules/version/version.routes.js';
 import { noticesRoutes } from './modules/notices/notices.routes.js';
+import { alertRoutes } from './modules/alert/alert.routes.js'; // WeekdayAlarm 앱 전용 — 삭제 금지 (docs/weekday-alarm-integration.md)
 import { disputesRoutes } from './modules/disputes/disputes.routes.js';
 import { errorLogRoutes } from './modules/error-logs/error-log.routes.js';
 import { adminErrorLogsRoutes } from './modules/admin/admin-error-logs.routes.js';
 import { adminAnalyticsRoutes } from './modules/admin/admin-analytics.routes.js';
 import { adminNoshowRoutes } from './modules/admin/admin-noshow.routes.js';
+import { landingRoutes } from './modules/landing/landing.routes.js';
 
 export async function createApp(): Promise<FastifyInstance> {
   const fastify = Fastify({
@@ -347,6 +349,8 @@ export async function createApp(): Promise<FastifyInstance> {
   await fastify.register(reportsRoutes, { prefix: V1_PREFIX });
   await fastify.register(versionRoutes, { prefix: V1_PREFIX });
   await fastify.register(noticesRoutes, { prefix: V1_PREFIX });
+  await fastify.register(alertRoutes, { prefix: V1_PREFIX }); // WeekdayAlarm 앱 전용 — 삭제 금지
+  await fastify.register(landingRoutes, { prefix: V1_PREFIX });
   await fastify.register(disputesRoutes, { prefix: V1_PREFIX });
   await fastify.register(errorLogRoutes, { prefix: V1_PREFIX });
   await fastify.register(adminErrorLogsRoutes, { prefix: V1_PREFIX });

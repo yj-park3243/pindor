@@ -76,6 +76,7 @@ function buildMenuItems(role: string, noshowPendingCount: number): MenuProps['it
       icon: <SwapOutlined />,
       label: '매칭/경기',
       children: [
+        { key: ROUTES.MATCH_REQUESTS, icon: <SwapOutlined />, label: '매칭 요청' },
         { key: ROUTES.MATCHES, icon: <SwapOutlined />, label: '매칭 관리' },
         { key: ROUTES.GAMES, icon: <TrophyOutlined />, label: '경기 결과' },
         { key: ROUTES.GAME_REVIEW, icon: <AlertOutlined />, label: '이의 신청 처리' },
@@ -122,6 +123,11 @@ function buildMenuItems(role: string, noshowPendingCount: number): MenuProps['it
       key: ROUTES.STATISTICS,
       icon: <BarChartOutlined />,
       label: '통계/분석',
+    },
+    {
+      key: ROUTES.LANDING_STATS,
+      icon: <BarChartOutlined />,
+      label: '랜딩 방문',
     },
   ];
 

@@ -231,17 +231,22 @@ export function setupSocketGateway(io: Server, redis: Redis): void {
     });
 
     // ─── 메시지 전송 ───
-    socket.on('SEND_MESSAGE', async (data: SendMessageData): Promise<void> => {
+    socket.on('SEND_MESSAGE', async (
+      data: SendMessageData,
+      ack?: (res: { ok: boolean; id?: string }) => void,
+    ): Promise<void> => {
       console.info(`[WS] SEND_MESSAGE 수신 user=${userId} socket=${socket.id} room=${data?.roomId} content=${data?.content}`);
       try {
         // LOCATION/VERIFICATION_CODE 타입은 content 없이 extraData로 전송
         if (!data.roomId || (!['LOCATION', 'VERIFICATION_CODE'].includes(data.messageType) && !data.content)) {
           socket.emit('ERROR', { code: 'INVALID_DATA', message: '필수 데이터가 없습니다.' });
+          ack?.({ ok: false });
           return;
         }
 
         if (data.messageType === 'TEXT' && data.content.length > 500) {
           socket.emit('ERROR', { code: 'MESSAGE_TOO_LONG', message: '메시지는 최대 500자입니다.' });
+          ack?.({ ok: false });
           return;
         }
 
@@ -250,6 +255,7 @@ export function setupSocketGateway(io: Server, redis: Redis): void {
           const extra = data.extraData ?? {};
           if (!extra.latitude || !extra.longitude) {
             socket.emit('ERROR', { code: 'INVALID_DATA', message: '위치 데이터가 없습니다.' });
+            ack?.({ ok: false });
             return;
           }
         }
@@ -300,6 +306,9 @@ export function setupSocketGateway(io: Server, redis: Redis): void {
           readAt: message.readAt,
           createdAt: message.createdAt,
         });
+
+        // 전송 성공 ACK — 클라이언트가 실제 서버 도달을 확인 (좀비 연결 감지용)
+        ack?.({ ok: true, id: message.id });
 
         // 상대방에게 알림 발송
         const match = await matchRepo.findOne({
@@ -373,6 +382,7 @@ export function setupSocketGateway(io: Server, redis: Redis): void {
       } catch (err) {
         console.error('[WS] SEND_MESSAGE error:', err);
         socket.emit('ERROR', { code: 'INTERNAL_ERROR', message: '메시지 전송에 실패했습니다.' });
+        ack?.({ ok: false });
       }
     });
 

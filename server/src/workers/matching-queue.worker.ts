@@ -229,6 +229,11 @@ function findOptimalPairs(
       const slotJAny = !slotJ || slotJ === 'ANY';
       if (!slotIAny && !slotJAny && slotI !== slotJ) continue;
 
+      // 날짜 호환성 확인: 동일 날짜이거나 한쪽이 상관없음(null) 일 때만 매칭 허용
+      const dateI = requests[i].desiredDate;
+      const dateJ = requests[j].desiredDate;
+      if (dateI && dateJ && dateI !== dateJ) continue;
+
       // 연패 조정: 3연패 이상이면 유효 레이팅 -50 적용
       const adjustedRatingI = requests[i].lossStreak >= 3
         ? requests[i].glickoRating - 50
@@ -413,14 +418,13 @@ export async function processMatchingQueue(): Promise<boolean> {
     blockedPairs.add(key);
   }
 
-  // 2-c) (pinId, sportType, desiredDate, isCasual) 기준으로 그룹핑
-  // 같은 날짜+모드(랭크/친선)끼리만 매칭되도록 그룹 키에 포함
-  // 시간대는 ANY-호환 매칭이 필요하므로 페어 단계에서 검사한다.
+  // 2-c) (pinId, sportType, isCasual) 기준으로 그룹핑
+  // 같은 모드(랭크/친선)끼리만 매칭되도록 그룹 키에 포함
+  // 날짜·시간대는 ANY-호환 매칭이 필요하므로 페어 단계에서 검사한다.
   const groups = new Map<string, typeof waitingRequests>();
   for (const req of waitingRequests) {
-    const dateKey = req.desiredDate ?? 'ANY';
     const casualKey = req.isCasual ? 'CASUAL' : 'RANKED';
-    const key = `${req.pinId}::${req.sportType}::${dateKey}::${casualKey}`;
+    const key = `${req.pinId}::${req.sportType}::${casualKey}`;
     if (!groups.has(key)) {
       groups.set(key, []);
     }
@@ -491,6 +495,9 @@ export async function processMatchingQueue(): Promise<boolean> {
           const slotB = pairB.desiredTimeSlot;
           const resolvedSlot = (slotA && slotA !== 'ANY') ? slotA : (slotB && slotB !== 'ANY') ? slotB : (slotA || slotB || null);
 
+          // 날짜 resolve: 상관없음(null) 요청이면 상대가 지정한 날짜를 채택
+          const resolvedDate = pairA.desiredDate ?? pairB.desiredDate ?? null;
+
           // Match 생성 (PENDING_ACCEPT 상태)
           const match = manager.create(Match, {
             matchRequestId: pairA.id,
@@ -500,8 +507,8 @@ export async function processMatchingQueue(): Promise<boolean> {
             sportType: pairA.sportType as any,
             status: 'PENDING_ACCEPT' as any,
             chatRoomId: savedChatRoom.id,
-            desiredDate: pairA.desiredDate ?? pairA.createdAt,
-            scheduledDate: pairA.desiredDate ?? null,
+            desiredDate: resolvedDate ?? pairA.createdAt,
+            scheduledDate: resolvedDate,
             desiredTimeSlot: resolvedSlot as any,
           });
           const savedMatch = await manager.save(Match, match);
@@ -622,9 +629,15 @@ export async function processMatchingQueue(): Promise<boolean> {
               [[pairA.requesterId, pairB.requesterId]],
             );
             const nickMap = new Map(nicks.map((n) => [n.id, n.nickname]));
+            const pinRows = await AppDataSource.query<Array<{ name: string }>>(
+              `SELECT name FROM pins WHERE id = $1::uuid`,
+              [pairA.pinId],
+            );
             void sendAdminAlert(
               `🤝 <b>매칭 잡힘</b>\n` +
                 `• ${escapeHtml(nickMap.get(pairA.requesterId) ?? pairA.requesterId)} vs ${escapeHtml(nickMap.get(pairB.requesterId) ?? pairB.requesterId)}\n` +
+                `• 종목: ${escapeHtml(pairA.sportType)}\n` +
+                `• 핀: ${escapeHtml(pinRows[0]?.name ?? pairA.pinId)}\n` +
                 `• matchId: <code>${escapeHtml(createdMatchId)}</code>`,
             );
           } catch (_) {

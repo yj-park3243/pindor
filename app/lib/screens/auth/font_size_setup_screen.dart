@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../config/router.dart';
 import '../../config/theme.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/font_scale_provider.dart';
 
 /// 글자 크기 설정 화면 (신규 가입 플로우 2/4)
@@ -176,7 +177,14 @@ class _FontSizeSetupScreenState extends ConsumerState<FontSizeSetupScreen> {
                 width: double.infinity,
                 height: 54,
                 child: ElevatedButton(
-                  onPressed: () => context.go(AppRoutes.sportProfileSetup),
+                  onPressed: () async {
+                    await ref
+                        .read(authStateProvider.notifier)
+                        .advanceSetupStep(2);
+                    if (context.mounted) {
+                      context.go(AppRoutes.sportProfileSetup);
+                    }
+                  },
                   child: const Text('다음', style: TextStyle(fontSize: 16)),
                 ),
               ),

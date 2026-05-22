@@ -64,13 +64,16 @@ class LocationUtils {
     LocationAccuracy accuracy = LocationAccuracy.medium,
     Duration timeout = const Duration(seconds: 10),
   }) async {
+    // E2E 에선 위치 조회 자체를 우회 — Geolocator.getCurrentPosition 의 native side
+    // 가 notDetermined 상태에서 OS 다이얼로그를 띄우는 경로까지 차단.
+    if (_isE2E) return null;
+
     try {
       final serviceEnabled = await Geolocator.isLocationServiceEnabled();
       if (!serviceEnabled) return null;
 
       var permission = await Geolocator.checkPermission();
       if (permission == LocationPermission.denied) {
-        if (_isE2E) return null;
         permission = await Geolocator.requestPermission();
       }
       if (permission == LocationPermission.denied ||

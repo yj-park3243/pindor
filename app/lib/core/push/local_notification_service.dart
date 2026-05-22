@@ -44,6 +44,22 @@ class LocalNotificationService {
     importance: Importance.defaultImportance,
   );
 
+  /// 매칭 수락 요청 긴급 알람 채널 — 강한 진동 패턴 + 알람음.
+  /// const 불가 (vibrationPattern/sound가 런타임 객체)
+  static final AndroidNotificationChannel matchUrgentChannel =
+      AndroidNotificationChannel(
+    'match_urgent',
+    '매칭 수락 요청 (긴급)',
+    description: '매칭 상대를 찾았을 때 긴급 알람으로 알려줍니다',
+    importance: Importance.max,
+    enableVibration: true,
+    vibrationPattern: Int64List.fromList([0, 400, 200, 400, 200, 600]),
+    playSound: true,
+    sound: const UriAndroidNotificationSound(
+      'content://settings/system/alarm_alert',
+    ),
+  );
+
   /// 초기화
   Future<void> initialize() async {
     // Android 채널 생성
@@ -54,6 +70,7 @@ class LocalNotificationService {
     await androidPlugin?.createNotificationChannel(matchAlertsChannel);
     await androidPlugin?.createNotificationChannel(chatMessagesChannel);
     await androidPlugin?.createNotificationChannel(generalChannel);
+    await androidPlugin?.createNotificationChannel(matchUrgentChannel);
 
     // 초기화 설정
     const initSettings = InitializationSettings(
@@ -80,7 +97,7 @@ class LocalNotificationService {
     final notification = message.notification;
     if (notification == null) return;
 
-    final channel = _getChannelForType(message.data['type'] as String?);
+    final channel = _resolveChannel(message);
 
     await _plugin.show(
       notification.hashCode,
@@ -140,6 +157,22 @@ class LocalNotificationService {
       ),
       payload: payload,
     );
+  }
+
+  /// 알림에 적용할 채널 결정 — 서버가 지정한 channelId 우선
+  /// (긴급 알람 채널 적용 여부는 서버가 사용자 설정을 보고 결정한다)
+  AndroidNotificationChannel _resolveChannel(RemoteMessage message) {
+    switch (message.notification?.android?.channelId) {
+      case 'match_urgent':
+        return matchUrgentChannel;
+      case 'match_alerts':
+        return matchAlertsChannel;
+      case 'chat_messages':
+        return chatMessagesChannel;
+      case 'general':
+        return generalChannel;
+    }
+    return _getChannelForType(message.data['type'] as String?);
   }
 
   /// 알림 유형에 맞는 채널 반환

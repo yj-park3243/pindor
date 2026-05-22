@@ -167,6 +167,7 @@ class _ProfileSetupScreenState extends ConsumerState<ProfileSetupScreen> {
       );
 
       ref.read(authStateProvider.notifier).updateUser(user);
+      await ref.read(authStateProvider.notifier).advanceSetupStep(1);
 
       if (mounted) context.go(AppRoutes.fontSizeSetup);
     } on ApiException catch (e) {

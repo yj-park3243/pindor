@@ -88,7 +88,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       _hasLocation = true;
       _locationDenied = false;
     });
-    // 자주가는 핀으로 이미 이동했으면 GPS 위치로 덮어쓰지 않음
+    // 홈그라운드로 이미 이동했으면 GPS 위치로 덮어쓰지 않음
     if (!_didAutoNavigateToFavoritePin) {
       _mapController?.updateCamera(
         NCameraUpdate.scrollAndZoomTo(target: _currentLocation, zoom: 13),
@@ -322,7 +322,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       final favoritePin = ref.read(selectedPinProvider);
       if (favoritePin != null) {
         _didAutoNavigateToFavoritePin = true;
-        // 자주 가는 핀 위치로 이동하고 상세 바텀시트 자동 오픈 (세션 1회)
+        // 홈그라운드 위치로 이동하고 상세 바텀시트 자동 오픈 (세션 1회)
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted) return;
           _onPinTap(favoritePin);
@@ -339,7 +339,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       return;
     }
 
-    // 현재 카메라가 내 위치 근처(약 500m 이내)인지 확인 → 자주 가는 핀으로 토글
+    // 현재 카메라가 내 위치 근처(약 500m 이내)인지 확인 → 홈그라운드로 토글
     final pos = await _mapController?.getCameraPosition();
     final favoritePin = ref.read(selectedPinProvider);
     final atMyLocation = pos != null &&

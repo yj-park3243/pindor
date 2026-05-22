@@ -303,14 +303,16 @@ class SocketService {
     debugPrint('[Socket] 채팅방 퇴장: $roomId');
   }
 
-  /// 메시지 전송
-  /// 연결되지 않은 상태에서 호출 시 [SocketNotConnectedException]을 throw합니다.
-  void sendMessage(
+  /// 메시지 전송 — 서버 ACK 기반 확인.
+  /// 미연결이면 [SocketNotConnectedException] throw.
+  /// 연결돼 있어도(좀비 연결 포함) 4초 내 서버 ACK 가 없으면 false 를 반환 →
+  /// 호출측이 HTTP 폴백으로 재전송한다.
+  Future<bool> sendMessage(
     String roomId,
     String content, {
     String type = 'TEXT',
     Map<String, dynamic>? extraData,
-  }) {
+  }) async {
     if (!_isConnected || _socket == null) {
       debugPrint('[Socket] 연결 안됨 - 메시지 전송 실패');
       throw SocketNotConnectedException();
@@ -323,7 +325,19 @@ class SocketService {
     if (extraData != null) {
       payload['extraData'] = extraData;
     }
-    _socket!.emit('SEND_MESSAGE', payload);
+    // ACK 기반 전송 확인 — _isConnected 가 true 여도 실제로는 끊긴
+    // 좀비 연결이면 서버 ACK 가 오지 않으므로 타임아웃으로 실패를 감지한다.
+    final completer = Completer<bool>();
+    _socket!.emitWithAck('SEND_MESSAGE', payload, ack: (res) {
+      if (completer.isCompleted) return;
+      completer.complete(res is Map && res['ok'] == true);
+    });
+    try {
+      return await completer.future.timeout(const Duration(seconds: 4));
+    } on TimeoutException {
+      debugPrint('[Socket] SEND_MESSAGE ACK 타임아웃 — 좀비 연결 의심 → HTTP 폴백');
+      return false;
+    }
   }
 
   /// 타이핑 상태 전송
@@ -399,6 +413,18 @@ class SocketService {
   void debugSimulateReconnect() {
     _socket?.disconnect();
     _socket?.connect();
+  }
+
+  /// 앱 포그라운드 복귀 시 호출 — _isConnected 가 true 여도 실제로는 끊긴
+  /// 좀비 연결일 수 있으므로, 추적 중인 룸이 있으면 transport 를 끊었다 재연결한다.
+  /// onConnect 핸들러가 추적 룸을 자동 재입장하고, chat_provider 가 재연결 시
+  /// 누락된 메시지·읽음 상태를 다시 받아온다.
+  /// 미연결 상태면 socket.io 자동 재연결 / syncSocketConnection 에 맡기고 no-op.
+  void revalidateConnection() {
+    if (_socket == null || !_isConnected || !hasActiveRooms) return;
+    debugPrint('[Socket] 포그라운드 복귀 — 좀비 연결 의심, 재검증(재연결)');
+    _socket!.disconnect();
+    _socket!.connect();
   }
 
   void _disconnect() {

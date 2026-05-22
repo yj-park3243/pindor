@@ -165,13 +165,18 @@ class ChatMessagesNotifier
     // 소켓이 끊긴 채 복구되지 않아 메시지 송수신이 막힌다 (앱 재시작 전까지).
     _connStateSubscription?.cancel();
     _connStateSubscription =
-        SocketService.instance.onConnectionState.listen((_) {
+        SocketService.instance.onConnectionState.listen((connected) {
       // 사용자가 채팅방 화면을 떠나면 leaveRoom 으로 activeRoomId 가 null 이 된다.
       // keepAlive(30분) 동안 notifier 가 살아 있어도 화면 밖에서는 자동 재입장 금지.
       // (화면 떠난 후 소켓 재연결 시 JOIN_ROOM 이 다시 emit 되어 서버 측 푸시 스킵/읽음 로직이
       //  잘못 트리거되던 문제 방지)
       if (SocketService.instance.activeRoomId != roomId) return;
       SocketService.instance.joinRoom(roomId);
+      // 재연결 시 끊긴 동안 누락된 메시지·읽음(MESSAGES_READ) 상태를 서버에서 다시 받아온다.
+      // (서버는 끊긴 동안의 MESSAGES_READ 이벤트를 재전송하지 않으므로 "1"이 남는 문제 해소)
+      if (connected) {
+        unawaited(refreshFromServer());
+      }
     });
 
     // 화면이 잠시 unmount되어도 30분간 캐시 유지 → autoDispose GC로 인한
@@ -249,6 +254,17 @@ class ChatMessagesNotifier
     }
   }
 
+  /// 서버 최신 메시지 강제 병합 — 소켓 누락(결과 입력 SYSTEM 메시지 등) 대비.
+  /// keepAlive 로 notifier 가 살아있어 build 가 재실행되지 않는 경우에도
+  /// 채팅방 재진입·결과 제출 직후 누락분을 즉시 반영한다.
+  Future<void> refreshFromServer() async {
+    try {
+      await _fetchAndMerge(_roomId, state.valueOrNull ?? []);
+    } catch (e) {
+      debugPrint('[ChatMessages] refreshFromServer 실패: $e');
+    }
+  }
+
   void _setupSocketListener(String roomId) {
     _messageSubscription?.cancel();
     _messageSubscription = SocketService.instance.onNewMessage.listen((data) async {
@@ -260,12 +276,22 @@ class ChatMessagesNotifier
         final repo = ref.read(chatRepositoryProvider);
         await repo.saveSocketMessage(message);
 
-        // state에 즉시 추가
+        // state에 즉시 추가 — 내가 보낸 메시지면 optimistic 임시 메시지 1개만 제거
+        // (같은 내용 연속 전송 시 임시 메시지가 전부 사라지는 것 방지)
         final currentMessages = state.valueOrNull ?? [];
+        final me = ref.read(currentUserProvider);
+        List<Message> base = currentMessages;
+        if (message.senderId == me?.id) {
+          final idx = currentMessages.indexWhere((m) =>
+              m.id.startsWith('temp_') && m.content == message.content);
+          if (idx >= 0) {
+            base = [...currentMessages]..removeAt(idx);
+          }
+        }
         // 중복 방지
-        if (!currentMessages.any((m) => m.id == message.id)) {
-          state = AsyncData([...currentMessages, message]);
-          debugPrint('[Chat] state 갱신: content=${message.content} 총 ${currentMessages.length + 1}개');
+        if (!base.any((m) => m.id == message.id)) {
+          state = AsyncData([...base, message]);
+          debugPrint('[Chat] state 갱신: content=${message.content}');
         } else {
           debugPrint('[Chat] state 갱신 스킵(중복): content=${message.content}');
         }
@@ -330,6 +356,10 @@ class ChatMessagesNotifier
     });
   }
 
+  /// 화면 진입·포그라운드 복귀 시 호출하는 공개 읽음 처리 진입점.
+  /// build() 가 keepAlive(30분)로 재실행되지 않을 때 누락된 읽음 처리를 보정한다.
+  void markRoomRead() => unawaited(_markAsRead(_roomId));
+
   /// 읽음 처리 (소켓 우선, 실패 시 HTTP 폴백)
   Future<void> _markAsRead(String roomId) async {
     if (SocketService.instance.isConnected) {
@@ -368,50 +398,65 @@ class ChatMessagesNotifier
     }
   }
 
-  /// 메시지 전송 (소켓 → HTTP → 오프라인 큐 폴백)
+  /// optimistic 임시 메시지 생성 — 전송 즉시 내 화면에 표시
+  Message _buildOptimisticMessage(String content, String type) {
+    final me = ref.read(currentUserProvider);
+    return Message(
+      id: 'temp_${DateTime.now().microsecondsSinceEpoch}',
+      chatRoomId: _roomId,
+      senderId: me?.id ?? '',
+      senderNickname: me?.nickname ?? '',
+      senderProfileImageUrl: me?.profileImageUrl,
+      messageType: type,
+      content: content,
+      isRead: false,
+      createdAt: DateTime.now(),
+    );
+  }
+
+  /// 메시지 전송 (소켓 ACK → HTTP → 오프라인 큐 폴백)
   Future<void> sendTextMessage(String content) async {
+    // optimistic — 소켓이 sender 본인에게 NEW_MESSAGE 를 안 보내도 즉시 보이도록
+    state = AsyncData([...(state.valueOrNull ?? []), _buildOptimisticMessage(content, 'TEXT')]);
+    bool delivered = false;
     try {
-      SocketService.instance.sendMessage(_roomId, content, type: 'TEXT');
+      delivered =
+          await SocketService.instance.sendMessage(_roomId, content, type: 'TEXT');
     } catch (_) {
-      try {
-        final repo = ref.read(chatRepositoryProvider);
-        final message = await repo.sendMessage(
-          _roomId,
-          content: content,
-          messageType: 'TEXT',
-        );
-        final currentMessages = state.valueOrNull ?? [];
-        state = AsyncData([...currentMessages, message]);
-      } catch (_) {
-        // 오프라인 → 큐에 저장
-        await ref.read(offlineQueueServiceProvider).enqueue(
-          action: 'SEND_MESSAGE',
-          payload: {'roomId': _roomId, 'content': content, 'messageType': 'TEXT'},
-        );
-      }
+      delivered = false;
+    }
+    if (delivered) return;
+    // 소켓 전송 실패(미연결·좀비 연결·ACK 타임아웃) → HTTP 폴백 → 오프라인 큐
+    try {
+      final repo = ref.read(chatRepositoryProvider);
+      await repo.sendMessage(_roomId, content: content, messageType: 'TEXT');
+    } catch (_) {
+      await ref.read(offlineQueueServiceProvider).enqueue(
+        action: 'SEND_MESSAGE',
+        payload: {'roomId': _roomId, 'content': content, 'messageType': 'TEXT'},
+      );
     }
   }
 
-  /// 이미지 메시지 전송
+  /// 이미지 메시지 전송 (소켓 ACK → HTTP → 오프라인 큐 폴백)
   Future<void> sendImageMessage(String imageUrl) async {
+    state = AsyncData([...(state.valueOrNull ?? []), _buildOptimisticMessage(imageUrl, 'IMAGE')]);
+    bool delivered = false;
     try {
-      SocketService.instance.sendMessage(_roomId, imageUrl, type: 'IMAGE');
+      delivered =
+          await SocketService.instance.sendMessage(_roomId, imageUrl, type: 'IMAGE');
     } catch (_) {
-      try {
-        final repo = ref.read(chatRepositoryProvider);
-        final message = await repo.sendMessage(
-          _roomId,
-          content: imageUrl,
-          messageType: 'IMAGE',
-        );
-        final currentMessages = state.valueOrNull ?? [];
-        state = AsyncData([...currentMessages, message]);
-      } catch (_) {
-        await ref.read(offlineQueueServiceProvider).enqueue(
-          action: 'SEND_MESSAGE',
-          payload: {'roomId': _roomId, 'content': imageUrl, 'messageType': 'IMAGE'},
-        );
-      }
+      delivered = false;
+    }
+    if (delivered) return;
+    try {
+      final repo = ref.read(chatRepositoryProvider);
+      await repo.sendMessage(_roomId, content: imageUrl, messageType: 'IMAGE');
+    } catch (_) {
+      await ref.read(offlineQueueServiceProvider).enqueue(
+        action: 'SEND_MESSAGE',
+        payload: {'roomId': _roomId, 'content': imageUrl, 'messageType': 'IMAGE'},
+      );
     }
   }
 
@@ -429,35 +474,38 @@ class ChatMessagesNotifier
       if (placeName != null) 'placeName': placeName,
     };
 
+    bool delivered = false;
     try {
-      SocketService.instance.sendMessage(
+      delivered = await SocketService.instance.sendMessage(
         _roomId,
         '위치를 공유했습니다',
         type: 'LOCATION',
         extraData: extraData,
       );
     } catch (_) {
-      try {
-        final repo = ref.read(chatRepositoryProvider);
-        final message = await repo.sendMessage(
-          _roomId,
-          content: '위치를 공유했습니다',
-          messageType: 'LOCATION',
-          extraData: extraData,
-        );
-        final currentMessages = state.valueOrNull ?? [];
-        state = AsyncData([...currentMessages, message]);
-      } catch (_) {
-        await ref.read(offlineQueueServiceProvider).enqueue(
-          action: 'SEND_MESSAGE',
-          payload: {
-            'roomId': _roomId,
-            'content': '위치를 공유했습니다',
-            'messageType': 'LOCATION',
-            'extraData': extraData,
-          },
-        );
-      }
+      delivered = false;
+    }
+    if (delivered) return;
+    try {
+      final repo = ref.read(chatRepositoryProvider);
+      final message = await repo.sendMessage(
+        _roomId,
+        content: '위치를 공유했습니다',
+        messageType: 'LOCATION',
+        extraData: extraData,
+      );
+      final currentMessages = state.valueOrNull ?? [];
+      state = AsyncData([...currentMessages, message]);
+    } catch (_) {
+      await ref.read(offlineQueueServiceProvider).enqueue(
+        action: 'SEND_MESSAGE',
+        payload: {
+          'roomId': _roomId,
+          'content': '위치를 공유했습니다',
+          'messageType': 'LOCATION',
+          'extraData': extraData,
+        },
+      );
     }
   }
 }

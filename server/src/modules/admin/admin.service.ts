@@ -95,7 +95,9 @@ export class AdminService {
     const userRepo = AppDataSource.getRepository(User);
     const qb = userRepo
       .createQueryBuilder('user')
-      .leftJoinAndSelect('user.sportsProfiles', 'sportsProfile', 'sportsProfile.isActive = true');
+      .leftJoinAndSelect('user.sportsProfiles', 'sportsProfile', 'sportsProfile.isActive = true')
+      .leftJoinAndSelect('user.pinActivities', 'pinActivity')
+      .leftJoinAndSelect('pinActivity.pin', 'activityPin');
 
     if (status) {
       qb.andWhere('user.status = :status', { status });

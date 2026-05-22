@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:confirm_dialog/confirm_dialog.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
@@ -39,7 +40,8 @@ class ChatRoomScreen extends ConsumerStatefulWidget {
   ConsumerState<ChatRoomScreen> createState() => _ChatRoomScreenState();
 }
 
-class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
+class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen>
+    with WidgetsBindingObserver {
   final _scrollController = ScrollController();
   Timer? _typingThrottle;
   StreamSubscription<Map<String, dynamic>>? _statusSub;
@@ -50,6 +52,12 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    // notifier 가 keepAlive(30분)로 살아있으면 build() 가 재실행되지 않아
+    // joinRoom(활성 룸 표시)이 누락된다 — 화면 진입 시 명시적으로 보장한다.
+    // 이게 없으면 채팅방 재진입 시 activeRoomId 가 null 로 남아
+    // 새 메시지 자동 읽음 처리가 동작하지 않는다.
+    SocketService.instance.joinRoom(widget.roomId);
     // 소켓 매칭 상태 변경 이벤트 구독
     _statusSub = SocketService.instance.onMatchStatusChanged.listen((data) {
       final status = data['status'] as String?;
@@ -81,10 +89,44 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
         });
       }
     });
+
+    // keepAlive(30분)로 notifier 가 살아있으면 채팅방 재진입해도 refetch 하지 않으므로,
+    // 화면 진입 시 누락된 메시지(결과 입력 SYSTEM 메시지 등)를 명시적으로 병합하고,
+    // 이미 도착해 있던 안 읽은 메시지의 읽음 처리도 명시적으로 보낸다.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        final notifier =
+            ref.read(chatMessagesProvider(widget.roomId).notifier);
+        notifier.refreshFromServer();
+        notifier.markRoomRead();
+      }
+    });
+  }
+
+  /// 앱 라이프사이클 변화 처리.
+  /// 백그라운드로 가면 화면이 dispose 되지 않아 leaveRoom 이 호출되지 않으므로,
+  /// 여기서 명시적으로 활성 룸 표시를 해제한다. 이 표시가 남아 있으면 서버가
+  /// "사용자가 채팅방을 보고 있다"고 판단해 새 메시지 푸시를 스킵한다.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    super.didChangeAppLifecycleState(state);
+    if (!mounted) return;
+    if (state == AppLifecycleState.paused) {
+      // 백그라운드 전환 — 활성 룸 해제 → 새 메시지 푸시 정상 발송
+      SocketService.instance.leaveRoom(widget.roomId);
+    } else if (state == AppLifecycleState.resumed) {
+      // 포그라운드 복귀 — 다시 활성 룸으로 표시하고,
+      // 백그라운드 동안 도착한 메시지의 읽음 처리를 보낸다.
+      SocketService.instance.joinRoom(widget.roomId);
+      ref
+          .read(chatMessagesProvider(widget.roomId).notifier)
+          .markRoomRead();
+    }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _statusSub?.cancel();
     _typingThrottle?.cancel();
     _scrollController.dispose();
@@ -552,7 +594,12 @@ class _GameResultButton extends ConsumerWidget {
       matchId: matchId,
       onSubmitted: () {
         ref.invalidate(matchDetailProvider(matchId!));
+        // 결과 입력 직후 채팅방에 SYSTEM 메시지 즉시 반영 (소켓 누락 대비)
+        ref
+            .read(chatMessagesProvider(roomId).notifier)
+            .refreshFromServer();
       },
+
     );
   }
 }
@@ -639,32 +686,17 @@ class _MetConfirmBannerState extends ConsumerState<_MetConfirmBanner> {
   }
 
   Future<void> _confirmMet(String matchId) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF1E1E1E),
-        title: const Text('우리 만났어요', style: TextStyle(color: Colors.white)),
-        content: const Text(
-          '한 번 누르면 취소할 수 없습니다. 정말 상대를 만나셨나요?',
-          style: TextStyle(color: Colors.white70),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('취소'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppTheme.primaryColor,
-              foregroundColor: Colors.white,
-            ),
-            child: const Text('만났어요'),
-          ),
-        ],
+    final ok = await confirm(
+      context,
+      title: const Text('우리 만났어요', style: TextStyle(color: Colors.white)),
+      content: const Text(
+        '한 번 누르면 취소할 수 없습니다. 정말 상대를 만나셨나요?',
+        style: TextStyle(color: Colors.white70),
       ),
+      textOK: const Text('만났어요'),
+      textCancel: const Text('취소'),
     );
-    if (ok != true || !mounted) return;
+    if (!ok || !mounted) return;
     setState(() => _submitting = true);
     try {
       // 만남 확인 시점의 위치를 함께 전송 (실패 시 위치 없이 진행)
@@ -763,7 +795,15 @@ class _MetConfirmBannerState extends ConsumerState<_MetConfirmBanner> {
               match.opponentMetConfirmed
                   ? '상대가 만남 확인을 했어요. 만나셨으면 눌러주세요.'
                   : '상대를 만나면 "우리 만났어요"를 눌러주세요.',
-              style: const TextStyle(color: Colors.white70, fontSize: 13),
+              style: TextStyle(
+                color: match.opponentMetConfirmed
+                    ? const Color(0xFF10B981)
+                    : Colors.white70,
+                fontWeight: match.opponentMetConfirmed
+                    ? FontWeight.w700
+                    : FontWeight.normal,
+                fontSize: 13,
+              ),
             ),
           ),
           const SizedBox(width: 12),

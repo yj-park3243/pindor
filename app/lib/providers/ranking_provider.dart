@@ -29,7 +29,7 @@ final nationalRankingProvider =
   },
 );
 
-/// 종목별 자주가는 핀 등수 프로바이더
+/// 종목별 홈그라운드 등수 프로바이더
 final myPinRankProvider =
     FutureProvider.autoDispose.family<int?, String>((ref, sportType) async {
   final repo = ref.read(rankingRepositoryProvider);

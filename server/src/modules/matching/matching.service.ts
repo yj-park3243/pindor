@@ -141,6 +141,7 @@ export class MatchingService {
       where: { id: userId },
       select: {
         id: true,
+        nickname: true,
         gender: true,
         birthDate: true,
         rejectionCount: true,
@@ -394,14 +395,13 @@ export class MatchingService {
         expiresAt = new Date(`${dto.desiredDate}T${String(endHour).padStart(2, '0')}:00:00+09:00`);
       }
     } else {
-      const kstNow = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Seoul' }));
-      const kstToday = `${kstNow.getFullYear()}-${String(kstNow.getMonth() + 1).padStart(2, '0')}-${String(kstNow.getDate()).padStart(2, '0')}`;
-      expiresAt = new Date(`${kstToday}T23:59:59+09:00`);
+      // 날짜 미지정(상관없음) 요청 — 만료 없이 계속 대기열에 유지
+      expiresAt = new Date('2099-12-31T23:59:59+09:00');
     }
 
     // Pin 조회 (pinId로 중심 좌표 가져오기)
     const pinRows = await this.dataSource.query(
-      `SELECT id FROM pins WHERE id = $1::uuid`,
+      `SELECT id, name FROM pins WHERE id = $1::uuid`,
       [dto.pinId],
     );
 
@@ -546,12 +546,19 @@ export class MatchingService {
       }
     }
 
+    // 핀을 홈그라운드로 등록한 유저들에게 매칭 요청 알림 (핀당 4시간 1회)
+    void this.notifyPinFavoritesOfNewRequest(
+      dto.pinId,
+      userId,
+      dto.locationName,
+    );
+
     // 텔레그램 관리자 알림 — 매칭 시작
     void sendAdminAlert(
       `🎯 <b>매칭 시작</b>\n` +
-        `• 닉네임: ${escapeHtml(user.nickname)}\n` +
+        `• 닉네임: ${escapeHtml((user as any).nickname ?? '-')}\n` +
         `• 종목: ${escapeHtml(dto.sportType)}\n` +
-        `• 핀: ${escapeHtml(dto.locationName ?? dto.pinId)}`,
+        `• 핀: ${escapeHtml(pinRows[0]?.name ?? dto.locationName ?? dto.pinId)}`,
     );
 
     return {
@@ -561,6 +568,74 @@ export class MatchingService {
       candidatesCount,
       matchedMatchId: matchedId,
     };
+  }
+
+  // ─────────────────────────────────────
+  // 핀 즐겨찾기 유저에게 매칭 요청 알림
+  // ─────────────────────────────────────
+
+  /**
+   * 매칭 요청이 올라온 핀을 홈그라운드(pin_activities)로 등록한 유저들에게
+   * 푸시 알림을 보낸다. 핀당 4시간에 1회로 제한한다 (Redis rate limit).
+   * 알림 수신 여부는 사용자별 notification_settings.match_request 설정을 따른다.
+   */
+  private async notifyPinFavoritesOfNewRequest(
+    pinId: string,
+    requesterUserId: string,
+    locationName?: string,
+  ): Promise<void> {
+    try {
+      const ns = this.notificationService;
+      if (!ns) return;
+
+      // 핀당 4시간 1회 제한 — NX 로 키 선점, 이미 있으면 스킵
+      const rateKey = `pin_match_push:${pinId}`;
+      const acquired = await redis.set(rateKey, '1', 'EX', 4 * 60 * 60, 'NX');
+      if (acquired === null) return;
+
+      // 매칭 요청 핀에서 반경 10km 이내의 핀을 '홈그라운드'로 설정한 유저
+      // — 요청자 본인 제외. (pin_activities 는 매칭 시 누적되는 활동 기록이라 제외)
+      const rows = await this.dataSource.query<Array<{ user_id: string }>>(
+        `SELECT u.id AS user_id
+         FROM users u
+         JOIN pins fp ON fp.id = u.favorite_pin_id
+         WHERE u.id != $2::uuid
+           AND ST_DWithin(
+             fp.center::geography,
+             (SELECT center::geography FROM pins WHERE id = $1::uuid),
+             10000
+           )`,
+        [pinId, requesterUserId],
+      );
+      if (rows.length === 0) return;
+
+      let pinName = locationName ?? '';
+      if (!pinName) {
+        const pinRows = await this.dataSource.query<Array<{ name: string }>>(
+          `SELECT name FROM pins WHERE id = $1::uuid`,
+          [pinId],
+        );
+        pinName = pinRows[0]?.name ?? '근처 핀';
+      }
+
+      await ns.sendBulk(
+        rows.map((r) => ({
+          userId: r.user_id,
+          type: 'PIN_MATCH_REQUEST' as any,
+          title: '근처 핀에 새 경기 요청',
+          body: `${pinName}에 경기 요청이 올라왔어요. 지금 매칭해보세요!`,
+          data: { pinId, deepLink: '/matches' },
+        })),
+      );
+      console.info(
+        `[MatchService] pin match push — pin=${pinId} → ${rows.length}명`,
+      );
+    } catch (e) {
+      console.warn(
+        '[MatchService] notifyPinFavoritesOfNewRequest failed:',
+        (e as Error).message,
+      );
+    }
   }
 
   // ─────────────────────────────────────
@@ -644,7 +719,11 @@ export class MatchingService {
         AND mr.expires_at > NOW()
         AND sp.current_score >= $4
         AND sp.current_score <= $5
-        AND mr.desired_date IS NOT DISTINCT FROM $7::date
+        AND (
+          mr.desired_date = $7::date
+          OR mr.desired_date IS NULL
+          OR $7::date IS NULL
+        )
         AND COALESCE(mr.is_casual, false) = $8
         AND (
           $9::"TimeSlot" IS NULL
@@ -813,6 +892,10 @@ export class MatchingService {
       const slotB = (oppMr as any)?.desiredTimeSlot;
       const resolvedSlot = (slotA && slotA !== 'ANY') ? slotA : (slotB && slotB !== 'ANY') ? slotB : (slotA || slotB || null);
 
+      // 날짜 resolve — 상관없음(null) 요청이면 상대가 지정한 날짜를 채택
+      const resolvedDate =
+        (reqMr as any)?.desiredDate ?? (oppMr as any)?.desiredDate ?? null;
+
       // 매칭 생성 (ChatRoom 없이 PENDING_ACCEPT 상태)
       const match = manager.create(Match, {
         matchRequestId: requestId,
@@ -821,9 +904,9 @@ export class MatchingService {
         pinId: pinId ?? null,
         sportType: opts.sportType as any,
         status: 'PENDING_ACCEPT' as any,
-        desiredDate: (reqMr as any)?.desiredDate ?? null,
+        desiredDate: resolvedDate,
         desiredTimeSlot: resolvedSlot,
-        scheduledDate: (reqMr as any)?.desiredDate ?? null,
+        scheduledDate: resolvedDate,
       });
       const savedMatch = await manager.save(Match, match);
 
@@ -896,11 +979,21 @@ export class MatchingService {
       }
 
       // 텔레그램 관리자 알림 — 매칭 잡힘 (PENDING_ACCEPT 진입)
-      void sendAdminAlert(
-        `🤝 <b>매칭 잡힘</b>\n` +
-          `• ${escapeHtml((requester as any)?.nickname ?? '-')} vs ${escapeHtml(bestCandidate.nickname)}\n` +
-          `• matchId: <code>${escapeHtml(savedMatch.id)}</code>`,
-      );
+      try {
+        const pinNameRows = await manager.query<Array<{ name: string }>>(
+          `SELECT name FROM pins WHERE id = $1::uuid`,
+          [pinId],
+        );
+        void sendAdminAlert(
+          `🤝 <b>매칭 잡힘</b>\n` +
+            `• ${escapeHtml((requester as any)?.nickname ?? '-')} vs ${escapeHtml(bestCandidate.nickname)}\n` +
+            `• 종목: ${escapeHtml(opts.sportType)}\n` +
+            `• 핀: ${escapeHtml(pinNameRows[0]?.name ?? pinId ?? '-')}\n` +
+            `• matchId: <code>${escapeHtml(savedMatch.id)}</code>`,
+        );
+      } catch (_) {
+        /* 알림 실패는 무시 */
+      }
 
       // 양측에 알림 발송
       if (this.notificationService) {

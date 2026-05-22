@@ -64,7 +64,7 @@ class _MainTabScreenState extends ConsumerState<MainTabScreen> with WidgetsBindi
     _setupSocketNotificationListener();
     _startPendingMatchPolling();
     _listenSocketReconnect();
-    // 자주 가는 핀이 없으면 무조건 핀 설정 화면으로 이동
+    // 홈그라운드가 없으면 무조건 핀 설정 화면으로 이동
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _ensureFavoritePin();
       // 앱 진입 시 unread count 채워두기 — 매칭 카드/탭 배지 표시용
@@ -76,7 +76,7 @@ class _MainTabScreenState extends ConsumerState<MainTabScreen> with WidgetsBindi
     });
   }
 
-  /// 자주 가는 핀이 DB에도 없을 때만 location-setup으로 강제 이동.
+  /// 홈그라운드가 DB에도 없을 때만 location-setup으로 강제 이동.
   /// SharedPreferences 캐시가 있어도 selectedPinProvider state를 명시적으로 갱신해야
   /// 화면들이 핀을 즉시 인식한다. (Notifier.build()→_load() 비동기 race를 회피)
   Future<void> _ensureFavoritePin() async {
@@ -109,7 +109,7 @@ class _MainTabScreenState extends ConsumerState<MainTabScreen> with WidgetsBindi
 
       if (data == null) {
         if (mounted) {
-          debugPrint('[MainTab] DB에도 자주 가는 핀 없음 — location-setup으로 강제 이동');
+          debugPrint('[MainTab] DB에도 홈그라운드 없음 — location-setup으로 강제 이동');
           context.go(AppRoutes.locationSetup);
         }
         return;
@@ -120,7 +120,7 @@ class _MainTabScreenState extends ConsumerState<MainTabScreen> with WidgetsBindi
           final pin = Pin.fromJson(data);
           if (mounted) {
             await ref.read(selectedPinProvider.notifier).select(pin);
-            debugPrint('[MainTab] 자주 가는 핀 DB에서 복원 — pinId=${pin.id}, name=${pin.name}');
+            debugPrint('[MainTab] 홈그라운드 DB에서 복원 — pinId=${pin.id}, name=${pin.name}');
           }
         } catch (e) {
           debugPrint('[MainTab] favorite pin 파싱 실패(강제 이동 안 함): $e — 원본=$data');
@@ -233,8 +233,17 @@ class _MainTabScreenState extends ConsumerState<MainTabScreen> with WidgetsBindi
             'GAME_RESULT_SUBMITTED',
           };
           if (chatNotifTypes.contains(type)) {
-            // 서버에서 최신 unreadCount 조회
+            // 서버에서 최신 unreadCount 조회 + 채팅방 목록 갱신
+            // (새 채팅방/최근 메시지가 목록에 실시간 반영되도록)
             refreshUnreadCounts(ref);
+            ref.invalidate(chatRoomListProvider);
+            // 게임 결과 제출 알림 — 매칭 상세/목록도 즉시 갱신
+            // (상대가 결과를 올리면 앱 재시작 없이 바로 반영되도록)
+            if (type == 'GAME_RESULT_SUBMITTED') {
+              final mid = data['data']?['matchId'] as String?;
+              ref.invalidate(matchListProvider(null));
+              if (mid != null) ref.invalidate(matchDetailProvider(mid));
+            }
             // 현재 열린 채팅방이 아닐 때만 인앱 토스트 표시
             final roomId = data['data']?['roomId'] as String?;
             final isInThisRoom = roomId != null && SocketService.instance.activeRoomId == roomId;

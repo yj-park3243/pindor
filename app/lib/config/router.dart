@@ -217,7 +217,9 @@ final routerProvider = Provider<GoRouter>((ref) {
         final isOnSetupRoute = setupRoutes.any((r) => location.startsWith(r));
 
         if (!isOnSetupRoute && location != AppRoutes.login) {
-          return AppRoutes.profileSetup;
+          // 진행한 단계(setupStep)부터 이어간다 — 0:프로필 1:글자크기 2:스포츠 3:위치
+          final step = authState.valueOrNull?.user?.setupStep ?? 0;
+          return setupRoutes[step.clamp(0, 3)];
         }
 
         return null;

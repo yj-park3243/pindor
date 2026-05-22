@@ -26,7 +26,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:convert';
 import '../../core/network/api_client.dart';
 
-/// 자주 가는 핀을 SharedPreferences에 영속 저장하는 프로바이더
+/// 홈그라운드를 SharedPreferences에 영속 저장하는 프로바이더
 class SelectedPinNotifier extends Notifier<Pin?> {
   static const _key = 'selected_pin';
 
@@ -41,7 +41,13 @@ class SelectedPinNotifier extends Notifier<Pin?> {
     final json = prefs.getString(_key);
     if (json != null) {
       try {
-        state = Pin.fromJson(jsonDecode(json) as Map<String, dynamic>);
+        final pin = Pin.fromJson(jsonDecode(json) as Map<String, dynamic>);
+        state = pin;
+        // 기존 유저의 서버측 favorite_pin_id 백필 — 앱 시작 시 1회 동기화
+        try {
+          await ApiClient.instance
+              .post('/pins/favorite', body: {'pinId': pin.id});
+        } catch (_) {}
       } catch (_) {}
     }
   }
@@ -51,7 +57,7 @@ class SelectedPinNotifier extends Notifier<Pin?> {
     final prefs = await SharedPreferences.getInstance();
     if (pin != null) {
       await prefs.setString(_key, jsonEncode(pin.toJson()));
-      // 서버에 자주 가는 핀 동기화
+      // 서버에 홈그라운드 동기화
       try {
         await ApiClient.instance.post('/pins/favorite', body: {'pinId': pin.id});
       } catch (_) {}
@@ -862,8 +868,8 @@ class _ProfileMenu extends ConsumerWidget {
     final activityItems = [
       _MenuItem(
         icon: Icons.location_on_outlined,
-        label: '자주 가는 핀',
-        subtitle: selectedPin != null ? selectedPin.name : '핀을 선택해주세요',
+        label: '홈그라운드',
+        subtitle: selectedPin != null ? selectedPin.name : '홈그라운드를 선택해주세요',
         onTap: () => _showPinSelectionSheet(context, ref),
       ),
       _MenuItem(
@@ -1126,7 +1132,7 @@ class _PinMapSelectionPageState extends ConsumerState<_PinMapSelectionPage> {
           speedAccuracy: 0,
         );
       }
-      // 자주 가는 핀이 있으면 그쪽 포커스, 없으면 가까운 핀
+      // 홈그라운드가 있으면 그쪽 포커스, 없으면 가까운 핀
       if (_selectedPin != null) {
         _mapController?.updateCamera(NCameraUpdate.scrollAndZoomTo(
           target: NLatLng(_selectedPin!.centerLatitude, _selectedPin!.centerLongitude),
@@ -1211,7 +1217,7 @@ class _PinMapSelectionPageState extends ConsumerState<_PinMapSelectionPage> {
     return Scaffold(
       backgroundColor: AppTheme.backgroundDark,
       appBar: AppBar(
-        title: const Text('자주 가는 핀 선택'),
+        title: const Text('홈그라운드 선택'),
         backgroundColor: const Color(0xFF0A0A0A),
         elevation: 0,
         leading: IconButton(
@@ -1260,7 +1266,7 @@ class _PinMapSelectionPageState extends ConsumerState<_PinMapSelectionPage> {
                     if (pins != null && pins.isNotEmpty) {
                       _addPinMarkers(pins);
                     }
-                    // 3) 카메라 강제 — 자주 가는 핀이 있으면 거기 (initialCameraPosition을 덮어쓰는 트래킹 모드 회피)
+                    // 3) 카메라 강제 — 홈그라운드가 있으면 거기 (initialCameraPosition을 덮어쓰는 트래킹 모드 회피)
                     if (_selectedPin != null) {
                       controller.updateCamera(NCameraUpdate.scrollAndZoomTo(
                         target: NLatLng(_selectedPin!.centerLatitude, _selectedPin!.centerLongitude),

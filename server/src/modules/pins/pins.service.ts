@@ -6,6 +6,7 @@ import {
   PostImage,
   PostLike,
   Comment,
+  User,
 } from '../../entities/index.js';
 import { AppError, ErrorCode } from '../../shared/errors/app-error.js';
 import { findNearbyPins } from '../../shared/utils/geo.js';
@@ -731,16 +732,20 @@ export class PinsService {
   }
 
   // ─────────────────────────────────────
-  // 자주 가는 핀 저장/조회
+  // 홈그라운드 저장/조회
   // ─────────────────────────────────────
 
-  /** 자주 가는 핀 설정 (기존 해제 → 새 핀 설정 + 활동 기록) */
+  /** 홈그라운드 설정 — 활동 기록 + 유저별 홈그라운드(단일) 갱신 */
   async setFavoritePin(userId: string, pinId: string): Promise<void> {
-    // 활동 기록 (UPSERT)
+    // 활동 기록 (UPSERT) — 핀 활동 인구 집계용
     await this.recordActivity(pinId, userId);
+    // 홈그라운드(유저당 1개) 저장 — 핀 매칭 푸시 알림 대상 판단용
+    await AppDataSource.getRepository(User).update(userId, {
+      favoritePinId: pinId,
+    });
   }
 
-  /** 유저의 자주 가는 핀 조회 (pin_activities 기준) */
+  /** 유저의 홈그라운드 조회 (pin_activities 기준) */
   async getFavoritePins(userId: string): Promise<Pin[]> {
     const activities = await AppDataSource.getRepository(PinActivity).find({
       where: { userId },

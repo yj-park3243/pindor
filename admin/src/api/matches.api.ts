@@ -73,7 +73,43 @@ export const matchesApi = {
     const response = await apiClient.post('/admin/noshow-reports/bulk-reject', { ids, memo });
     return response.data.data;
   },
+
+  // 매칭 요청 목록 조회 (요청자/핀/타임/스포츠)
+  getMatchRequests: async (
+    params?: MatchRequestListParams,
+  ): Promise<PaginatedResponse<MatchRequestItem>> => {
+    const response = await apiClient.get('/admin/match-requests', { params });
+    return response.data.data;
+  },
 };
+
+export interface MatchRequestListParams {
+  status?: 'WAITING' | 'MATCHED' | 'CANCELLED' | 'EXPIRED';
+  sportType?: string;
+  search?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface MatchRequestItem {
+  id: string;
+  sportType: string;
+  requestType: string;
+  desiredDate: string | null;
+  desiredTimeSlot: string | null;
+  status: 'WAITING' | 'MATCHED' | 'CANCELLED' | 'EXPIRED';
+  isCasual: boolean;
+  message: string | null;
+  expiresAt: string;
+  createdAt: string;
+  requester: {
+    id: string;
+    nickname: string;
+    profileImageUrl: string | null;
+  } | null;
+  pin: { id: string; name: string } | null;
+  locationName: string | null;
+}
 
 export interface ChatMessage {
   id: string;

@@ -69,10 +69,21 @@ export class GamesService {
   private resultConfirmationRepo;
   private scoreHistoryRepo;
 
+  // 라우트 register가 NotificationService 생성보다 먼저라 constructor의 인자가 undefined일 수 있음.
+  // 매 호출 시점에 global에서 fresh lookup → 알림이 누락되지 않도록 보장.
+  get notificationService(): INotificationService | undefined {
+    return this._notificationService ?? (global as any).__notificationService;
+  }
+  set notificationService(v: INotificationService | undefined) {
+    this._notificationService = v;
+  }
+  private _notificationService?: INotificationService;
+
   constructor(
     private dataSource: DataSource,
-    private notificationService?: INotificationService,
+    notificationService?: INotificationService,
   ) {
+    this._notificationService = notificationService;
     this.gameRepo = dataSource.getRepository(Game);
     this.matchRepo = dataSource.getRepository(Match);
     this.matchRequestRepo = dataSource.getRepository(MatchRequest);

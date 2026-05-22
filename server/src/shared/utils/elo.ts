@@ -188,7 +188,7 @@ export function calculateTierFallback(score: number): Tier {
   if (score >= 1300) return Tier.GOLD;
   if (score >= 1100) return Tier.SILVER;
   if (score >= 900) return Tier.BRONZE;
-  return Tier.BRONZE;
+  return Tier.IRON;
 }
 
 /**

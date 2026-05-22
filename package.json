@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "start": "cd app && flutter run -t lib/main.dart -d '4F6D9DBC-731E-4203-9310-4311ABE8A9E5'",
-    "s2": "cd app && flutter run -t lib/main.dart -d '1CCE8E44-C182-4137-8E1A-CB67CBD1CC0B'",
+    "s2": "cd app && flutter run -t lib/main.dart -d 'C019D430-03D3-458F-A783-F3AC2602FA9E'",
     "s3": "cd app && flutter run -t lib/main.dart -d '00008150-001E58412628401C'",
     "s4": "cd app && flutter run -t lib/main.dart -d '21b3de113d057ece'",
     "a1": "cd app && flutter run -t lib/main.dart -d 'emulator-5554'",

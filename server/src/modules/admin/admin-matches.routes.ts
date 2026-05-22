@@ -1,11 +1,98 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
-import { AdminRole, Match, MatchStatus, Message, ChatRoom, Report } from '../../entities/index.js';
+import {
+  AdminRole,
+  Match,
+  MatchStatus,
+  Message,
+  ChatRoom,
+  Report,
+  MatchRequest,
+} from '../../entities/index.js';
 import { requireAdmin } from './admin.middleware.js';
 import { AppDataSource } from '../../config/database.js';
 import { AppError, ErrorCode } from '../../shared/errors/app-error.js';
 import { parsePageParams, paginatedResponse } from '../../shared/pagination.js';
 
 export async function adminMatchesRoutes(fastify: FastifyInstance): Promise<void> {
+  // ─── GET /admin/match-requests ── 매칭 요청 목록 (요청자/핀/타임/스포츠) ──
+  fastify.get(
+    '/admin/match-requests',
+    {
+      onRequest: [fastify.authenticate, requireAdmin(AdminRole.MODERATOR)],
+      schema: {
+        tags: ['Admin'],
+        summary: '매칭 요청 목록',
+        security: [{ bearerAuth: [] }],
+      },
+    },
+    async (
+      request: FastifyRequest<{
+        Querystring: {
+          status?: string;
+          sportType?: string;
+          search?: string;
+          page?: number;
+          pageSize?: number;
+        };
+      }>,
+      reply: FastifyReply,
+    ) => {
+      const { status, sportType, search } = request.query;
+      const { page, pageSize, skip } = parsePageParams(request.query);
+
+      const repo = AppDataSource.getRepository(MatchRequest);
+      const qb = repo
+        .createQueryBuilder('mr')
+        .leftJoinAndSelect('mr.requester', 'requester')
+        .leftJoinAndSelect('mr.pin', 'pin');
+
+      if (status) {
+        qb.andWhere('mr.status = :status', { status });
+      }
+      if (sportType) {
+        qb.andWhere('mr.sportType = :sportType', { sportType });
+      }
+      if (search) {
+        qb.andWhere(
+          '(requester.nickname ILIKE :search OR pin.name ILIKE :search)',
+          { search: `%${search}%` },
+        );
+      }
+
+      const [rows, total] = await qb
+        .orderBy('mr.createdAt', 'DESC')
+        .skip(skip)
+        .take(pageSize)
+        .getManyAndCount();
+
+      const items = rows.map((mr) => ({
+        id: mr.id,
+        sportType: mr.sportType,
+        requestType: mr.requestType,
+        desiredDate: mr.desiredDate,
+        desiredTimeSlot: mr.desiredTimeSlot,
+        status: mr.status,
+        isCasual: mr.isCasual,
+        message: mr.message,
+        expiresAt: mr.expiresAt,
+        createdAt: mr.createdAt,
+        requester: mr.requester
+          ? {
+              id: mr.requester.id,
+              nickname: mr.requester.nickname,
+              profileImageUrl: (mr.requester as any).profileImageUrl ?? null,
+            }
+          : null,
+        pin: mr.pin
+          ? { id: mr.pin.id, name: mr.pin.name }
+          : null,
+        locationName: mr.locationName,
+      }));
+
+      return reply.send({ success: true, data: paginatedResponse(items, total, page, pageSize) });
+    },
+  );
+
   // ─── GET /admin/matches ───
   fastify.get(
     '/admin/matches',

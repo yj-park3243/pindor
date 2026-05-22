@@ -111,6 +111,8 @@ export class UsersService {
       createdAt: user.createdAt,
       lastLoginAt: user.lastLoginAt,
       preferredSportType: user.preferredSportType,
+      // 가입 온보딩 진행 단계 (0=시작전 ~ 4=완료) — 앱이 재시작 시 이 값으로 이어갈 단계 결정
+      setupStep: user.setupStep ?? 0,
       sportsProfiles: activeSportsProfiles,
       location: location
         ? {
@@ -156,6 +158,24 @@ export class UsersService {
     });
 
     return updated;
+  }
+
+  // ─────────────────────────────────────
+  // 가입 온보딩 단계 저장 (후퇴 방지 — 더 높은 단계만 반영)
+  // ─────────────────────────────────────
+
+  async updateSetupStep(userId: string, step: number) {
+    const userRepo = this.dataSource.getRepository(User);
+    const user = await userRepo.findOne({ where: { id: userId } });
+    if (!user) {
+      throw AppError.notFound(ErrorCode.USER_NOT_FOUND);
+    }
+
+    const next = Math.max(user.setupStep ?? 0, step);
+    if (next !== user.setupStep) {
+      await userRepo.update(userId, { setupStep: next });
+    }
+    return { setupStep: next };
   }
 
   // ─────────────────────────────────────

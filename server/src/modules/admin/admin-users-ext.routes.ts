@@ -75,10 +75,23 @@ export async function adminUsersExtRoutes(fastify: FastifyInstance): Promise<voi
       if (!user) {
         throw AppError.notFound(ErrorCode.USER_NOT_FOUND);
       }
-      await userRepo.update(request.params.id, {
+
+      // GET /users/me 는 is_verified 와 di 를 함께 본다 (di 가 비어 있으면 미인증 처리).
+      // 수동 인증 시 di 가 없으면 더미값으로 채워야 앱이 인증 완료로 인식한다.
+      const DUMMY_DI_PREFIX = 'DEV_BYPASS_';
+      const patch = {
         isVerified,
         verifiedAt: isVerified ? new Date() : null,
-      });
+        di: user.di,
+      };
+      if (isVerified) {
+        // di 가 없을 때만 더미 채움 — 실제 KCP 인증 정보(di)는 덮어쓰지 않는다
+        if (!user.di) patch.di = `${DUMMY_DI_PREFIX}${user.id}`;
+      } else if (user.di?.startsWith(DUMMY_DI_PREFIX)) {
+        // 인증 해제 — 더미로 채웠던 di 만 제거 (실제 di 는 보존)
+        patch.di = null;
+      }
+      await userRepo.update(request.params.id, patch);
       const updated = await userRepo.findOne({
         where: { id: request.params.id },
       });

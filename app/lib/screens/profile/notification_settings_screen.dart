@@ -95,6 +95,20 @@ class _NotificationSettingsScreenState
         children: [
           _buildSectionHeader('경기 알림'),
           _buildSwitchTile(
+            title: '매칭 수락 요청 긴급 알람',
+            subtitle: '매칭 상대를 찾으면 강한 진동과 알람음으로 알려드려요',
+            value: _settings.urgentMatchAlert,
+            onChanged: (v) => setState(
+                () => _settings = _settings.copyWith(urgentMatchAlert: v)),
+          ),
+          _buildSwitchTile(
+            title: '핀 매칭 요청 알림',
+            subtitle: '홈그라운드에 새 매칭 요청이 올라오면 알림을 받습니다',
+            value: _settings.matchRequest,
+            onChanged: (v) =>
+                setState(() => _settings = _settings.copyWith(matchRequest: v)),
+          ),
+          _buildSwitchTile(
             title: '게임 결과',
             subtitle: '결과 입력/인증 시 알림을 받습니다',
             value: _settings.gameResult,
@@ -216,6 +230,7 @@ class _NotificationSettingsScreenState
                   gameResult: _settings.gameResult,
                   scoreChange: _settings.scoreChange,
                   communityReply: _settings.communityReply,
+                  urgentMatchAlert: _settings.urgentMatchAlert,
                 );
               });
             }

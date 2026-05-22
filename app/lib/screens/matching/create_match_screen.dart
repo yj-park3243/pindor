@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:confirm_dialog/confirm_dialog.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../config/router.dart';
@@ -10,6 +11,7 @@ import '../../core/network/api_client.dart';
 import '../../providers/sport_preference_provider.dart';
 import '../../providers/matching_provider.dart';
 import '../../widgets/common/app_toast.dart';
+import '../../widgets/common/sport_selector.dart';
 
 /// 매칭 요청 생성 화면
 /// 핀 탭에서 핀 선택 후 진입 — pinId, sportType은 쿼리 파라미터로 받음
@@ -24,11 +26,11 @@ class _CreateMatchScreenState extends ConsumerState<CreateMatchScreen> {
   late String _selectedSport;
   late DateTime _selectedDate;
   String _selectedTimeSlot = 'ANY';
+  bool _dateAny = true; // 날짜 상관없음(기본값) — 만료 없이 매칭될 때까지 계속 대기
   bool _isLoading = false;
 
   String? _pinId;
   String? _pinName;
-  bool _sportExpanded = false;
 
   // 오늘 날짜에 이미 WAITING 요청이 있으면 true (날짜 선택 제한용)
   bool _hasTodayWaiting = false;
@@ -64,9 +66,15 @@ class _CreateMatchScreenState extends ConsumerState<CreateMatchScreen> {
     _selectedSport = ref.read(sportPreferenceProvider);
   }
 
+  bool _initializedFromQuery = false;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    // 쿼리 파라미터는 최초 진입 시 1회만 적용 — 이후 재호출 시
+    // 사용자가 고른 종목/모드를 덮어쓰지 않도록 한다.
+    if (_initializedFromQuery) return;
+    _initializedFromQuery = true;
     final uri = GoRouterState.of(context).uri;
     _pinId = uri.queryParameters['pinId'];
     _pinName = uri.queryParameters['pinName'];
@@ -127,23 +135,85 @@ class _CreateMatchScreenState extends ConsumerState<CreateMatchScreen> {
     }
   }
 
+  /// 날짜 상관없음 토글 — 켜면 만료 없이 매칭될 때까지 계속 대기
+  Widget _buildDateAnyToggle() {
+    return GestureDetector(
+      onTap: () => setState(() {
+        _dateAny = !_dateAny;
+        if (_dateAny) _selectedTimeSlot = 'ANY';
+      }),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+        decoration: BoxDecoration(
+          color: _dateAny
+              ? AppTheme.primaryColor.withValues(alpha: 0.1)
+              : const Color(0xFF2A2A2A),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: _dateAny ? AppTheme.primaryColor : Colors.transparent,
+            width: 1.5,
+          ),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              _dateAny
+                  ? Icons.check_box_rounded
+                  : Icons.check_box_outline_blank_rounded,
+              size: 20,
+              color: _dateAny ? AppTheme.primaryColor : AppTheme.textDisabled,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '날짜 상관없음',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: _dateAny
+                          ? AppTheme.primaryColor
+                          : AppTheme.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  const Text(
+                    '매칭될 때까지 만료 없이 계속 대기해요',
+                    style: TextStyle(
+                        fontSize: 11, color: AppTheme.textSecondary),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   /// 매칭 신청 확인 다이얼로그 — 정보 카드 형식 (핀/종목/날짜/시간)
   Future<bool?> _showConfirmDialog() {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     final picked = DateTime(_selectedDate.year, _selectedDate.month, _selectedDate.day);
     final diffDays = picked.difference(today).inDays;
-    final dateLabel = diffDays == 0
-        ? '오늘 (${_selectedDate.month}/${_selectedDate.day})'
-        : diffDays == 1
-            ? '내일 (${_selectedDate.month}/${_selectedDate.day})'
-            : diffDays == 2
-                ? '모레 (${_selectedDate.month}/${_selectedDate.day})'
-                : '${_selectedDate.month}월 ${_selectedDate.day}일';
+    final dateLabel = _dateAny
+        ? '상관없음 (계속 대기)'
+        : diffDays == 0
+            ? '오늘 (${_selectedDate.month}/${_selectedDate.day})'
+            : diffDays == 1
+                ? '내일 (${_selectedDate.month}/${_selectedDate.day})'
+                : diffDays == 2
+                    ? '모레 (${_selectedDate.month}/${_selectedDate.day})'
+                    : '${_selectedDate.month}월 ${_selectedDate.day}일';
 
     // 시간대 라벨
     String timeRange;
-    if (_selectedTimeSlot == 'ANY') {
+    if (_dateAny) {
+      timeRange = '-';
+    } else if (_selectedTimeSlot == 'ANY') {
       timeRange = '아무 때나';
     } else {
       final slot = _timeSlots.where((s) => s.$1 == _selectedTimeSlot).firstOrNull;
@@ -152,102 +222,55 @@ class _CreateMatchScreenState extends ConsumerState<CreateMatchScreen> {
 
     final modeLabel = _isCasual ? '친선' : '랭크';
 
-    return showDialog<bool>(
-      context: context,
-      builder: (ctx) => Dialog(
-        backgroundColor: const Color(0xFF1A1A1A),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        insetPadding: const EdgeInsets.symmetric(horizontal: 32),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 24, 20, 16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // 타이틀
-              const Text(
-                '매칭 요청 확인',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 17,
-                  fontWeight: FontWeight.w800,
-                  color: Colors.white,
-                ),
-              ),
-              const SizedBox(height: 6),
-              const Text(
-                '아래 조건으로 매칭을 시작합니다',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 13,
-                  color: AppTheme.textSecondary,
-                ),
-              ),
-              const SizedBox(height: 18),
-              // 정보 카드
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF222222),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: const Color(0xFF2E2E2E)),
-                ),
-                child: Column(
-                  children: [
-                    _confirmRow(Icons.location_on_rounded, '장소', _pinName ?? '-'),
-                    const _ConfirmDivider(),
-                    _confirmRow(sportIcon(_selectedSport), '종목',
-                        '${sportLabel(_selectedSport)} · $modeLabel'),
-                    const _ConfirmDivider(),
-                    _confirmRow(Icons.calendar_today_rounded, '날짜', dateLabel),
-                    const _ConfirmDivider(),
-                    _confirmRow(Icons.access_time_rounded, '시간', timeRange),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 18),
-              // 버튼
-              Row(
-                children: [
-                  Expanded(
-                    child: TextButton(
-                      onPressed: () => Navigator.of(ctx).pop(false),
-                      style: TextButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12)),
-                        backgroundColor: const Color(0xFF2A2A2A),
-                      ),
-                      child: const Text('취소',
-                          style: TextStyle(
-                              fontSize: 15,
-                              color: AppTheme.textSecondary,
-                              fontWeight: FontWeight.w700)),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: TextButton(
-                      onPressed: () => Navigator.of(ctx).pop(true),
-                      style: TextButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12)),
-                        backgroundColor: AppTheme.primaryColor,
-                      ),
-                      child: const Text('매칭 시작',
-                          style: TextStyle(
-                              fontSize: 15,
-                              color: Colors.white,
-                              fontWeight: FontWeight.w800)),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
+    return confirm(
+      context,
+      title: const Text(
+        '매칭 요청 확인',
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          fontSize: 17,
+          fontWeight: FontWeight.w800,
+          color: Colors.white,
         ),
       ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            '아래 조건으로 매칭을 시작합니다',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 13,
+              color: AppTheme.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 18),
+          // 정보 카드
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            decoration: BoxDecoration(
+              color: const Color(0xFF222222),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: const Color(0xFF2E2E2E)),
+            ),
+            child: Column(
+              children: [
+                _confirmRow(Icons.location_on_rounded, '장소', _pinName ?? '-'),
+                const _ConfirmDivider(),
+                _confirmRow(sportIcon(_selectedSport), '종목',
+                    '${sportLabel(_selectedSport)} · $modeLabel'),
+                const _ConfirmDivider(),
+                _confirmRow(Icons.calendar_today_rounded, '날짜', dateLabel),
+                const _ConfirmDivider(),
+                _confirmRow(Icons.access_time_rounded, '시간', timeRange),
+              ],
+            ),
+          ),
+        ],
+      ),
+      textOK: const Text('매칭 시작'),
+      textCancel: const Text('취소'),
     );
   }
 
@@ -291,7 +314,8 @@ class _CreateMatchScreenState extends ConsumerState<CreateMatchScreen> {
 
     // 밤 11시 이후 당일 매칭 차단
     final now = DateTime.now();
-    final isSelectedToday = _selectedDate.year == now.year &&
+    final isSelectedToday = !_dateAny &&
+        _selectedDate.year == now.year &&
         _selectedDate.month == now.month &&
         _selectedDate.day == now.day;
     if (isSelectedToday && now.hour >= 23) {
@@ -306,16 +330,20 @@ class _CreateMatchScreenState extends ConsumerState<CreateMatchScreen> {
     setState(() => _isLoading = true);
     try {
       // notifier를 통해 요청 생성 → 자동으로 matchRequestProvider 갱신
-      final body = {
+      final body = <String, dynamic>{
         'sportType': _selectedSport,
         'requestType': 'SCHEDULED',
-        'desiredDate':
-            '${_selectedDate.year}-${_selectedDate.month.toString().padLeft(2, '0')}-${_selectedDate.day.toString().padLeft(2, '0')}',
-        'desiredTimeSlot': _selectedTimeSlot,
+        'desiredTimeSlot': _dateAny ? 'ANY' : _selectedTimeSlot,
         'pinId': _pinId,
         'genderPreference': _genderPreference,
         'isCasual': _isCasual,
       };
+
+      // 날짜 상관없음이 아니면 희망 날짜 전달 — 미전달 시 서버가 만료 없는 요청으로 처리
+      if (!_dateAny) {
+        body['desiredDate'] =
+            '${_selectedDate.year}-${_selectedDate.month.toString().padLeft(2, '0')}-${_selectedDate.day.toString().padLeft(2, '0')}';
+      }
 
       // 친선 + 나이 필터 사용 시: ageRange를 서버에 전달
       // 서버에서 내 birthDate 기반으로 minAge/maxAge 자동 계산
@@ -512,109 +540,9 @@ class _CreateMatchScreenState extends ConsumerState<CreateMatchScreen> {
               stepNumber: 1,
               title: '종목 선택',
               icon: Icons.sports_score_rounded,
-              child: Column(
-                children: [
-                  // 현재 선택된 종목 (탭하면 펼침/접기)
-                  GestureDetector(
-                    onTap: () => setState(() => _sportExpanded = !_sportExpanded),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                      decoration: BoxDecoration(
-                        color: AppTheme.primaryColor.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: AppTheme.primaryColor.withValues(alpha: 0.3)),
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(sportIcon(_selectedSport), size: 22, color: AppTheme.primaryColor),
-                          const SizedBox(width: 10),
-                          Text(
-                            sportLabel(_selectedSport),
-                            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppTheme.primaryColor),
-                          ),
-                          const Spacer(),
-                          AnimatedRotation(
-                            turns: _sportExpanded ? 0.5 : 0,
-                            duration: const Duration(milliseconds: 200),
-                            child: const Icon(Icons.expand_more, color: AppTheme.primaryColor),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-
-                  // 펼쳐진 종목 그리드 (열림: 아래로 펼침, 닫힘: 위로 슬라이드+스케일 축소)
-                  AnimatedSize(
-                    duration: const Duration(milliseconds: 350),
-                    curve: _sportExpanded ? Curves.easeOutBack : Curves.fastOutSlowIn,
-                    alignment: Alignment.topCenter,
-                    child: _sportExpanded
-                        ? TweenAnimationBuilder<double>(
-                            tween: Tween(begin: 0.0, end: 1.0),
-                            duration: const Duration(milliseconds: 300),
-                            curve: Curves.easeOutCubic,
-                            builder: (context, value, child) => Opacity(
-                              opacity: value,
-                              child: Transform.translate(
-                                offset: Offset(0, (1 - value) * -20),
-                                child: child,
-                              ),
-                            ),
-                            child: Padding(
-                              padding: const EdgeInsets.only(top: 12),
-                              child: GridView.count(
-                                crossAxisCount: 4,
-                                shrinkWrap: true,
-                                physics: const NeverScrollableScrollPhysics(),
-                                mainAxisSpacing: 8,
-                                crossAxisSpacing: 8,
-                                childAspectRatio: 0.9,
-                                children: allSports.map((sport) {
-                                  final isSelected = _selectedSport == sport.value;
-                                  return GestureDetector(
-                                    onTap: () => setState(() {
-                                      _selectedSport = sport.value;
-                                      _sportExpanded = false;
-                                    }),
-                                    child: AnimatedContainer(
-                                      duration: const Duration(milliseconds: 180),
-                                      decoration: BoxDecoration(
-                                        color: isSelected
-                                            ? AppTheme.primaryColor.withValues(alpha: 0.15)
-                                            : const Color(0xFF2A2A2A),
-                                        borderRadius: BorderRadius.circular(12),
-                                        border: Border.all(
-                                          color: isSelected ? AppTheme.primaryColor : Colors.transparent,
-                                          width: 1.5,
-                                        ),
-                                      ),
-                                      child: Column(
-                                        mainAxisAlignment: MainAxisAlignment.center,
-                                        children: [
-                                          Icon(sport.icon, size: 24, color: isSelected ? AppTheme.primaryColor : AppTheme.textSecondary),
-                                          const SizedBox(height: 4),
-                                          Text(
-                                            sport.label,
-                                            style: TextStyle(
-                                              fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                                              fontSize: 11,
-                                              color: isSelected ? AppTheme.primaryColor : AppTheme.textPrimary,
-                                            ),
-                                            textAlign: TextAlign.center,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  );
-                                }).toList(),
-                              ),
-                            ),
-                          )
-                        : const SizedBox.shrink(),
-                  ),
-                ],
+              child: SportSelector(
+                selected: _selectedSport,
+                onSelected: (v) => setState(() => _selectedSport = v),
               ),
             ),
 
@@ -626,13 +554,14 @@ class _CreateMatchScreenState extends ConsumerState<CreateMatchScreen> {
               title: '매칭 모드',
               icon: Icons.tune_rounded,
               child: Container(
-                height: 44,
-                padding: const EdgeInsets.all(3),
+                height: 54,
+                padding: const EdgeInsets.all(4),
                 decoration: BoxDecoration(
                   color: const Color(0xFF2A2A2A),
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Expanded(
                       child: GestureDetector(
@@ -735,8 +664,13 @@ class _CreateMatchScreenState extends ConsumerState<CreateMatchScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  Opacity(
+                      opacity: _dateAny ? 0.4 : 1.0, child:
                   GestureDetector(
-                    onTap: _pickDate,
+                    // 날짜 상관없음 상태에서 캘린더 영역을 누르면 상관없음 해제
+                    onTap: _dateAny
+                        ? () => setState(() => _dateAny = false)
+                        : _pickDate,
                     child: Container(
                       width: double.infinity,
                       padding: const EdgeInsets.all(14),
@@ -788,6 +722,10 @@ class _CreateMatchScreenState extends ConsumerState<CreateMatchScreen> {
                       ),
                     ),
                   ),
+                  ),
+                  const SizedBox(height: 10),
+                  _buildDateAnyToggle(),
+                  if (!_dateAny) ...[
                   const SizedBox(height: 12),
                   const Text(
                     '희망 시간대',
@@ -907,6 +845,7 @@ class _CreateMatchScreenState extends ConsumerState<CreateMatchScreen> {
                       ],
                     );
                   }),
+                  ],
                 ],
               ),
             ),

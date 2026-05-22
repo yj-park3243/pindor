@@ -4,6 +4,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'firebase_options.dart';
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -15,6 +16,7 @@ import 'config/theme.dart';
 import 'widgets/common/ambient_glow_background.dart';
 import 'providers/font_scale_provider.dart';
 import 'core/network/api_client.dart';
+import 'core/network/socket_service.dart';
 import 'providers/matching_provider.dart';
 import 'core/dev/debug_log_buffer.dart';
 import 'core/error/error_reporter.dart';
@@ -218,13 +220,32 @@ class _AppInitializerState extends ConsumerState<_AppInitializer>
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _initializePush();
-      // 버전 체크 (인증 불필요, 실패해도 앱 계속 동작)
-      debugPrint('[VersionCheck] _AppInitializer PostFrame — check 시작');
-      VersionCheckService.check(context);
       // 오프라인 큐 감시 시작 + 대기 작업 처리
       ref.read(offlineQueueServiceProvider).processQueue();
+      // 위치 권한을 먼저 요청하고, 사용자 응답 후 버전 체크를 진행한다.
+      unawaited(_requestLocationThenVersionCheck());
     });
+  }
 
+  /// 시스템 위치 권한 팝업을 먼저 띄우고, 사용자가 응답한 뒤 버전 체크를 진행한다.
+  /// (버전 체크 다이얼로그가 위치 권한 팝업보다 먼저 떠서 가리는 문제 방지)
+  Future<void> _requestLocationThenVersionCheck() async {
+    const isE2E = bool.fromEnvironment('TEST_MODE', defaultValue: false);
+    if (!isE2E) {
+      try {
+        var permission = await Geolocator.checkPermission();
+        if (permission == LocationPermission.denied) {
+          permission = await Geolocator.requestPermission();
+        }
+        debugPrint('[Location] 시작 시 위치 권한: $permission');
+      } catch (e) {
+        debugPrint('[Location] 시작 시 위치 권한 요청 실패: $e');
+      }
+    }
+    if (!mounted) return;
+    // 버전 체크 (인증 불필요, 실패해도 앱 계속 동작)
+    debugPrint('[VersionCheck] 위치 권한 응답 후 — check 시작');
+    VersionCheckService.check(context);
     // 라우터 변경/위젯 rebuild 시 누락 가능성 대비 — 5초 후 한 번 더 보강 체크
     Future.delayed(const Duration(seconds: 5), () {
       if (!mounted) return;
@@ -245,6 +266,9 @@ class _AppInitializerState extends ConsumerState<_AppInitializer>
       _refreshStaleData();
       // 활성 매칭 여부에 따라 소켓 연결/해제
       syncSocketConnection(ref);
+      // 백그라운드 동안 네트워크 전환 등으로 좀비 연결이 됐을 수 있으므로
+      // 추적 룸이 있으면 transport 를 재검증(재연결)한다.
+      SocketService.instance.revalidateConnection();
       // 권한 변경/이전 등록 실패 등으로 누락된 FCM 토큰 재시도
       _retryFcmIfNeeded();
     }

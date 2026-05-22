@@ -382,8 +382,10 @@ async function handleAcceptTimeout(
         .getOne();
 
       if (pendingMatchRequest) {
+        // 수락하지 않은 쪽은 매칭 요청을 취소 처리 — 대기열로 되돌리지 않는다.
+        // (수락한 쪽만 아래에서 WAITING 으로 복구되어 다시 매칭을 기다린다)
         await manager.update(MatchRequest, pendingMatchRequest.id, {
-          status: MatchRequestStatus.WAITING,
+          status: MatchRequestStatus.CANCELLED,
         });
       }
 

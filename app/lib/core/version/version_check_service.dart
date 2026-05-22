@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:confirm_dialog/confirm_dialog.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -181,33 +182,20 @@ class VersionCheckService {
   }) {
     final ctx = AppToast.navigatorKey.currentContext;
     if (ctx == null) return;
-    showDialog(
-      context: ctx,
-      barrierDismissible: true,
-      useRootNavigator: true,
-      builder: (dialogCtx) => AlertDialog(
-        title: const Text('새 버전 출시'),
-        content: Text(message),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogCtx),
-            child: const Text('나중에'),
-          ),
-          TextButton(
-            onPressed: () async {
-              if (storeUrl != null) {
-                final uri = Uri.parse(storeUrl);
-                if (await canLaunchUrl(uri)) {
-                  await launchUrl(uri, mode: LaunchMode.externalApplication);
-                }
-              }
-              if (dialogCtx.mounted) Navigator.pop(dialogCtx);
-            },
-            child: const Text('업데이트'),
-          ),
-        ],
-      ),
-    );
+    confirm(
+      ctx,
+      title: const Text('새 버전 출시'),
+      content: Text(message),
+      textOK: const Text('업데이트'),
+      textCancel: const Text('나중에'),
+    ).then((ok) async {
+      if (ok && storeUrl != null) {
+        final uri = Uri.parse(storeUrl);
+        if (await canLaunchUrl(uri)) {
+          await launchUrl(uri, mode: LaunchMode.externalApplication);
+        }
+      }
+    });
   }
 
   /// 현재 버전이 대상 버전보다 낮은지 비교 (semver x.y.z)

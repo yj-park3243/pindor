@@ -22,6 +22,14 @@ export interface User {
   devicePlatform: 'IOS' | 'ANDROID' | null;
   sportsProfiles?: SportsProfile[];
   socialAccounts?: SocialAccount[];
+  pinActivities?: PinActivity[];
+}
+
+export interface PinActivity {
+  id: string;
+  pinId: string;
+  createdAt: string;
+  pin?: { id: string; name: string };
 }
 
 export interface SocialAccount {

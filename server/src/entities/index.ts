@@ -52,3 +52,7 @@ export { NoshowReport } from './noshow-report.entity.js';
 export type { NoshowReportStatus } from './noshow-report.entity.js';
 export { MannerRating } from './manner-rating.entity.js';
 export type { MannerRatingSource } from './manner-rating.entity.js';
+export { LandingVisit } from './landing-visit.entity.js';
+// WeekdayAlarm(교대 알람) 앱 전용 — 삭제 금지 (docs/weekday-alarm-integration.md)
+export { AlertCheckin } from './alert-checkin.entity.js';
+export { AlertConfig } from './alert-config.entity.js';

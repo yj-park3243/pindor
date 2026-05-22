@@ -171,7 +171,7 @@ async function refreshPinRanking(pinId: string, sportType: string): Promise<void
     }
   }
 
-  // 핀 userCount 업데이트: 해당 핀에서 매칭한 사람 + 핀 활동(자주가는핀 등록 등) 기록 있는 사람의 고유 사용자 수
+  // 핀 userCount 업데이트: 해당 핀에서 매칭한 사람 + 핀 활동(홈그라운드 등록 등) 기록 있는 사람의 고유 사용자 수
   const [{ count }] = await AppDataSource.query<Array<{ count: number }>>(
     `SELECT COUNT(DISTINCT user_id)::int AS count FROM (
       SELECT user_id FROM pin_activities WHERE pin_id = $1

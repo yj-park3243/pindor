@@ -21,6 +21,7 @@ import '../../models/post.dart';
 import '../../repositories/matching_repository.dart';
 import '../../repositories/pin_repository.dart';
 import '../../widgets/common/loading_indicator.dart';
+import '../../widgets/common/native_ad_card.dart';
 import '../../widgets/common/user_avatar.dart';
 import 'package:timeago/timeago.dart' as timeago;
 
@@ -32,7 +33,7 @@ final recentCompletedMatchesProvider =
   return matches;
 });
 
-/// 사용자의 자주 가는 핀 프로바이더.
+/// 사용자의 홈그라운드 프로바이더.
 /// 마이페이지에서 설정한 selectedPinProvider를 참조한다.
 final userPrimaryPinProvider = Provider.autoDispose<AsyncValue<Pin?>>((ref) {
   final pin = ref.watch(selectedPinProvider);
@@ -120,6 +121,9 @@ class HomeScreen extends ConsumerWidget {
               _ScoreTrendChart(),
 
               const SizedBox(height: 22),
+
+              // ─── 네이티브 광고 (작은 사이즈) ───
+              const NativeAdCard(compact: true),
 
               // ─── 최근 전적 ───
               _RecentMatchHistory(),
@@ -726,10 +730,33 @@ class _TodayMatchOrCta extends ConsumerWidget {
       );
     }
 
+    // 매칭 요청 중(WAITING)이면 위쪽 _ActiveMatchSummary 가 "상대 찾는 중" 카드를
+    // 표시하므로, "오늘 대결" CTA 는 중복으로 띄우지 않는다.
+    final requestsAsync = ref.watch(matchRequestProvider);
+    final hasWaitingRequest =
+        requestsAsync.valueOrNull?.sent.any((r) => r.isWaiting) ?? false;
+    if (hasWaitingRequest) {
+      return const SizedBox.shrink();
+    }
+
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: GestureDetector(
-        onTap: () => context.go(AppRoutes.map),
+        onTap: () {
+          // 홈그라운드 + 내 종목으로 바로 친선 매칭 요청 페이지 진입.
+          // 핀 미설정 시에는 지도에서 핀을 먼저 고르도록 보낸다.
+          final pin = ref.read(selectedPinProvider);
+          if (pin == null) {
+            context.go(AppRoutes.map);
+            return;
+          }
+          final sport = ref.read(sportPreferenceProvider);
+          context.push(
+            '/matches/create?pinId=${pin.id}'
+            '&pinName=${Uri.encodeComponent(pin.name)}'
+            '&sportType=$sport&casual=true',
+          );
+        },
         child: Container(
           width: double.infinity,
           padding: const EdgeInsets.all(18),

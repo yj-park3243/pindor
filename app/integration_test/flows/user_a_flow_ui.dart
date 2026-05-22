@@ -155,15 +155,27 @@ Future<void> runUserAFlowUI(
   debugPrint(
       '[UserA] myCode=$myCode, counterpartCode=$counterpartCode');
 
-  await api.submitGameResult(
-    token,
-    gameId,
-    myScore: TestConfig.userAScore,
-    opponentScore: TestConfig.userBScore,
-    verificationCode: counterpartCode,
-    claimedResult: 'WIN',
-  );
-  debugPrint('[UserA] 결과 제출 (A 승)');
+  // 만남 확인 — 양쪽 confirmMet 후에만 결과 입력 가능 (MATCH_004 방지)
+  await api.confirmMet(token, matchId);
+  debugPrint('[UserA] confirmMet 완료');
+
+  // 상대(B)의 confirmMet 완료까지 결과 제출 재시도 (최대 ~30초)
+  for (var attempt = 0;; attempt++) {
+    try {
+      await api.submitGameResult(
+        token,
+        gameId,
+        myScore: TestConfig.userAScore,
+        opponentScore: TestConfig.userBScore,
+        claimedResult: 'WIN',
+      );
+      debugPrint('[UserA] 결과 제출 (A 승)');
+      break;
+    } catch (e) {
+      if (attempt >= 14) rethrow;
+      await Future.delayed(const Duration(seconds: 2));
+    }
+  }
 
   // ── 10. VERIFIED 대기 ──────────────────────────────────────────────
   await api.pollUntil<Map<String, dynamic>>(
@@ -182,14 +194,17 @@ Future<void> runUserAFlowUI(
   await tester.pumpAndSettle(const Duration(seconds: 2));
   await shot('07_profile_score');
 
-  // API로도 검증
+  // API로도 검증 — FR-004-4: 경기 결과 점수 반영
   final me = await api.getMe(token);
   final profiles = (me['sportsProfiles'] as List?) ?? [];
-  if (profiles.isNotEmpty) {
-    final p = profiles.first as Map<String, dynamic>;
-    debugPrint(
-        '[UserA] 점수: ${p['currentScore']} (승 ${p['wins']}, 패 ${p['losses']})');
-  }
+  expect(profiles.isNotEmpty, true,
+      reason: '경기 후 스포츠 프로필이 존재해야 함');
+  final p = profiles.first as Map<String, dynamic>;
+  final wins = p['wins'] as int? ?? 0;
+  debugPrint(
+      '[UserA] 점수: ${p['currentScore']} (승 $wins, 패 ${p['losses']})');
+  expect(wins >= 1, true,
+      reason: 'A 승리 → 경기 결과 반영 시 wins>=1 이어야 함 (FR-004-4)');
 
   debugPrint('[UserA] ===== 완료 =====');
 }

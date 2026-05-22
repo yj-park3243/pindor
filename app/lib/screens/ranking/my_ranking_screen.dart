@@ -28,7 +28,7 @@ class _MyRankingScreenState extends ConsumerState<MyRankingScreen> {
   Pin? _selectedPin;
   String? _selectedSport;
 
-  /// 참여한 핀만 정렬 (자주 가는 핀 → 거리순)
+  /// 참여한 핀만 정렬 (홈그라운드 → 거리순)
   List<Pin> _participatedPins(
     List<Pin> pins,
     Position? position,

@@ -1,6 +1,11 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { message } from 'antd';
-import { matchesApi, type MatchListParams, type NoshowReportListParams } from '@/api/matches.api';
+import {
+  matchesApi,
+  type MatchListParams,
+  type NoshowReportListParams,
+  type MatchRequestListParams,
+} from '@/api/matches.api';
 
 export const MATCH_QUERY_KEYS = {
   all: ['matches'] as const,
@@ -8,7 +13,16 @@ export const MATCH_QUERY_KEYS = {
   detail: (id: string) => ['matches', 'detail', id] as const,
   messages: (id: string) => ['matches', 'messages', id] as const,
   noshowReports: (params?: NoshowReportListParams) => ['noshow-reports', params] as const,
+  matchRequests: (params?: MatchRequestListParams) =>
+    ['match-requests', params] as const,
 };
+
+export function useMatchRequests(params?: MatchRequestListParams) {
+  return useQuery({
+    queryKey: MATCH_QUERY_KEYS.matchRequests(params),
+    queryFn: () => matchesApi.getMatchRequests(params),
+  });
+}
 
 export function useMatchList(params?: MatchListParams) {
   return useQuery({

@@ -93,6 +93,20 @@ export function UserListPage() {
       ),
     },
     {
+      title: '홈그라운드',
+      key: 'pinActivities',
+      render: (_, record: User) =>
+        record.pinActivities?.length ? (
+          <Space wrap>
+            {record.pinActivities.map((pa) => (
+              <Tag key={pa.id}>{pa.pin?.name ?? '-'}</Tag>
+            ))}
+          </Space>
+        ) : (
+          <Text type="secondary">없음</Text>
+        ),
+    },
+    {
       title: '상태',
       dataIndex: 'status',
       key: 'status',
@@ -104,6 +118,18 @@ export function UserListPage() {
         text: label,
         value,
       })),
+      width: 90,
+    },
+    {
+      title: '인증',
+      dataIndex: 'isVerified',
+      key: 'isVerified',
+      render: (isVerified: boolean) =>
+        isVerified ? (
+          <Tag color="green">인증완료</Tag>
+        ) : (
+          <Tag>미인증</Tag>
+        ),
       width: 90,
     },
     {

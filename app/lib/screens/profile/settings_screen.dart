@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:confirm_dialog/confirm_dialog.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -58,26 +59,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   Future<void> _clearCache() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF1E1E1E),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-        title: const Text('캐시 삭제', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700)),
-        content: const Text('캐시된 이미지 및 데이터를 삭제하시겠습니까?', style: TextStyle(color: Color(0xFF9CA3AF), fontSize: 14)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('취소', style: TextStyle(color: Color(0xFF9CA3AF))),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('삭제', style: TextStyle(color: Colors.orange)),
-          ),
-        ],
-      ),
+    final confirmed = await confirm(
+      context,
+      title: const Text('캐시 삭제', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700)),
+      content: const Text('캐시된 이미지 및 데이터를 삭제하시겠습니까?', style: TextStyle(color: Color(0xFF9CA3AF), fontSize: 14)),
+      textOK: const Text('삭제', style: TextStyle(color: Colors.orange)),
+      textCancel: const Text('취소', style: TextStyle(color: Color(0xFF9CA3AF))),
     );
-    if (confirmed != true) return;
+    if (!confirmed) return;
 
     try {
       await DefaultCacheManager().emptyCache();

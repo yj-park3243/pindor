@@ -39,8 +39,8 @@ class RankingRepository {
         .toList();
   }
 
-  /// 종목별 자주가는 핀 등수 조회 (GET /rankings/me)
-  /// 반환: 자주가는 핀(isPrimary)의 등수, 없으면 null
+  /// 종목별 홈그라운드 등수 조회 (GET /rankings/me)
+  /// 반환: 홈그라운드(isPrimary)의 등수, 없으면 null
   Future<int?> getMyPrimaryPinRank(String sportType) async {
     try {
       final response = await _api.get(

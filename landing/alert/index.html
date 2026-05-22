@@ -1,0 +1,159 @@
+<!-- WeekdayAlarm(교대 알람) iOS 앱 랜딩 페이지 — 삭제 금지. docs/weekday-alarm-integration.md 참고. -->
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>교대 알람 — 교대·격주 근무자를 위한 알람 앱</title>
+  <meta name="description" content="요일별·격주·N일 주기 등 어떤 교대 근무 패턴이든 한 번만 설정하면 자동으로 반복되는 iOS 알람 앱. 회원가입 없이 바로 사용." />
+  <meta property="og:title" content="교대 알람" />
+  <meta property="og:description" content="교대·격주 근무자를 위한 iOS 알람 앱" />
+  <meta name="theme-color" content="#ff7a2d" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", sans-serif;
+      color: #1c1c1e; background: #ffffff; line-height: 1.65;
+      -webkit-text-size-adjust: 100%;
+    }
+    .hero {
+      background: linear-gradient(160deg, #ff8c00, #ff6b3d);
+      color: #fff; text-align: center; padding: 76px 20px 66px;
+    }
+    .hero .icon { font-size: 58px; }
+    .hero h1 { font-size: 33px; margin: 14px 0 8px; letter-spacing: -0.5px; }
+    .hero p { font-size: 17px; opacity: 0.95; }
+    .badge {
+      display: inline-block; margin-top: 22px; padding: 8px 18px;
+      background: rgba(255, 255, 255, 0.18); border: 1px solid rgba(255, 255, 255, 0.45);
+      border-radius: 999px; font-size: 14px; font-weight: 600;
+    }
+    .wrap { max-width: 680px; margin: 0 auto; padding: 48px 20px 56px; }
+    h2 { font-size: 21px; margin-bottom: 16px; letter-spacing: -0.3px; }
+    .lead { font-size: 15.5px; color: #3a3a3c; }
+    .section { margin-top: 44px; }
+    .feature { display: flex; gap: 14px; padding: 15px 0; border-bottom: 1px solid #efefef; }
+    .feature:last-child { border-bottom: none; }
+    .feature .fi { font-size: 25px; flex-shrink: 0; width: 32px; text-align: center; }
+    .feature .ft { font-weight: 600; font-size: 16px; }
+    .feature .fd { font-size: 14px; color: #6a6a6e; }
+    .perks { list-style: none; margin-top: 4px; }
+    .perks li {
+      position: relative; padding: 9px 0 9px 26px; font-size: 15px; color: #3a3a3c;
+      border-bottom: 1px solid #f3f3f3;
+    }
+    .perks li:last-child { border-bottom: none; }
+    .perks li::before {
+      content: "✓"; position: absolute; left: 0; color: #ff7a2d; font-weight: 700;
+    }
+    .note {
+      background: #fff4e5; border-radius: 12px; padding: 16px 18px;
+      font-size: 14px; color: #7a4a10; margin-top: 40px; text-align: center;
+    }
+    footer {
+      text-align: center; padding: 32px 20px; font-size: 13px;
+      color: #8e8e93; border-top: 1px solid #eee;
+    }
+    footer a { color: #ff8c00; text-decoration: none; margin: 0 8px; }
+  </style>
+</head>
+<body>
+  <div class="hero">
+    <div class="icon">⏰</div>
+    <h1>교대 알람</h1>
+    <p>교대·격주 근무자를 위한 iOS 알람 앱</p>
+    <div class="badge">App Store 출시 준비 중</div>
+  </div>
+
+  <div class="wrap">
+    <h2>이런 분께</h2>
+    <p class="lead">
+      3교대, 2교대, 격주 근무… iOS 기본 시계 앱은 “요일마다 다른 시간”이나
+      “주마다 바뀌는 패턴”을 알람으로 다루지 못합니다. 교대 알람은 어떤 근무
+      패턴이든 한 번만 설정하면, 그다음부터는 알아서 반복됩니다.
+    </p>
+
+    <div class="section">
+      <h2>주요 기능</h2>
+
+      <div class="feature">
+        <div class="fi">🔁</div>
+        <div>
+          <div class="ft">다양한 교대 패턴 지원</div>
+          <div class="fd">요일별 알람, 격주 반복, 2·3교대 등 N일 주기 근무 — 어떤 형태든.</div>
+        </div>
+      </div>
+      <div class="feature">
+        <div class="fi">⏰</div>
+        <div>
+          <div class="ft">교대조마다 다른 기상 시간</div>
+          <div class="fd">출근일·휴무일 등 근무 유형별로 다른 시각을 따로 설정합니다.</div>
+        </div>
+      </div>
+      <div class="feature">
+        <div class="fi">⚙️</div>
+        <div>
+          <div class="ft">근무 패턴 자동 계산</div>
+          <div class="fd">한 번 설정하면 매일 알람 시간이 패턴에 맞춰 자동으로 조정됩니다.</div>
+        </div>
+      </div>
+      <div class="feature">
+        <div class="fi">🔊</div>
+        <div>
+          <div class="ft">무음·집중 모드를 뚫는 알람</div>
+          <div class="fd">iOS AlarmKit 기반 — 무음 상태에서도, 앱을 꺼도 확실히 울립니다.</div>
+        </div>
+      </div>
+      <div class="feature">
+        <div class="fi">🌙</div>
+        <div>
+          <div class="ft">취침 알림</div>
+          <div class="fd">기상 시각 기준 원하는 시간 전에 “잘 시간” 알림을 보내줍니다.</div>
+        </div>
+      </div>
+      <div class="feature">
+        <div class="fi">💊</div>
+        <div>
+          <div class="ft">고정 알림</div>
+          <div class="fd">약 복용 등 매일 정해진 시각의 반복 알림 — 횟수·간격을 지정할 수 있어요.</div>
+        </div>
+      </div>
+      <div class="feature">
+        <div class="fi">🗂️</div>
+        <div>
+          <div class="ft">여러 알람 세트 저장</div>
+          <div class="fd">근무표가 바뀌면 저장해 둔 세트만 전환하면 끝.</div>
+        </div>
+      </div>
+      <div class="feature">
+        <div class="fi">🙌</div>
+        <div>
+          <div class="ft">회원가입·로그인 불필요</div>
+          <div class="fd">계정 없이, 설치하고 바로 사용합니다.</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="section">
+      <h2>이런 점이 편리합니다</h2>
+      <ul class="perks">
+        <li>특정 요일에만 알람 — 월·화만, 목·금만 등 자유롭게</li>
+        <li>하루만 건너뛰기 — 휴가·연차인 날은 탭 한 번으로 제외</li>
+        <li>진동 전용 알람 — 소리 없이 진동으로만 울리는 옵션</li>
+        <li>스누즈 지원과 주간 표 방식의 직관적인 편집</li>
+        <li>다크 모드 지원</li>
+      </ul>
+    </div>
+
+    <div class="note">
+      App Store 출시 준비 중입니다. 곧 만나보실 수 있어요.
+    </div>
+  </div>
+
+  <footer>
+    <a href="/alert/privacy.html">개인정보 처리방침</a>
+    <a href="/alert/terms.html">이용약관</a>
+    <div style="margin-top:10px;">© 2026 교대 알람 (WeekdayAlarm)</div>
+  </footer>
+</body>
+</html>

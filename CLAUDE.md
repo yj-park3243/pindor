@@ -65,3 +65,12 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 ---
 
 **These guidelines are working if:** fewer unnecessary changes in diffs, fewer rewrites due to overcomplication, and clarifying questions come before implementation rather than after mistakes.
+
+---
+
+## Project note — external dependency (do not delete)
+
+The external iOS app **WeekdayAlarm (교대 알람)** depends on parts of this repo —
+server code, DB tables (`alert_checkins`, `alert_configs`), and the `landing/alert/` page.
+See [`docs/weekday-alarm-integration.md`](docs/weekday-alarm-integration.md).
+Do not delete or rename anything listed there.
