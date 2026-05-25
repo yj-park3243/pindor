@@ -115,6 +115,22 @@ platform :ios do
       # locale별 whatsNew 갱신
       locs = edit_version.get_app_store_version_localizations
       UI.message("ASC 등록 locale 발견: #{locs.map(&:locale).join(', ')}")
+
+      # 빈 localization 정리 — description/keywords/supportUrl 이 모두 비어있으면
+      # review 제출 시 'missing a required attribute' 로 거부되므로 사전 제거.
+      # (이전 submit 시도에서 fastlane 이 metadata 폴더 기반으로 자동 생성한
+      #  내용 없는 locale 잔존을 방어)
+      locs = locs.reject do |loc|
+        empty = loc.description.to_s.strip.empty? &&
+                loc.keywords.to_s.strip.empty? &&
+                loc.support_url.to_s.strip.empty?
+        if empty
+          UI.important("빈 localization 제거: #{loc.locale}")
+          loc.delete!
+        end
+        empty
+      end
+
       locs.each do |loc|
         text = loc.locale.to_s.start_with?("ko") ? notes_ko : notes_en
         loc.update(attributes: { whatsNew: text })
