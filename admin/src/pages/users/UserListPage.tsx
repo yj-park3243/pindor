@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Typography,
@@ -37,19 +37,84 @@ import type { Tier } from '@/types/user';
 const { Title, Text } = Typography;
 const { RangePicker } = DatePicker;
 
+// 회원 목록 필터/페이지 상태를 sessionStorage 에 저장 — 상세 진입 후 뒤로가기로 돌아왔을 때 복원
+const USERS_LIST_STATE_KEY = 'admin_users_list_state';
+function loadListState(): Record<string, unknown> {
+  try {
+    return JSON.parse(sessionStorage.getItem(USERS_LIST_STATE_KEY) ?? '{}');
+  } catch {
+    return {};
+  }
+}
+
 export function UserListPage() {
   const navigate = useNavigate();
-  const [searchText, setSearchText] = useState('');
-  const [statusFilter, setStatusFilter] = useState<UserStatus | undefined>();
-  const [sportTypeFilter, setSportTypeFilter] = useState<SportType | undefined>();
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(20);
+  const _saved = loadListState();
+  const [searchText, setSearchText] = useState<string>((_saved.searchText as string) ?? '');
+  const [statusFilter, setStatusFilter] = useState<UserStatus | undefined>(
+    _saved.statusFilter as UserStatus | undefined,
+  );
+  const [sportTypeFilter, setSportTypeFilter] = useState<SportType | undefined>(
+    _saved.sportTypeFilter as SportType | undefined,
+  );
+  const [verifiedFilter, setVerifiedFilter] = useState<boolean | undefined>(
+    _saved.verifiedFilter as boolean | undefined,
+  );
+  const [genderFilter, setGenderFilter] = useState<string | undefined>(
+    _saved.genderFilter as string | undefined,
+  );
+  const [platformFilter, setPlatformFilter] = useState<string | undefined>(
+    _saved.platformFilter as string | undefined,
+  );
+  const [providerFilter, setProviderFilter] = useState<string | undefined>(
+    _saved.providerFilter as string | undefined,
+  );
+  const [dateRange, setDateRange] = useState<[string, string] | undefined>(
+    _saved.dateRange as [string, string] | undefined,
+  );
+  const [page, setPage] = useState<number>((_saved.page as number) ?? 1);
+  const [pageSize, setPageSize] = useState<number>((_saved.pageSize as number) ?? 20);
+
+  useEffect(() => {
+    sessionStorage.setItem(
+      USERS_LIST_STATE_KEY,
+      JSON.stringify({
+        searchText,
+        statusFilter,
+        sportTypeFilter,
+        verifiedFilter,
+        genderFilter,
+        platformFilter,
+        providerFilter,
+        dateRange,
+        page,
+        pageSize,
+      }),
+    );
+  }, [
+    searchText,
+    statusFilter,
+    sportTypeFilter,
+    verifiedFilter,
+    genderFilter,
+    platformFilter,
+    providerFilter,
+    dateRange,
+    page,
+    pageSize,
+  ]);
   const [suspendTarget, setSuspendTarget] = useState<User | null>(null);
 
   const { data, isLoading, refetch } = useUserList({
     search: searchText || undefined,
     status: statusFilter,
     sportType: sportTypeFilter,
+    isVerified: verifiedFilter,
+    gender: genderFilter,
+    devicePlatform: platformFilter,
+    loginProvider: providerFilter,
+    dateFrom: dateRange?.[0],
+    dateTo: dateRange?.[1],
     page,
     pageSize,
   });
@@ -208,7 +273,7 @@ export function UserListPage() {
         <Row gutter={[12, 12]}>
           <Col xs={24} sm={12} lg={8}>
             <Input
-              placeholder="닉네임, 이메일로 검색"
+              placeholder="닉네임/이메일/전화번호/실명 검색"
               prefix={<SearchOutlined />}
               value={searchText}
               onChange={(e) => {
@@ -220,38 +285,120 @@ export function UserListPage() {
           </Col>
           <Col xs={24} sm={6} lg={4}>
             <Select
-              placeholder="상태 필터"
+              placeholder="상태"
               style={{ width: '100%' }}
-              allowClear
-              value={statusFilter}
+              value={statusFilter ?? ''}
               onChange={(val) => {
-                setStatusFilter(val);
+                setStatusFilter(val === '' ? undefined : (val as UserStatus));
                 setPage(1);
               }}
-              options={Object.entries(USER_STATUS_CONFIG).map(([value, { label }]) => ({
-                value,
-                label,
-              }))}
+              options={[
+                { value: '', label: '전체' },
+                ...Object.entries(USER_STATUS_CONFIG).map(([value, { label }]) => ({
+                  value,
+                  label,
+                })),
+              ]}
             />
           </Col>
           <Col xs={24} sm={6} lg={4}>
             <Select
-              placeholder="종목 필터"
+              placeholder="종목"
               style={{ width: '100%' }}
-              allowClear
-              value={sportTypeFilter}
+              value={sportTypeFilter ?? ''}
               onChange={(val) => {
-                setSportTypeFilter(val);
+                setSportTypeFilter(val === '' ? undefined : (val as SportType));
                 setPage(1);
               }}
-              options={Object.entries(SPORT_TYPE_CONFIG).map(([value, { label }]) => ({
-                value,
-                label,
-              }))}
+              options={[
+                { value: '', label: '전체' },
+                ...Object.entries(SPORT_TYPE_CONFIG).map(([value, { label }]) => ({
+                  value,
+                  label,
+                })),
+              ]}
+            />
+          </Col>
+          <Col xs={24} sm={6} lg={4}>
+            <Select<boolean | ''>
+              placeholder="인증"
+              style={{ width: '100%' }}
+              value={verifiedFilter ?? ''}
+              onChange={(val) => {
+                setVerifiedFilter(val === '' ? undefined : (val as boolean));
+                setPage(1);
+              }}
+              options={[
+                { value: '', label: '전체' },
+                { value: true, label: '인증됨' },
+                { value: false, label: '미인증' },
+              ]}
+            />
+          </Col>
+          <Col xs={24} sm={6} lg={4}>
+            <Select
+              placeholder="성별"
+              style={{ width: '100%' }}
+              value={genderFilter ?? ''}
+              onChange={(val) => {
+                setGenderFilter(val === '' ? undefined : val);
+                setPage(1);
+              }}
+              options={[
+                { value: '', label: '전체' },
+                { value: 'MALE', label: '남성' },
+                { value: 'FEMALE', label: '여성' },
+              ]}
+            />
+          </Col>
+          <Col xs={24} sm={6} lg={4}>
+            <Select
+              placeholder="플랫폼"
+              style={{ width: '100%' }}
+              value={platformFilter ?? ''}
+              onChange={(val) => {
+                setPlatformFilter(val === '' ? undefined : val);
+                setPage(1);
+              }}
+              options={[
+                { value: '', label: '전체' },
+                { value: 'IOS', label: 'iOS' },
+                { value: 'ANDROID', label: 'Android' },
+              ]}
+            />
+          </Col>
+          <Col xs={24} sm={6} lg={4}>
+            <Select
+              placeholder="로그인 방식"
+              style={{ width: '100%' }}
+              value={providerFilter ?? ''}
+              onChange={(val) => {
+                setProviderFilter(val === '' ? undefined : val);
+                setPage(1);
+              }}
+              options={[
+                { value: '', label: '전체' },
+                { value: 'EMAIL', label: '이메일' },
+                { value: 'KAKAO', label: '카카오' },
+                { value: 'APPLE', label: 'Apple' },
+                { value: 'GOOGLE', label: 'Google' },
+                { value: 'NONE', label: '없음' },
+              ]}
             />
           </Col>
           <Col xs={24} sm={12} lg={6}>
-            <RangePicker style={{ width: '100%' }} />
+            <RangePicker
+              style={{ width: '100%' }}
+              placeholder={['가입 시작일', '가입 종료일']}
+              onChange={(_, dateStrings) => {
+                if (dateStrings[0] && dateStrings[1]) {
+                  setDateRange([dateStrings[0], dateStrings[1]]);
+                } else {
+                  setDateRange(undefined);
+                }
+                setPage(1);
+              }}
+            />
           </Col>
           <Col xs={24} sm={6} lg={2}>
             <Button onClick={() => refetch()}>새로고침</Button>

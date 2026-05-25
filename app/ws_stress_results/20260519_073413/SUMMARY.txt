@@ -1,0 +1,45 @@
+==================================================
+  WS Stress — staging × 1 rounds
+  start: 2026-05-19 07:34:13
+  results: /Users/yongju/WebProject2/match/app/ws_stress_results/20260519_073413
+==================================================
+
+▶ Round 1 / 1 — 07:34:13
+  ❌ FAIL (204s) — see /Users/yongju/WebProject2/match/app/ws_stress_results/20260519_073413/round_1.log
+    ── 실패 로그 tail ──
+    The test description was:
+      경기 완료 후 페이지 반영 — 역할: A
+    ═════════════════════════════════════════════════════════════════
+    
+    end of failure 1
+    
+    
+    
+    flutter:
+    flutter: When the exception was thrown, this was the stack:
+    flutter: #4      main.<anonymous closure> (file:///Users/yongju/WebProject2/match/app/integration_test/scenario_complete_test.dart:295:9)
+    flutter: <asynchronous suspension>
+    flutter: #5      testWidgets.<anonymous closure>.<anonymous closure> (package:flutter_test/src/widget_tester.dart:192:15)
+    flutter: <asynchronous suspension>
+    flutter: #6      TestWidgetsFlutterBinding._runTestBody (package:flutter_test/src/binding.dart:1059:5)
+    flutter: <asynchronous suspension>
+    flutter: #7      TestWidgetsFlutterBinding._createTestCompletionHandler.<anonymous closure> (package:flutter_test/src/binding.dart:814:12)
+    flutter: <asynchronous suspension>
+    flutter:
+    flutter: This was caught by the test expectation on the following line:
+    flutter:   file:///Users/yongju/WebProject2/match/app/integration_test/scenario_complete_test.dart line 295
+    flutter: The test description was:
+    flutter:   경기 완료 후 페이지 반영 — 역할: A
+    flutter: ════════════════════════════════════════════════════════════════════════════════════════════════════
+    flutter: 01:33 +0: 경기 완료 후 페이지 반영 — 역할: A [E]
+    flutter:   Test failed. See exception logs above.
+      The test description was: 경기 완료 후 페이지 반영 — 역할: A
+    flutter:
+    flutter: 01:33 +0 -1: (tearDownAll)
+    flutter: 01:33 +1 -1: Some tests failed.
+
+==================================================
+  최종: 0 PASS / 1 FAIL / 1
+  실패 라운드: 1
+  end: 2026-05-19 07:37:37
+==================================================

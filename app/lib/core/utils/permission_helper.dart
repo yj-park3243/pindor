@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:confirm_dialog/confirm_dialog.dart';
 import 'package:permission_handler/permission_handler.dart';
+import '../widgets/app_dialog.dart';
 
 /// 앱 전체에서 통일된 권한 요청 및 거부 안내 다이얼로그를 제공하는 헬퍼
 ///
@@ -101,49 +101,12 @@ class PermissionHelper {
   }) async {
     if (!context.mounted) return;
 
-    final ok = await confirm(
+    final ok = await AppDialog.confirm(
       context,
-      title: Text(
-        title,
-        textAlign: TextAlign.center,
-        style: const TextStyle(
-          fontSize: 16,
-          fontWeight: FontWeight.w700,
-          color: Colors.white,
-        ),
-      ),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // 아이콘
-          Container(
-            width: 56,
-            height: 56,
-            decoration: BoxDecoration(
-              color: const Color(0xFF4F46E5).withOpacity(0.15),
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(
-              Icons.lock_outline_rounded,
-              color: Color(0xFF4F46E5),
-              size: 28,
-            ),
-          ),
-          const SizedBox(height: 16),
-          // 설명
-          Text(
-            description,
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              fontSize: 13,
-              color: Color(0xFF9CA3AF),
-              height: 1.5,
-            ),
-          ),
-        ],
-      ),
-      textOK: const Text('설정으로 이동'),
-      textCancel: const Text('취소'),
+      title: title,
+      desc: description,
+      okLabel: '설정으로 이동',
+      type: DialogType.warning,
     );
     if (ok) openAppSettings();
   }

@@ -19,7 +19,9 @@ DateTime? _lastSyncRunAt;
 Future<void>? _ongoingSync;
 const _syncDebounceMs = 800;
 
-Future<void> syncSocketConnection(dynamic ref) async {
+/// 위젯 dispose 와 무관하게 동작해야 하므로 WidgetRef 대신 ProviderContainer 를 받는다.
+/// 호출부에서 `ProviderScope.containerOf(context, listen: false)` 로 전달.
+Future<void> syncSocketConnection(ProviderContainer container) async {
   // 진행 중인 sync 가 있으면 그걸 그대로 반환
   if (_ongoingSync != null) return _ongoingSync;
   // 직전 실행으로부터 디바운스 윈도우 내면 무시
@@ -28,7 +30,7 @@ Future<void> syncSocketConnection(dynamic ref) async {
       DateTime.now().difference(last).inMilliseconds < _syncDebounceMs) {
     return;
   }
-  final fut = _runSyncSocketConnection(ref);
+  final fut = _runSyncSocketConnection(container);
   _ongoingSync = fut;
   try {
     await fut;
@@ -38,7 +40,7 @@ Future<void> syncSocketConnection(dynamic ref) async {
   }
 }
 
-Future<void> _runSyncSocketConnection(dynamic ref) async {
+Future<void> _runSyncSocketConnection(ProviderContainer container) async {
   final socket = SocketService.instance;
 
   // 추적 중인 룸이 있으면 즉시 연결 (가장 강한 신호)
@@ -55,28 +57,22 @@ Future<void> _runSyncSocketConnection(dynamic ref) async {
   bool hasWaitingRequest = false;
 
   try {
-    final matches = await (ref as dynamic).read(matchListProvider(null).future)
-        as List<Match>;
+    final matches = await container.read(matchListProvider(null).future);
     hasActiveMatch = matches.any((m) =>
         m.isPendingAccept || m.isChat || m.isConfirmed);
   } catch (_) {
     // 매칭 목록 로드 실패 — 이전에 화면에 노출되던 값으로 폴백
-    // dynamic.valueOrNull 직접 호출 시 extension getter 가 잡히지 않아
-    // NoSuchMethodError 가 발생한다 → 정적 타입으로 캐스팅 후 사용한다.
-    final asyncMatches = (ref as dynamic).read(matchListProvider(null))
-        as AsyncValue<List<Match>>;
+    final asyncMatches = container.read(matchListProvider(null));
     final cached = asyncMatches.valueOrNull ?? const <Match>[];
     hasActiveMatch = cached.any((m) =>
         m.isPendingAccept || m.isChat || m.isConfirmed);
   }
 
   try {
-    final requests = await (ref as dynamic).read(matchRequestProvider.future)
-        as MatchRequestListState;
+    final requests = await container.read(matchRequestProvider.future);
     hasWaitingRequest = requests.sent.any((r) => r.isWaiting);
   } catch (_) {
-    final asyncRequests = (ref as dynamic).read(matchRequestProvider)
-        as AsyncValue<MatchRequestListState>;
+    final asyncRequests = container.read(matchRequestProvider);
     final cached = asyncRequests.valueOrNull;
     hasWaitingRequest = cached?.sent.any((r) => r.isWaiting) ?? false;
   }

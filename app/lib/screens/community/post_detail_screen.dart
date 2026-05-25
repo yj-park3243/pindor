@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:like_button/like_button.dart';
+import '../../core/widgets/app_dialog.dart';
 import 'package:timeago/timeago.dart' as timeago;
 import '../../config/sports.dart';
 import '../../config/theme.dart';
@@ -325,31 +326,25 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
     );
   }
 
-  Future<bool?> _showDeleteDialog() {
-    return showModalBottomSheet<bool>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => _ConfirmSheet(
-        icon: Icons.delete_outline,
-        iconColor: AppTheme.errorColor,
-        title: '게시글 삭제',
-        subtitle: '게시글을 삭제하면 복구할 수 없습니다.\n삭제하시겠습니까?',
-        confirmLabel: '삭제',
-      ),
+  Future<bool> _showDeleteDialog() {
+    return AppDialog.confirm(
+      context,
+      title: '게시글 삭제',
+      desc: '게시글을 삭제하면 복구할 수 없습니다.\n삭제하시겠습니까?',
+      okLabel: '삭제',
+      type: DialogType.warning,
+      okColor: AppTheme.errorColor,
     );
   }
 
-  Future<bool?> _showCommentDeleteDialog() {
-    return showModalBottomSheet<bool>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => const _ConfirmSheet(
-        icon: Icons.delete_outline,
-        iconColor: AppTheme.errorColor,
-        title: '댓글 삭제',
-        subtitle: '댓글을 삭제하시겠습니까?',
-        confirmLabel: '삭제',
-      ),
+  Future<bool> _showCommentDeleteDialog() {
+    return AppDialog.confirm(
+      context,
+      title: '댓글 삭제',
+      desc: '댓글을 삭제하시겠습니까?',
+      okLabel: '삭제',
+      type: DialogType.warning,
+      okColor: AppTheme.errorColor,
     );
   }
 
@@ -425,18 +420,15 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
         targetId: reportTargetId,
       );
     } else if (action == 'block') {
-      final confirmed = await showModalBottomSheet<bool>(
-        context: context,
-        backgroundColor: Colors.transparent,
-        builder: (ctx) => _ConfirmSheet(
-          icon: Icons.block,
-          iconColor: AppTheme.errorColor,
-          title: '$authorNickname 차단',
-          subtitle: '차단하면 이 사용자의 게시글, 댓글, 매칭 요청이 더 이상 표시되지 않습니다.',
-          confirmLabel: '차단',
-        ),
+      final confirmed = await AppDialog.confirm(
+        context,
+        title: '$authorNickname 차단',
+        desc: '차단하면 이 사용자의 게시글, 댓글, 매칭 요청이 더 이상 표시되지 않습니다.',
+        okLabel: '차단',
+        type: DialogType.warning,
+        okColor: AppTheme.errorColor,
       );
-      if (confirmed != true || !mounted) return;
+      if (!confirmed || !mounted) return;
       try {
         await ref.read(blockRepositoryProvider).blockUser(authorId);
         if (!mounted) return;
@@ -1064,111 +1056,3 @@ class _CommentInputBar extends StatelessWidget {
   }
 }
 
-/// 공통 확인 바텀시트 (파괴적 액션용)
-class _ConfirmSheet extends StatelessWidget {
-  final IconData icon;
-  final Color iconColor;
-  final String title;
-  final String subtitle;
-  final String confirmLabel;
-
-  const _ConfirmSheet({
-    required this.icon,
-    required this.iconColor,
-    required this.title,
-    required this.subtitle,
-    required this.confirmLabel,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: const BoxDecoration(
-        color: Color(0xFF1E1E1E),
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      padding: EdgeInsets.fromLTRB(
-          24, 20, 24, MediaQuery.of(context).padding.bottom + 20),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 36,
-            height: 4,
-            decoration: BoxDecoration(
-              color: const Color(0xFF2A2A2A),
-              borderRadius: BorderRadius.circular(2),
-            ),
-          ),
-          const SizedBox(height: 20),
-          Container(
-            width: 56,
-            height: 56,
-            decoration: BoxDecoration(
-              color: iconColor.withOpacity(0.1),
-              shape: BoxShape.circle,
-            ),
-            child: Icon(icon, color: iconColor, size: 28),
-          ),
-          const SizedBox(height: 16),
-          Text(
-            title,
-            style: const TextStyle(
-              fontSize: 17,
-              fontWeight: FontWeight.w700,
-              color: Colors.white,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            subtitle,
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              fontSize: 14,
-              color: Color(0xFF9CA3AF),
-              height: 1.5,
-            ),
-          ),
-          const SizedBox(height: 28),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: () => Navigator.pop(context, false),
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    side: const BorderSide(color: Color(0xFF2A2A2A)),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12)),
-                  ),
-                  child: const Text('취소',
-                      style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                          color: Color(0xFF9CA3AF))),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: ElevatedButton(
-                  onPressed: () => Navigator.pop(context, true),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: iconColor,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12)),
-                    elevation: 0,
-                  ),
-                  child: Text(confirmLabel,
-                      style: const TextStyle(
-                          fontSize: 15, fontWeight: FontWeight.w700)),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}

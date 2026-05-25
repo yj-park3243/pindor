@@ -121,12 +121,7 @@ export function GameListPage() {
       title: '증빙 수',
       key: 'proofs',
       render: (_, record) => (
-        <Tag>
-          {record.proofs?.length ||
-            (record as any).proofImageUrls?.length ||
-            0}
-          장
-        </Tag>
+        <Tag>{record.proofImageUrls?.length ?? 0}장</Tag>
       ),
       width: 80,
     },

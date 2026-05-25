@@ -1,10 +1,107 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
-import { AdminRole, Notification, User, UserPin } from '../../entities/index.js';
+import { randomUUID } from 'node:crypto';
+import {
+  AdminAccount,
+  AdminRole,
+  Notification,
+  SportsProfile,
+  SportType,
+  Tier,
+  User,
+} from '../../entities/index.js';
 import { requireAdmin } from './admin.middleware.js';
 import { AppDataSource } from '../../config/database.js';
 import { AppError, ErrorCode } from '../../shared/errors/app-error.js';
 import { parsePageParams, paginatedResponse } from '../../shared/pagination.js';
 import type { NotificationService } from '../notifications/notification.service.js';
+
+// 어드민이 보내는 세그먼트 타입 (admin/src/types/notification.ts 와 일치)
+type TargetSegment =
+  | 'ALL'
+  | 'ACTIVE_USERS'
+  | 'SPORT_GOLF'
+  | 'SPORT_BILLIARDS'
+  | 'SPORT_TENNIS'
+  | 'SPORT_TABLE_TENNIS'
+  | 'TIER_IRON'
+  | 'TIER_BRONZE'
+  | 'TIER_SILVER'
+  | 'TIER_GOLD'
+  | 'TIER_PLATINUM'
+  | 'TIER_MASTER'
+  | 'TIER_GRANDMASTER';
+
+const SEGMENT_TO_SPORT: Partial<Record<TargetSegment, SportType[]>> = {
+  SPORT_GOLF: [SportType.GOLF],
+  SPORT_BILLIARDS: [
+    SportType.BILLIARDS,
+    SportType.BILLIARDS_4BALL,
+    SportType.BILLIARDS_3CUSHION,
+  ],
+  SPORT_TENNIS: [SportType.TENNIS],
+  SPORT_TABLE_TENNIS: [SportType.TABLE_TENNIS],
+};
+
+const SEGMENT_TO_TIER: Partial<Record<TargetSegment, Tier>> = {
+  TIER_IRON: Tier.IRON,
+  TIER_BRONZE: Tier.BRONZE,
+  TIER_SILVER: Tier.SILVER,
+  TIER_GOLD: Tier.GOLD,
+  TIER_PLATINUM: Tier.PLATINUM,
+  TIER_MASTER: Tier.MASTER,
+  TIER_GRANDMASTER: Tier.GRANDMASTER,
+};
+
+async function resolveTargetUserIds(segment: TargetSegment): Promise<string[]> {
+  const userRepo = AppDataSource.getRepository(User);
+  const sportsProfileRepo = AppDataSource.getRepository(SportsProfile);
+
+  if (segment === 'ALL') {
+    const users = await userRepo
+      .createQueryBuilder('user')
+      .select('user.id')
+      .where('user.status = :status', { status: 'ACTIVE' })
+      .getMany();
+    return users.map((u) => u.id);
+  }
+
+  if (segment === 'ACTIVE_USERS') {
+    const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+    const users = await userRepo
+      .createQueryBuilder('user')
+      .select('user.id')
+      .where('user.status = :status', { status: 'ACTIVE' })
+      .andWhere('user.last_login_at >= :since', { since })
+      .getMany();
+    return users.map((u) => u.id);
+  }
+
+  const sports = SEGMENT_TO_SPORT[segment];
+  if (sports) {
+    const rows = await sportsProfileRepo
+      .createQueryBuilder('sp')
+      .innerJoin('sp.user', 'user')
+      .select('DISTINCT sp.user_id', 'userId')
+      .where('sp.sport_type IN (:...sports)', { sports })
+      .andWhere('user.status = :status', { status: 'ACTIVE' })
+      .getRawMany<{ userId: string }>();
+    return rows.map((r) => r.userId);
+  }
+
+  const tier = SEGMENT_TO_TIER[segment];
+  if (tier) {
+    const rows = await sportsProfileRepo
+      .createQueryBuilder('sp')
+      .innerJoin('sp.user', 'user')
+      .select('DISTINCT sp.user_id', 'userId')
+      .where('sp.tier = :tier', { tier })
+      .andWhere('user.status = :status', { status: 'ACTIVE' })
+      .getRawMany<{ userId: string }>();
+    return rows.map((r) => r.userId);
+  }
+
+  return [];
+}
 
 export async function adminNotificationsRoutes(fastify: FastifyInstance): Promise<void> {
   // ─── POST /admin/notifications/send ── 알림 발송
@@ -19,76 +116,48 @@ export async function adminNotificationsRoutes(fastify: FastifyInstance): Promis
         Body: {
           title: string;
           body: string;
-          targetType: 'ALL' | 'SPORT' | 'PIN' | 'USER';
-          targetId?: string;
-          sportType?: string;
+          targetSegment: TargetSegment;
+          data?: Record<string, string>;
         };
       }>,
       reply: FastifyReply,
     ) => {
-      const { title, body, targetType, targetId, sportType } = request.body;
+      const { title, body, targetSegment, data: extraData } = request.body;
 
-      const notificationRepo = AppDataSource.getRepository(Notification);
-      const userRepo = AppDataSource.getRepository(User);
-
-      let targetUserIds: string[] = [];
-
-      if (targetType === 'ALL') {
-        // 활성 사용자 최대 1000명
-        const users = await userRepo
-          .createQueryBuilder('user')
-          .select('user.id')
-          .where('user.status = :status', { status: 'ACTIVE' })
-          .take(1000)
-          .getMany();
-        targetUserIds = users.map((u) => u.id);
-      } else if (targetType === 'USER') {
-        if (!targetId) {
-          throw AppError.badRequest(ErrorCode.BAD_REQUEST, 'USER 타입은 targetId가 필요합니다.');
-        }
-        const user = await userRepo.findOne({ where: { id: targetId } });
-        if (!user) {
-          throw AppError.notFound(ErrorCode.USER_NOT_FOUND, '사용자를 찾을 수 없습니다.');
-        }
-        targetUserIds = [targetId];
-      } else if (targetType === 'SPORT') {
-        if (!sportType) {
-          throw AppError.badRequest(ErrorCode.BAD_REQUEST, 'SPORT 타입은 sportType이 필요합니다.');
-        }
-        // 해당 종목 스포츠 프로필을 가진 사용자
-        const users = await userRepo
-          .createQueryBuilder('user')
-          .select('user.id')
-          .innerJoin('user.sportsProfiles', 'sp', 'sp.sportType = :sportType AND sp.isActive = true', {
-            sportType,
-          })
-          .where('user.status = :status', { status: 'ACTIVE' })
-          .getMany();
-        targetUserIds = users.map((u) => u.id);
-      } else if (targetType === 'PIN') {
-        if (!targetId) {
-          throw AppError.badRequest(ErrorCode.BAD_REQUEST, 'PIN 타입은 targetId(pinId)가 필요합니다.');
-        }
-        // 해당 핀에 소속된 사용자
-        const userPinRepo = AppDataSource.getRepository(UserPin);
-        const userPins = await userPinRepo
-          .createQueryBuilder('up')
-          .select('up.userId')
-          .where('up.pinId = :pinId', { pinId: targetId })
-          .getMany();
-        targetUserIds = userPins.map((up) => up.userId);
+      if (!title || !body || !targetSegment) {
+        throw AppError.badRequest(
+          ErrorCode.BAD_REQUEST,
+          'title, body, targetSegment 는 필수입니다.',
+        );
       }
+
+      // 발송자(어드민) 정보
+      const adminId = (request.user as { userId: string }).userId;
+      const adminAccount = await AppDataSource.getRepository(AdminAccount).findOne({
+        where: { id: adminId },
+      });
+      const sentByNickname = adminAccount?.name ?? adminAccount?.username ?? 'admin';
+
+      const targetUserIds = await resolveTargetUserIds(targetSegment);
 
       if (targetUserIds.length === 0) {
         return reply.send({ success: true, data: { sentCount: 0 } });
       }
 
-      // NotificationService를 통해 실제 푸시 알림 발송 (DB 저장 + Socket.io + FCM)
-      const notificationSvc = (global as any).__notificationService as NotificationService | undefined;
+      const campaignId = randomUUID();
+      const notificationData: Record<string, string> = {
+        adminSent: 'true',
+        campaignId,
+        segment: targetSegment,
+        sentByNickname,
+        ...(extraData ?? {}),
+      };
+
+      const notificationSvc = (global as any).__notificationService as
+        | NotificationService
+        | undefined;
 
       if (notificationSvc) {
-        // NotificationService.send()는 DB 저장 + Socket + FCM 푸시를 모두 처리
-        // 대량 발송 시 병렬 처리 (10건씩 배치)
         const batchSize = 10;
         for (let i = 0; i < targetUserIds.length; i += batchSize) {
           const batch = targetUserIds.slice(i, i + batchSize);
@@ -99,30 +168,34 @@ export async function adminNotificationsRoutes(fastify: FastifyInstance): Promis
                 type: 'ADMIN' as any,
                 title,
                 body,
-                data: { adminSent: 'true' },
+                data: notificationData,
               }),
             ),
           );
         }
       } else {
         // fallback: NotificationService 미초기화 시 DB에만 저장
+        const notificationRepo = AppDataSource.getRepository(Notification);
         const notifications = targetUserIds.map((userId) =>
           notificationRepo.create({
             userId,
             type: 'ADMIN',
             title,
             body,
-            data: { adminSent: true },
+            data: notificationData,
           }),
         );
         await notificationRepo.save(notifications, { chunk: 200 });
       }
 
-      return reply.send({ success: true, data: { sentCount: targetUserIds.length } });
+      return reply.send({
+        success: true,
+        data: { sentCount: targetUserIds.length, campaignId },
+      });
     },
   );
 
-  // ─── GET /admin/notifications/logs ── 어드민 발송 알림 로그
+  // ─── GET /admin/notifications/logs ── 어드민 발송 알림 로그 (캠페인 단위 그룹)
   fastify.get(
     '/admin/notifications/logs',
     {
@@ -137,19 +210,54 @@ export async function adminNotificationsRoutes(fastify: FastifyInstance): Promis
     ) => {
       const { page, pageSize, skip } = parsePageParams(request.query);
 
-      const notificationRepo = AppDataSource.getRepository(Notification);
-      const qb = notificationRepo
-        .createQueryBuilder('notification')
-        .leftJoinAndSelect('notification.user', 'user')
-        .where('notification.type = :type', { type: 'ADMIN' });
+      // 캠페인 단위로 그룹화 — campaignId 가 없는 옛 알림은 id 자체를 키로 사용
+      const groupKeyExpr = `COALESCE(notifications.data->>'campaignId', notifications.id::text)`;
 
-      const [items, total] = await qb
-        .orderBy('notification.createdAt', 'DESC')
-        .skip(skip)
-        .take(pageSize)
-        .getManyAndCount();
+      const totalRow = await AppDataSource.createQueryBuilder()
+        .from(Notification, 'notifications')
+        .select(`COUNT(DISTINCT ${groupKeyExpr})`, 'count')
+        .where(`notifications.type = :type`, { type: 'ADMIN' })
+        .getRawOne<{ count: string }>();
+      const total = Number(totalRow?.count ?? 0);
 
-      return reply.send({ success: true, data: paginatedResponse(items, total, page, pageSize) });
+      const rows = await AppDataSource.createQueryBuilder()
+        .from(Notification, 'notifications')
+        .select(groupKeyExpr, 'id')
+        .addSelect('MAX(notifications.title)', 'title')
+        .addSelect('MAX(notifications.body)', 'body')
+        .addSelect(`MAX(notifications.data->>'segment')`, 'targetSegment')
+        .addSelect(`MAX(notifications.data->>'sentByNickname')`, 'sentBy')
+        .addSelect('COUNT(*)::int', 'sentCount')
+        .addSelect('MIN(notifications.created_at)', 'sentAt')
+        .where(`notifications.type = :type`, { type: 'ADMIN' })
+        .groupBy(groupKeyExpr)
+        .orderBy('"sentAt"', 'DESC')
+        .offset(skip)
+        .limit(pageSize)
+        .getRawMany<{
+          id: string;
+          title: string;
+          body: string;
+          targetSegment: string | null;
+          sentBy: string | null;
+          sentCount: number;
+          sentAt: Date;
+        }>();
+
+      const items = rows.map((r) => ({
+        id: r.id,
+        title: r.title,
+        body: r.body,
+        targetSegment: r.targetSegment ?? '-',
+        sentBy: r.sentBy ?? '-',
+        sentCount: Number(r.sentCount),
+        sentAt: r.sentAt instanceof Date ? r.sentAt.toISOString() : String(r.sentAt),
+      }));
+
+      return reply.send({
+        success: true,
+        data: paginatedResponse(items, total, page, pageSize),
+      });
     },
   );
 }

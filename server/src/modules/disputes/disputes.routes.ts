@@ -75,6 +75,20 @@ export async function disputesRoutes(fastify: FastifyInstance): Promise<void> {
         });
       }
 
+      // 경기당 1회 이의제기 제한
+      const existing = await disputeRepo.findOne({
+        where: { matchId: dto.matchId, reporterId },
+      });
+      if (existing) {
+        return reply.status(409).send({
+          success: false,
+          error: {
+            code: 'COMMON_006',
+            message: '이미 이의제기를 했습니다. 경기당 1회만 가능합니다.',
+          },
+        });
+      }
+
       const dispute = disputeRepo.create({
         matchId: dto.matchId,
         reporterId,

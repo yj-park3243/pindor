@@ -5,20 +5,20 @@ import {
   CreateDateColumn,
   ManyToOne,
   JoinColumn,
-  Unique,
 } from 'typeorm';
-
-export type MannerRatingSource = 'USER' | 'NOSHOW_AUTO';
+import { MannerRatingSource } from './enums.js';
 
 @Entity('manner_ratings')
-// USER 평가와 NOSHOW_AUTO(노쇼 자동 1점)를 같은 매칭에 둘 다 저장 가능하도록 source까지 키에 포함
-@Unique(['matchId', 'raterId', 'ratedUserId', 'source'])
 export class MannerRating {
   @PrimaryGeneratedColumn('uuid')
   id!: string;
 
-  @Column({ name: 'match_id', type: 'uuid' })
-  matchId!: string;
+  // match_id와 open_room_id 중 정확히 하나가 NOT NULL이어야 함 (chk_manner_rating_source_ref 제약, init SQL에서 등록)
+  @Column({ name: 'match_id', type: 'uuid', nullable: true })
+  matchId!: string | null;
+
+  @Column({ name: 'open_room_id', type: 'uuid', nullable: true })
+  openRoomId!: string | null;
 
   @Column({ name: 'rater_id', type: 'uuid' })
   raterId!: string;
@@ -32,7 +32,7 @@ export class MannerRating {
   @Column({ type: 'int' })
   score!: number;
 
-  @Column({ type: 'varchar', length: 20, default: 'USER' })
+  @Column({ type: 'varchar', length: 20, default: MannerRatingSource.USER })
   source!: MannerRatingSource;
 
   @Column({ name: 'noshow_report_id', type: 'uuid', nullable: true })
@@ -57,9 +57,13 @@ export class MannerRating {
   @JoinColumn({ name: 'rated_profile_id' })
   ratedProfile!: any;
 
-  @ManyToOne('Match', { onDelete: 'CASCADE' })
+  @ManyToOne('Match', { onDelete: 'CASCADE', nullable: true })
   @JoinColumn({ name: 'match_id' })
   match!: any;
+
+  @ManyToOne('OpenRoom', { onDelete: 'SET NULL', nullable: true })
+  @JoinColumn({ name: 'open_room_id' })
+  openRoom!: any;
 
   @ManyToOne('NoshowReport', { onDelete: 'SET NULL', nullable: true })
   @JoinColumn({ name: 'noshow_report_id' })

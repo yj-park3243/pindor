@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../config/router.dart';
+import '../../core/auth/verification_gate.dart';
 import '../../providers/matching_provider.dart';
 import '../../widgets/common/loading_indicator.dart';
 import '../../widgets/common/empty_state.dart';
@@ -103,7 +104,12 @@ class _MatchRequestListScreenState
                       emptyTitle: '보낸 요청이 없습니다',
                       emptySubtitle: '매칭을 요청해보세요!',
                       emptyButtonText: '매칭 요청하기',
-                      onEmptyButtonTap: () => context.go(AppRoutes.createMatch),
+                      onEmptyButtonTap: () async {
+                        if (await ensurePhoneVerified(context, ref) &&
+                            context.mounted) {
+                          context.go(AppRoutes.createMatch);
+                        }
+                      },
                       onRefresh: () =>
                           ref.read(matchRequestProvider.notifier).refresh(),
                       showCancelButton: true,
@@ -113,7 +119,11 @@ class _MatchRequestListScreenState
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => context.go(AppRoutes.createMatch),
+        onPressed: () async {
+          if (await ensurePhoneVerified(context, ref) && context.mounted) {
+            context.go(AppRoutes.createMatch);
+          }
+        },
         icon: const Icon(Icons.add),
         label: const Text('요청 만들기'),
       ),

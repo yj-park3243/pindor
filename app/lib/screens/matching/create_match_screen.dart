@@ -1,8 +1,8 @@
 import 'dart:async';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
-import 'package:confirm_dialog/confirm_dialog.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/widgets/app_dialog.dart';
 import 'package:go_router/go_router.dart';
 import '../../config/router.dart';
 import '../../config/sports.dart';
@@ -194,7 +194,7 @@ class _CreateMatchScreenState extends ConsumerState<CreateMatchScreen> {
   }
 
   /// 매칭 신청 확인 다이얼로그 — 정보 카드 형식 (핀/종목/날짜/시간)
-  Future<bool?> _showConfirmDialog() {
+  Future<bool> _showConfirmDialog() {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     final picked = DateTime(_selectedDate.year, _selectedDate.month, _selectedDate.day);
@@ -222,21 +222,23 @@ class _CreateMatchScreenState extends ConsumerState<CreateMatchScreen> {
 
     final modeLabel = _isCasual ? '친선' : '랭크';
 
-    return confirm(
+    return AppDialog.confirm(
       context,
-      title: const Text(
-        '매칭 요청 확인',
-        textAlign: TextAlign.center,
-        style: TextStyle(
-          fontSize: 17,
-          fontWeight: FontWeight.w800,
-          color: Colors.white,
-        ),
-      ),
-      content: Column(
+      title: '매칭 요청 확인',
+      body: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          const SizedBox(height: 8),
+          const Text(
+            '매칭 요청 확인',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(height: 8),
           const Text(
             '아래 조건으로 매칭을 시작합니다',
             textAlign: TextAlign.center,
@@ -267,10 +269,10 @@ class _CreateMatchScreenState extends ConsumerState<CreateMatchScreen> {
               ],
             ),
           ),
+          const SizedBox(height: 16),
         ],
       ),
-      textOK: const Text('매칭 시작'),
-      textCancel: const Text('취소'),
+      okLabel: '매칭 시작',
     );
   }
 
@@ -325,7 +327,7 @@ class _CreateMatchScreenState extends ConsumerState<CreateMatchScreen> {
 
     // 확인 다이얼로그 — 오늘/내일 + 시간대 + 종목 명확히 노출
     final confirmed = await _showConfirmDialog();
-    if (confirmed != true) return;
+    if (!confirmed) return;
 
     setState(() => _isLoading = true);
     try {
@@ -381,7 +383,10 @@ class _CreateMatchScreenState extends ConsumerState<CreateMatchScreen> {
         } else {
           // 매칭 요청 등록됨 → 소켓 연결 (MATCH_FOUND 수신 필요)
           debugPrint('[Match] 매칭 대기 등록 — 목록 화면 이동');
-          unawaited(syncSocketConnection(ref));
+          // 화면 pop 직후에도 안전하도록 ProviderContainer 로 전달
+          unawaited(syncSocketConnection(
+            ProviderScope.containerOf(context, listen: false),
+          ));
           context.go(AppRoutes.matchList);
           Future.delayed(const Duration(milliseconds: 300), () {
             AppToast.success('매칭 요청이 등록되었습니다!');

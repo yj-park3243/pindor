@@ -1,4 +1,4 @@
-// ⚠️ WeekdayAlarm(교대 알람) iOS 앱 전용 — 삭제 금지.
+// ⚠️ WeekdayAlarm(이번주 알람) iOS 앱 전용 — 삭제 금지.
 //    App Store 배포본이 api.pins.kr 를 직접 호출한다.
 //    상세: docs/weekday-alarm-integration.md
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
@@ -20,13 +20,13 @@ type CheckinBody = {
 };
 
 export async function alertRoutes(fastify: FastifyInstance): Promise<void> {
-  // ─── POST /alert/checkin ── 교대 알람 앱 접속 기록 + 광고 노출 여부 (공개) ───
+  // ─── POST /alert/checkin ── 이번주 알람 앱 접속 기록 + 광고 노출 여부 (공개) ───
   fastify.post(
     '/alert/checkin',
     {
       schema: {
         tags: ['Alert'],
-        summary: '교대 알람 앱 접속 기록 + 광고 노출 여부 (공개)',
+        summary: '이번주 알람 앱 접속 기록 + 광고 노출 여부 (공개)',
         body: {
           type: 'object',
           properties: {
@@ -51,7 +51,7 @@ export async function alertRoutes(fastify: FastifyInstance): Promise<void> {
 
       // 텔레그램 알림
       void sendAdminAlert(
-        `📟 <b>교대 알람 앱 접속</b>\n` +
+        `📟 <b>이번주 알람 앱 접속</b>\n` +
           `• 버전: ${escapeHtml(version ?? '-')} (빌드 ${escapeHtml(build ?? '-')})\n` +
           `• IP: <code>${escapeHtml(ip ?? '-')}</code>`,
       );

@@ -1,0 +1,10 @@
+==================================================
+  WS Stress — staging × 20 rounds
+  start: 2026-05-19 07:46:18
+  results: /Users/yongju/WebProject2/match/app/ws_stress_results/20260519_074618
+==================================================
+
+▶ Round 1 / 20 — 07:46:18
+  ✅ PASS (259s)
+
+▶ Round 2 / 20 — 07:50:37

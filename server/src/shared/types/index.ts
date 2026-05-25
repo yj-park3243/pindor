@@ -97,7 +97,14 @@ export type NotificationType =
   | 'NOSHOW_REPORT_APPROVED'
   | 'NOSHOW_REPORT_REJECTED'
   | 'NOSHOW_REPORT_INSUFFICIENT'
-  | 'NOSHOW_BAN_PERMANENT';
+  | 'NOSHOW_BAN_PERMANENT'
+  | 'OPEN_ROOM_CREATED'
+  | 'OPEN_ROOM_MEMBER_JOINED'
+  | 'OPEN_ROOM_CLOSED'
+  | 'OPEN_ROOM_ENDED'
+  | 'OPEN_ROOM_KICKED'
+  | 'OPEN_ROOM_UPDATED'
+  | 'OPEN_ROOM_REMIND';
 
 export interface NotificationPayload {
   userId: string;

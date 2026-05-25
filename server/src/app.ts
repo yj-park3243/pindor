@@ -43,6 +43,8 @@ import { reportsRoutes } from './modules/reports/reports.routes.js';
 import { versionRoutes } from './modules/version/version.routes.js';
 import { noticesRoutes } from './modules/notices/notices.routes.js';
 import { alertRoutes } from './modules/alert/alert.routes.js'; // WeekdayAlarm 앱 전용 — 삭제 금지 (docs/weekday-alarm-integration.md)
+import { openRoomRoutes } from './modules/open-room/open-room.routes.js';
+import { placesRoutes } from './modules/places/places.routes.js';
 import { disputesRoutes } from './modules/disputes/disputes.routes.js';
 import { errorLogRoutes } from './modules/error-logs/error-log.routes.js';
 import { adminErrorLogsRoutes } from './modules/admin/admin-error-logs.routes.js';
@@ -356,6 +358,8 @@ export async function createApp(): Promise<FastifyInstance> {
   await fastify.register(adminErrorLogsRoutes, { prefix: V1_PREFIX });
   await fastify.register(adminAnalyticsRoutes, { prefix: V1_PREFIX });
   await fastify.register(adminNoshowRoutes, { prefix: V1_PREFIX });
+  await fastify.register(openRoomRoutes, { prefix: V1_PREFIX });
+  await fastify.register(placesRoutes, { prefix: V1_PREFIX });
 
   // ─────────────────────────────────────
   // 헬스체크 엔드포인트

@@ -7,6 +7,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:timeago/timeago.dart' as timeago;
 import '../../config/sports.dart';
 import '../../config/theme.dart';
+import '../../core/auth/verification_gate.dart';
 import '../../models/post.dart';
 import '../../providers/community_provider.dart';
 import '../../providers/sport_preference_provider.dart';
@@ -106,6 +107,10 @@ class _PinBoardScreenState extends ConsumerState<PinBoardScreen> {
             icon: const Icon(Icons.edit_outlined),
             tooltip: '글쓰기',
             onPressed: () async {
+              if (!await ensurePhoneVerified(context, ref) ||
+                  !context.mounted) {
+                return;
+              }
               final created = await context.push<bool>(
                 '/pins/${widget.pinId}/board/posts/create?sportType=${allSports[_tabIndex].value}',
               );

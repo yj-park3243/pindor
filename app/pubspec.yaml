@@ -1,7 +1,7 @@
 name: spots
 description: 위치 기반 스포츠 매칭 플랫폼
 publish_to: 'none'
-version: 1.3.10+157
+version: 1.3.13+171
 
 environment:
   sdk: '>=3.0.0 <4.0.0'
@@ -41,6 +41,8 @@ dependencies:
   # 소셜 로그인
   google_sign_in: ^6.2.1
   sign_in_with_apple: ^6.1.0
+  kakao_flutter_sdk_user: ^1.9.7+3
+  # flutter_naver_login: ^1.8.0  # 1.3.11 작업 — 1.8.0이 Flutter v1 embedding 사용. 매칭 룸 테스트 위해 임시 비활성화
 
   # 이미지
   image_picker: ^1.0.7
@@ -57,8 +59,6 @@ dependencies:
 
   # 유틸리티
   intl: ^0.20.2
-  uuid: ^4.3.3
-  logger: ^2.0.2+1
   connectivity_plus: ^5.0.2
   permission_handler: ^11.2.0
   geolocator: ^11.0.0
@@ -66,22 +66,17 @@ dependencies:
   # UI
   loading_animation_widget: ^1.3.0
   flutter_svg: ^2.0.10+1
-  shimmer: ^3.0.0
-  lottie: ^3.0.0
   fl_chart: ^0.67.0
-  badges: ^3.1.2
   timeago: ^3.6.1
   url_launcher: ^6.2.4
-  flutter_pickers: ^2.2.0
   adaptive_platform_ui: ^0.1.104
   geocoding: ^4.0.0
-  material_dialogs: ^1.1.4
   pull_down_button: ^0.10.2
   material_symbols_icons: ^4.2928.1
   like_button: ^2.1.0
   bottom_picker: ^4.1.1
   package_info_plus: ^8.0.2
-  confirm_dialog: ^1.0.4
+  awesome_dialog: ^3.3.0
 
   # 광고 (AdMob)
   google_mobile_ads: ^5.1.0

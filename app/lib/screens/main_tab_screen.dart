@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show Platform;
+import 'package:flutter/cupertino.dart' show CupertinoIcons, CupertinoTabBar;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show SystemNavigator;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -180,7 +181,9 @@ class _MainTabScreenState extends ConsumerState<MainTabScreen> with WidgetsBindi
   Future<void> _ensureSocketConnected() async {
     if (SocketService.instance.isConnected) return;
     try {
-      await syncSocketConnection(ref);
+      await syncSocketConnection(
+        ProviderScope.containerOf(context, listen: false),
+      );
     } catch (e) {
       debugPrint('[MainTab] 소켓 재연결 실패: $e');
     }
@@ -578,7 +581,7 @@ class _MainTabScreenState extends ConsumerState<MainTabScreen> with WidgetsBindi
   }
 
   void _onTabTap(int index) {
-    syncSocketConnection(ref);
+    syncSocketConnection(ProviderScope.containerOf(context, listen: false));
     // 같은 탭 재탭 시 해당 branch의 root로 pop, 다른 탭은 보던 화면 유지
     widget.navigationShell.goBranch(
       index,
@@ -600,6 +603,26 @@ class _MainTabScreenState extends ConsumerState<MainTabScreen> with WidgetsBindi
         useNativeBottomBar: true,
         selectedIndex: currentIndex,
         onTap: _onTabTap,
+        // iOS <26: CupertinoTabBar에 bottom padding 8px 적용 (조금 위로)
+        cupertinoTabBar: Platform.isIOS
+            ? CupertinoTabBar(
+                currentIndex: currentIndex,
+                onTap: _onTabTap,
+                backgroundColor: const Color(0xFF0A0A0A),
+                activeColor: AppTheme.primaryColor,
+                inactiveColor: const Color(0xFF8E8E93),
+                iconSize: 22,
+                height: 60,
+                items: const [
+                  BottomNavigationBarItem(icon: Icon(CupertinoIcons.house_fill), label: '홈'),
+                  BottomNavigationBarItem(icon: Icon(CupertinoIcons.map_pin_ellipse), label: '핀'),
+                  BottomNavigationBarItem(icon: Icon(CupertinoIcons.sportscourt_fill), label: '매칭'),
+                  // [임시 비활성] 룸 탭 — 나중에 복구 (router StatefulShellBranch 도 같이)
+                  // BottomNavigationBarItem(icon: Icon(CupertinoIcons.person_3_fill), label: '번개'),
+                  BottomNavigationBarItem(icon: Icon(CupertinoIcons.person_fill), label: '마이'),
+                ],
+              )
+            : null,
         items: [
           const AdaptiveNavigationDestination(
             icon: 'house.fill',
@@ -614,12 +637,19 @@ class _MainTabScreenState extends ConsumerState<MainTabScreen> with WidgetsBindi
             label: '매칭',
             badgeCount: unreadCount > 0 ? unreadCount : null,
           ),
+          // [임시 비활성] 룸 탭 — 나중에 복구
+          // const AdaptiveNavigationDestination(
+          //   icon: 'person.3.fill',
+          //   label: '번개',
+          // ),
           const AdaptiveNavigationDestination(
             icon: 'person.fill',
             label: '마이',
           ),
         ],
-        bottomNavigationBar: NavigationBar(
+        bottomNavigationBar: Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: NavigationBar(
           selectedIndex: currentIndex,
           onDestinationSelected: _onTabTap,
           backgroundColor: const Color(0xFF0A0A0A),
@@ -645,12 +675,19 @@ class _MainTabScreenState extends ConsumerState<MainTabScreen> with WidgetsBindi
                   : Icon(Icons.sports_esports_rounded, color: AppTheme.primaryColor),
               label: '매칭',
             ),
+            // [임시 비활성] 룸 탭 — 나중에 복구
+            // NavigationDestination(
+            //   icon: const Icon(Icons.groups_outlined),
+            //   selectedIcon: Icon(Icons.groups_rounded, color: AppTheme.primaryColor),
+            //   label: '번개',
+            // ),
             NavigationDestination(
               icon: const Icon(Icons.person_outline),
               selectedIcon: Icon(Icons.person_rounded, color: AppTheme.primaryColor),
               label: '마이',
             ),
           ],
+        ),
         ),
       ),
       ),

@@ -29,7 +29,7 @@ import {
   NoshowReport,
   MannerRating,
 } from '../../entities/index.js';
-import { MatchRequestStatus, RequestType, ScoreChangeType } from '../../entities/index.js';
+import { MatchRequestStatus, RequestType, ScoreChangeType, MannerRatingSource } from '../../entities/index.js';
 import { sendAdminAlert, escapeHtml } from '../../shared/services/telegram.service.js';
 
 // ─────────────────────────────────────
@@ -3089,7 +3089,7 @@ export class MatchingService {
           ratedUserId: report.reportedUserId,
           ratedProfileId: report.reportedProfileId,
           score: 1,
-          source: 'NOSHOW_AUTO',
+          source: MannerRatingSource.NOSHOW_AUTO,
           noshowReportId: reportId,
         })
         .orIgnore() // UNIQUE 충돌 시 무시 (이미 USER 평가가 있는 경우)

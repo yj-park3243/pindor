@@ -1,0 +1,57 @@
+==================================================
+  WS Stress — staging × 5 rounds
+  start: 2026-05-19 08:56:19
+  results: /Users/yongju/WebProject2/match/app/ws_stress_results/20260519_085619
+==================================================
+
+▶ Round 1 / 5 — 08:56:19
+  ✅ PASS (270s)
+
+▶ Round 2 / 5 — 09:00:49
+  ✅ PASS (332s)
+
+▶ Round 3 / 5 — 09:06:21
+  ✅ PASS (260s)
+
+▶ Round 4 / 5 — 09:10:41
+  ✅ PASS (301s)
+
+▶ Round 5 / 5 — 09:15:42
+  ❌ FAIL (136s) — see /Users/yongju/WebProject2/match/app/ws_stress_results/20260519_085619/round_5.log
+    ── 실패 로그 tail ──
+    flutter: 01:07 +0 -1: (tearDownAll)
+    flutter: 01:07 +1 -1: Some tests failed.
+    Failure Details:
+    Failure in method: 경기 완료 후 페이지 반영 — 역할: A
+    ══╡ EXCEPTION CAUGHT BY FLUTTER TEST FRAMEWORK ╞═════════════════
+    The following TestFailure was thrown running a test:
+    Expected: <true>
+      Actual: <false>
+    accept 화면 미도달
+    
+    When the exception was thrown, this was the stack:
+    #4      main.<anonymous closure> (file:///Users/yongju/WebProject2/match/app/integration_test/scenario_complete_test.dart:203:7)
+    <asynchronous suspension>
+    #5      testWidgets.<anonymous closure>.<anonymous closure> (package:flutter_test/src/widget_tester.dart:192:15)
+    <asynchronous suspension>
+    #6      TestWidgetsFlutterBinding._runTestBody (package:flutter_test/src/binding.dart:1059:5)
+    <asynchronous suspension>
+    #7      TestWidgetsFlutterBinding._createTestCompletionHandler.<anonymous closure> (package:flutter_test/src/binding.dart:814:12)
+    <asynchronous suspension>
+    
+    This was caught by the test expectation on the following line:
+      file:///Users/yongju/WebProject2/match/app/integration_test/scenario_complete_test.dart line 203
+    The test description was:
+      경기 완료 후 페이지 반영 — 역할: A
+    ═════════════════════════════════════════════════════════════════
+    
+    end of failure 1
+    
+    
+    
+
+==================================================
+  최종: 4 PASS / 1 FAIL / 5
+  실패 라운드: 5
+  end: 2026-05-19 09:17:58
+==================================================

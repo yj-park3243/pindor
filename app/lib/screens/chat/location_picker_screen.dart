@@ -109,12 +109,17 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
                 target: _selectedLocation,
                 zoom: 15,
               ),
+              extent: const NLatLngBounds(
+                southWest: NLatLng(33.0, 124.5),
+                northEast: NLatLng(38.7, 132.0),
+              ),
               mapType: NMapType.navi,
               nightModeEnable: true,
               locationButtonEnable: false,
               consumeSymbolTapEvents: false,
               rotationGesturesEnable: false,
               minZoom: 6,
+              maxZoom: 19,
             ),
             onMapReady: (controller) {
               setState(() => _mapController = controller);

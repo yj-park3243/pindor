@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:confirm_dialog/confirm_dialog.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -8,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../config/router.dart';
 import '../../config/theme.dart';
 import '../../core/network/api_client.dart';
+import '../../core/widgets/app_dialog.dart';
 import '../../providers/auth_provider.dart';
 import '../../widgets/common/app_toast.dart';
 
@@ -59,12 +59,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   Future<void> _clearCache() async {
-    final confirmed = await confirm(
+    final confirmed = await AppDialog.confirm(
       context,
-      title: const Text('캐시 삭제', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700)),
-      content: const Text('캐시된 이미지 및 데이터를 삭제하시겠습니까?', style: TextStyle(color: Color(0xFF9CA3AF), fontSize: 14)),
-      textOK: const Text('삭제', style: TextStyle(color: Colors.orange)),
-      textCancel: const Text('취소', style: TextStyle(color: Color(0xFF9CA3AF))),
+      title: '캐시 삭제',
+      desc: '캐시된 이미지 및 데이터를 삭제하시겠습니까?',
+      okLabel: '삭제',
+      type: DialogType.warning,
     );
     if (!confirmed) return;
 
@@ -84,6 +84,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final isVerified =
+        ref.watch(authStateProvider).valueOrNull?.isVerified ?? false;
     return Scaffold(
       backgroundColor: const Color(0xFF0A0A0A),
       appBar: AppBar(
@@ -94,6 +96,20 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       body: ListView(
         padding: const EdgeInsets.symmetric(vertical: 8),
         children: [
+          // 본인인증 (미인증 계정에만 노출)
+          if (!isVerified) ...[
+            _buildSectionHeader('계정'),
+            _buildSettingsCard([
+              _buildListTile(
+                context,
+                icon: Icons.verified_user_outlined,
+                iconColor: AppTheme.primaryColor,
+                title: '핸드폰 본인인증',
+                onTap: () => context.push(AppRoutes.phoneVerification),
+              ),
+            ]),
+          ],
+
           // 알림 설정
           _buildSectionHeader('알림'),
           _buildSettingsCard([
@@ -310,101 +326,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   Future<void> _showLogoutDialog(
       BuildContext context, WidgetRef ref) async {
-    final confirmed = await showModalBottomSheet<bool>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => Container(
-        decoration: const BoxDecoration(
-          color: Color(0xFF1E1E1E),
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-        ),
-        padding: EdgeInsets.fromLTRB(
-            24, 20, 24, MediaQuery.of(ctx).padding.bottom + 20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 36,
-              height: 4,
-              decoration: BoxDecoration(
-                color: const Color(0xFF2A2A2A),
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-            const SizedBox(height: 20),
-            Container(
-              width: 56,
-              height: 56,
-              decoration: BoxDecoration(
-                color: Colors.red.withOpacity(0.1),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(Icons.logout_outlined,
-                  color: Colors.red, size: 28),
-            ),
-            const SizedBox(height: 16),
-            const Text(
-              '로그아웃',
-              style: TextStyle(
-                fontSize: 17,
-                fontWeight: FontWeight.w700,
-                color: Colors.white,
-              ),
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              '로그아웃 하시겠습니까?',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 13,
-                color: Color(0xFF9CA3AF),
-                height: 1.6,
-              ),
-            ),
-            const SizedBox(height: 28),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: () => Navigator.pop(ctx, false),
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                      side: const BorderSide(color: Color(0xFF2A2A2A)),
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12)),
-                    ),
-                    child: const Text('취소',
-                        style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600,
-                            color: Color(0xFF9CA3AF))),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: ElevatedButton(
-                    onPressed: () => Navigator.pop(ctx, true),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.red,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12)),
-                      elevation: 0,
-                    ),
-                    child: const Text('로그아웃',
-                        style: TextStyle(
-                            fontSize: 15, fontWeight: FontWeight.w700)),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
+    final confirmed = await AppDialog.confirm(
+      context,
+      title: '로그아웃',
+      desc: '로그아웃 하시겠습니까?',
+      okLabel: '로그아웃',
+      type: DialogType.warning,
+      okColor: Colors.red,
     );
 
-    if (confirmed == true && context.mounted) {
+    if (confirmed && context.mounted) {
       await ref.read(authStateProvider.notifier).logout();
       if (context.mounted) {
         context.go(AppRoutes.login);
@@ -414,101 +345,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   Future<void> _showWithdrawDialog(
       BuildContext context, WidgetRef ref) async {
-    final confirmed = await showModalBottomSheet<bool>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => Container(
-        decoration: const BoxDecoration(
-          color: Color(0xFF1E1E1E),
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-        ),
-        padding: EdgeInsets.fromLTRB(
-            24, 20, 24, MediaQuery.of(ctx).padding.bottom + 20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 36,
-              height: 4,
-              decoration: BoxDecoration(
-                color: const Color(0xFF2A2A2A),
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-            const SizedBox(height: 20),
-            Container(
-              width: 56,
-              height: 56,
-              decoration: BoxDecoration(
-                color: Colors.red.withOpacity(0.1),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(Icons.person_remove_outlined,
-                  color: Colors.red, size: 28),
-            ),
-            const SizedBox(height: 16),
-            const Text(
-              '회원 탈퇴',
-              style: TextStyle(
-                fontSize: 17,
-                fontWeight: FontWeight.w700,
-                color: Colors.white,
-              ),
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              '정말로 탈퇴하시겠습니까?\n탈퇴 후 모든 데이터가 삭제되며\n복구할 수 없습니다.',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 13,
-                color: Color(0xFF9CA3AF),
-                height: 1.6,
-              ),
-            ),
-            const SizedBox(height: 28),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: () => Navigator.pop(ctx, false),
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                      side: const BorderSide(color: Color(0xFF2A2A2A)),
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12)),
-                    ),
-                    child: const Text('취소',
-                        style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600,
-                            color: Color(0xFF9CA3AF))),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: ElevatedButton(
-                    onPressed: () => Navigator.pop(ctx, true),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.red,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12)),
-                      elevation: 0,
-                    ),
-                    child: const Text('탈퇴',
-                        style: TextStyle(
-                            fontSize: 15, fontWeight: FontWeight.w700)),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
+    final confirmed = await AppDialog.confirm(
+      context,
+      title: '회원 탈퇴',
+      desc: '정말로 탈퇴하시겠습니까?\n탈퇴 후 모든 데이터가 삭제되며\n복구할 수 없습니다.',
+      okLabel: '탈퇴',
+      type: DialogType.warning,
+      okColor: Colors.red,
+      dismissOnTouchOutside: false,
     );
 
-    if (confirmed == true && context.mounted) {
+    if (confirmed && context.mounted) {
       try {
         await ref.read(authStateProvider.notifier).deleteAccount();
         if (context.mounted) {

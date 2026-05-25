@@ -7,7 +7,6 @@ import '../../config/theme.dart';
 import '../../providers/auth_provider.dart';
 import '../../widgets/common/app_toast.dart';
 import '../../core/network/api_client.dart';
-import '../../core/version/version_check_service.dart';
 
 /// 이메일 로그인 화면 (Firebase Auth 기반)
 class EmailLoginScreen extends ConsumerStatefulWidget {
@@ -50,16 +49,14 @@ class _EmailLoginScreenState extends ConsumerState<EmailLoginScreen> {
             email: _emailCtrl.text.trim(),
             password: _pwCtrl.text,
           );
-      // 명시적 navigate — isVerified 상태에 따라 분기
+      // 명시적 navigate — 신규 유저면 가입 단계로, 아니면 홈으로.
+      // 본인인증은 가입 단계와 분리 — 나중에 온디맨드로 진행한다.
       await Future.delayed(const Duration(milliseconds: 50));
       if (!mounted) return;
       final auth = ref.read(authStateProvider).valueOrNull;
-      await VersionCheckService.ensureLoaded();
-      final effectiveVerified = !VersionCheckService.requirePhoneVerification ||
-          (auth?.isVerified ?? false);
-      final next = effectiveVerified
-          ? (auth?.isNewUser ?? false ? AppRoutes.profileSetup : AppRoutes.home)
-          : AppRoutes.phoneVerification;
+      final next = (auth?.isNewUser ?? false)
+          ? AppRoutes.profileSetup
+          : AppRoutes.home;
       GoRouter.of(context).go(next);
       return;
     } catch (e) {

@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:timeago/timeago.dart' as timeago;
 import 'package:flutter_naver_map/flutter_naver_map.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
+import 'package:kakao_flutter_sdk_user/kakao_flutter_sdk_user.dart';
 import 'config/router.dart';
 import 'config/theme.dart';
 import 'widgets/common/ambient_glow_background.dart';
@@ -108,6 +109,10 @@ Future<void> main() async {
           onAuthFailed: (ex) => debugPrint('NaverMap auth failed: $ex'),
         );
       }
+
+      // 카카오 SDK 초기화 — Native App Key.
+      // (네이티브 키는 클라이언트 공개 키라 앱 번들에 포함돼도 정상 운용. JS 키와 별개)
+      KakaoSdk.init(nativeAppKey: 'd67076b33ec114e32aa44cb57e03412a');
 
       // Google Mobile Ads 초기화 (실패해도 앱은 계속 동작)
       unawaited(MobileAds.instance.initialize());
@@ -265,7 +270,8 @@ class _AppInitializerState extends ConsumerState<_AppInitializer>
     if (state == AppLifecycleState.resumed) {
       _refreshStaleData();
       // 활성 매칭 여부에 따라 소켓 연결/해제
-      syncSocketConnection(ref);
+      // 위젯 dispose 영향 받지 않도록 ProviderContainer 로 전달
+      syncSocketConnection(ProviderScope.containerOf(context, listen: false));
       // 백그라운드 동안 네트워크 전환 등으로 좀비 연결이 됐을 수 있으므로
       // 추적 룸이 있으면 transport 를 재검증(재연결)한다.
       SocketService.instance.revalidateConnection();
@@ -284,19 +290,32 @@ class _AppInitializerState extends ConsumerState<_AppInitializer>
   }
 
   /// 앱 포그라운드 복귀 시 TTL 만료 데이터만 선택적 갱신
+  /// 한 호출 실패가 전체를 막지 않도록 각 호출을 격리 + 본인인증/권한 에러는 silently swallow
   Future<void> _refreshStaleData() async {
     final isAuth = ref.read(isAuthenticatedProvider);
     if (!isAuth) return;
 
     final userId = ref.read(currentUserProvider)?.id;
 
-    // 병렬로 TTL 체크 + 갱신
+    Future<void> safe(Future<void> Function() fn, String label) async {
+      try {
+        await fn();
+      } catch (e) {
+        // KCP 본인인증 미완료, 401/403은 정상 흐름 — 토스트/에러 로그 X
+        final msg = e.toString();
+        if (msg.contains('KCP_') || msg.contains('AUTH_') || msg.contains('401') || msg.contains('403')) {
+          return;
+        }
+        debugPrint('[_refreshStaleData] $label 실패 (무시): $e');
+      }
+    }
+
     await Future.wait([
-      ref.read(pinRepositoryProvider).refreshIfStale(),
-      ref.read(chatRepositoryProvider).refreshRoomsIfStale(),
-      ref.read(matchingRepositoryProvider).refreshIfStale(),
+      safe(() => ref.read(pinRepositoryProvider).refreshIfStale(), 'pin'),
+      safe(() => ref.read(chatRepositoryProvider).refreshRoomsIfStale(), 'chat'),
+      safe(() => ref.read(matchingRepositoryProvider).refreshIfStale(), 'matching'),
       if (userId != null)
-        ref.read(userRepositoryProvider).refreshMeIfStale(userId),
+        safe(() => ref.read(userRepositoryProvider).refreshMeIfStale(userId), 'me'),
     ]);
   }
 

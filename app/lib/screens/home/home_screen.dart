@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:fl_chart/fl_chart.dart';
 import '../../config/router.dart';
 import '../../config/sports.dart';
+import '../../core/auth/verification_gate.dart';
 import '../../config/theme.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/matching_provider.dart';
@@ -742,12 +743,15 @@ class _TodayMatchOrCta extends ConsumerWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: GestureDetector(
-        onTap: () {
+        onTap: () async {
           // 홈그라운드 + 내 종목으로 바로 친선 매칭 요청 페이지 진입.
           // 핀 미설정 시에는 지도에서 핀을 먼저 고르도록 보낸다.
           final pin = ref.read(selectedPinProvider);
           if (pin == null) {
             context.go(AppRoutes.map);
+            return;
+          }
+          if (!await ensurePhoneVerified(context, ref) || !context.mounted) {
             return;
           }
           final sport = ref.read(sportPreferenceProvider);

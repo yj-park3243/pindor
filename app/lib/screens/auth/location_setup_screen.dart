@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show MissingPluginException;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_naver_map/flutter_naver_map.dart';
 import 'package:geolocator/geolocator.dart';
@@ -40,17 +41,25 @@ class _LocationSetupScreenState extends ConsumerState<LocationSetupScreen> {
 
   // ─── 검색 ───
   final _searchController = TextEditingController();
+  final _searchFocusNode = FocusNode();
   String _searchQuery = '';
+  bool _searchFocused = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) => _initLocation());
+    _searchFocusNode.addListener(() {
+      if (mounted) setState(() => _searchFocused = _searchFocusNode.hasFocus);
+    });
   }
 
   @override
   void dispose() {
     _searchController.dispose();
+    _searchFocusNode.dispose();
+    // native view 사라진 뒤 stale controller 호출 방지 (MissingPluginException)
+    _mapController = null;
     super.dispose();
   }
 
@@ -123,8 +132,13 @@ class _LocationSetupScreenState extends ConsumerState<LocationSetupScreen> {
     );
 
     if (!mounted || _mapController == null) return;
-    _mapController!.clearOverlays();
-    _mapController!.addOverlayAll(markers);
+    // native view dispose race로 MissingPluginException 가능 — 무해하게 흡수
+    try {
+      _mapController!.clearOverlays();
+      _mapController!.addOverlayAll(markers);
+    } on MissingPluginException catch (_) {
+      return;
+    }
     _lastPins = pins;
   }
 
@@ -206,8 +220,20 @@ class _LocationSetupScreenState extends ConsumerState<LocationSetupScreen> {
         automaticallyImplyLeading: false,
         backgroundColor: const Color(0xFF0A0A0A),
         elevation: 0,
+        actions: _searchFocused
+            ? [
+                TextButton.icon(
+                  onPressed: () => _searchFocusNode.unfocus(),
+                  icon: const Icon(Icons.keyboard_hide, size: 18, color: AppTheme.textSecondary),
+                  label: const Text('닫기', style: TextStyle(color: AppTheme.textSecondary, fontSize: 13)),
+                ),
+              ]
+            : null,
       ),
-      body: Column(
+      body: GestureDetector(
+        onTap: () => FocusScope.of(context).unfocus(),
+        behavior: HitTestBehavior.opaque,
+        child: Column(
         children: [
           // 진행 표시 바 (4/4)
           Padding(
@@ -272,6 +298,7 @@ class _LocationSetupScreenState extends ConsumerState<LocationSetupScreen> {
                 // 검색 입력창
                 TextField(
                   controller: _searchController,
+                  focusNode: _searchFocusNode,
                   decoration: InputDecoration(
                     hintText: '핀 이름으로 검색',
                     hintStyle: const TextStyle(
@@ -353,10 +380,15 @@ class _LocationSetupScreenState extends ConsumerState<LocationSetupScreen> {
                         target: initialTarget,
                         zoom: initialZoom,
                       ),
+                      extent: const NLatLngBounds(
+                        southWest: NLatLng(33.0, 124.5),
+                        northEast: NLatLng(38.7, 132.0),
+                      ),
                       mapType: NMapType.basic,
                       locationButtonEnable: false,
                       rotationGesturesEnable: false,
                       minZoom: 6,
+                      maxZoom: 19,
                     ),
                     onMapReady: (controller) async {
                       _mapController = controller;
@@ -484,6 +516,7 @@ class _LocationSetupScreenState extends ConsumerState<LocationSetupScreen> {
             ),
           ),
         ],
+        ),
       ),
     );
   }

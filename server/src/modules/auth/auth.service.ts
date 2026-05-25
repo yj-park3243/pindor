@@ -9,7 +9,7 @@ import {
   DeviceToken,
 } from '../../entities/index.js';
 import { SocialProvider } from '../../entities/index.js';
-import type { KakaoLoginDto, KakaoUserInfo, GoogleLoginDto, GoogleUserInfo, AppleLoginDto, FirebaseSignupDto, FirebaseLoginDto } from './auth.schema.js';
+import type { KakaoLoginDto, KakaoUserInfo, GoogleLoginDto, GoogleUserInfo, AppleLoginDto, FirebaseSignupDto, FirebaseLoginDto, NaverLoginDto, NaverUserInfo } from './auth.schema.js';
 import { createPublicKey } from 'crypto';
 import * as jwt from 'jsonwebtoken';
 import * as admin from 'firebase-admin';
@@ -95,34 +95,34 @@ export class AuthService {
     let isNewUser = false;
 
     if (existingSocial) {
-      // 기존 사용자 — 로그인 처리
-      const user = existingSocial.user;
+      // 기존 사용자 — 로그인 처리 (merged_into_user_id 체인 추적)
+      const canonical = await this.resolveCanonicalUser(existingSocial.user);
 
-      if (user.status === 'SUSPENDED') {
+      if (canonical.status === 'SUSPENDED') {
         throw new AppError(ErrorCode.USER_SUSPENDED, 403);
       }
-      if (user.status === 'WITHDRAWN') {
+      if (canonical.status === 'WITHDRAWN') {
         throw new AppError(ErrorCode.USER_WITHDRAWN, 403);
       }
 
       // 마지막 로그인 시간 업데이트 + 성별/생년월일 갱신 (카카오에서 받은 경우)
-      await userRepo.update(user.id, {
+      await userRepo.update(canonical.id, {
         lastLoginAt: new Date(),
-        ...(gender && !user.gender && { gender }),
-        ...(birthDate && !user.birthDate && { birthDate }),
+        ...(gender && !canonical.gender && { gender }),
+        ...(birthDate && !canonical.birthDate && { birthDate }),
       });
 
-      const tokens = await issueTokenPair({ userId: user.id, email: user.email });
-      await this.storeRefreshToken(user.id, tokens.refreshToken);
+      const tokens = await issueTokenPair({ userId: canonical.id, email: canonical.email });
+      await this.storeRefreshToken(canonical.id, tokens.refreshToken);
 
       return {
         ...tokens,
         user: {
-          id: user.id,
-          nickname: user.nickname,
-          profileImageUrl: user.profileImageUrl,
+          id: canonical.id,
+          nickname: canonical.nickname,
+          profileImageUrl: canonical.profileImageUrl,
           isNewUser: false,
-          isVerified: effectiveIsVerified(user.isVerified),
+          isVerified: effectiveIsVerified(canonical.isVerified),
         },
       };
     }
@@ -134,28 +134,30 @@ export class AuthService {
         if (existingUser.status === 'SUSPENDED') throw new AppError(ErrorCode.USER_SUSPENDED, 403);
         if (existingUser.status === 'WITHDRAWN') throw new AppError(ErrorCode.USER_WITHDRAWN, 403);
 
+        const canonical = await this.resolveCanonicalUser(existingUser);
+
         await socialAccountRepo.save(socialAccountRepo.create({
-          userId: existingUser.id,
+          userId: canonical.id,
           provider: SocialProvider.KAKAO,
           providerId,
         }));
-        await userRepo.update(existingUser.id, {
+        await userRepo.update(canonical.id, {
           lastLoginAt: new Date(),
-          ...(gender && !existingUser.gender && { gender }),
-          ...(birthDate && !existingUser.birthDate && { birthDate }),
+          ...(gender && !canonical.gender && { gender }),
+          ...(birthDate && !canonical.birthDate && { birthDate }),
         });
 
-        const tokens = await issueTokenPair({ userId: existingUser.id, email: existingUser.email });
-        await this.storeRefreshToken(existingUser.id, tokens.refreshToken);
+        const tokens = await issueTokenPair({ userId: canonical.id, email: canonical.email });
+        await this.storeRefreshToken(canonical.id, tokens.refreshToken);
 
         return {
           ...tokens,
           user: {
-            id: existingUser.id,
-            nickname: existingUser.nickname,
-            profileImageUrl: existingUser.profileImageUrl,
+            id: canonical.id,
+            nickname: canonical.nickname,
+            profileImageUrl: canonical.profileImageUrl,
             isNewUser: false,
-            isVerified: effectiveIsVerified(existingUser.isVerified),
+            isVerified: effectiveIsVerified(canonical.isVerified),
           },
         };
       }
@@ -210,6 +212,174 @@ export class AuthService {
   }
 
   // ─────────────────────────────────────
+  // Naver OAuth 로그인 — 카카오와 같은 패턴 (앱이 accessToken 받아 서버로 전송)
+  // ─────────────────────────────────────
+
+  async naverLogin(dto: NaverLoginDto): Promise<{
+    accessToken: string;
+    refreshToken: string;
+    user: {
+      id: string;
+      nickname: string;
+      profileImageUrl: string | null;
+      isNewUser: boolean;
+      isVerified: boolean;
+    };
+  }> {
+    const naverUser = await this.fetchNaverUserInfo(dto.accessToken);
+
+    const providerId = naverUser.response.id;
+    const email = naverUser.response.email ?? null;
+    const nickname =
+      naverUser.response.nickname ??
+      naverUser.response.name ??
+      null;
+    const profileImageUrl = naverUser.response.profile_image ?? null;
+
+    // 성별 변환 (네이버: F/M/U → 서비스: FEMALE/MALE)
+    const naverGender = naverUser.response.gender;
+    const gender =
+      naverGender === 'M' ? 'MALE' :
+      naverGender === 'F' ? 'FEMALE' :
+      null;
+
+    // 생년월일 (birthyear: YYYY + birthday: MM-DD → YYYY-MM-DD)
+    const birthyear = naverUser.response.birthyear;
+    const birthday = naverUser.response.birthday;
+    let birthDate: Date | null = null;
+    if (birthyear && birthday && /^\d{2}-\d{2}$/.test(birthday)) {
+      const parsed = new Date(`${birthyear}-${birthday}`);
+      if (!isNaN(parsed.getTime())) {
+        birthDate = parsed;
+      }
+    }
+
+    const socialAccountRepo = this.dataSource.getRepository(SocialAccount);
+    const userRepo = this.dataSource.getRepository(User);
+
+    const existingSocial = await socialAccountRepo.findOne({
+      where: { provider: SocialProvider.NAVER, providerId },
+      relations: { user: true },
+    });
+
+    let isNewUser = false;
+
+    if (existingSocial) {
+      const canonical = await this.resolveCanonicalUser(existingSocial.user);
+
+      if (canonical.status === 'SUSPENDED') {
+        throw new AppError(ErrorCode.USER_SUSPENDED, 403);
+      }
+      if (canonical.status === 'WITHDRAWN') {
+        throw new AppError(ErrorCode.USER_WITHDRAWN, 403);
+      }
+
+      await userRepo.update(canonical.id, {
+        lastLoginAt: new Date(),
+        ...(gender && !canonical.gender && { gender }),
+        ...(birthDate && !canonical.birthDate && { birthDate }),
+      });
+
+      const tokens = await issueTokenPair({ userId: canonical.id, email: canonical.email });
+      await this.storeRefreshToken(canonical.id, tokens.refreshToken);
+
+      return {
+        ...tokens,
+        user: {
+          id: canonical.id,
+          nickname: canonical.nickname,
+          profileImageUrl: canonical.profileImageUrl,
+          isNewUser: false,
+          isVerified: effectiveIsVerified(canonical.isVerified),
+        },
+      };
+    }
+
+    // 같은 이메일로 이미 가입된 유저가 있으면 네이버 계정만 연결
+    if (email) {
+      const existingUser = await userRepo.findOne({ where: { email } });
+      if (existingUser) {
+        if (existingUser.status === 'SUSPENDED') throw new AppError(ErrorCode.USER_SUSPENDED, 403);
+        if (existingUser.status === 'WITHDRAWN') throw new AppError(ErrorCode.USER_WITHDRAWN, 403);
+
+        const canonical = await this.resolveCanonicalUser(existingUser);
+
+        await socialAccountRepo.save(socialAccountRepo.create({
+          userId: canonical.id,
+          provider: SocialProvider.NAVER,
+          providerId,
+        }));
+        await userRepo.update(canonical.id, {
+          lastLoginAt: new Date(),
+          ...(gender && !canonical.gender && { gender }),
+          ...(birthDate && !canonical.birthDate && { birthDate }),
+        });
+
+        const tokens = await issueTokenPair({ userId: canonical.id, email: canonical.email });
+        await this.storeRefreshToken(canonical.id, tokens.refreshToken);
+
+        return {
+          ...tokens,
+          user: {
+            id: canonical.id,
+            nickname: canonical.nickname,
+            profileImageUrl: canonical.profileImageUrl,
+            isNewUser: false,
+            isVerified: effectiveIsVerified(canonical.isVerified),
+          },
+        };
+      }
+    }
+
+    // 완전 신규 사용자 — 회원 가입
+    isNewUser = true;
+
+    const uniqueNickname = await this.generateUniqueNickname(nickname);
+
+    const user = await this.dataSource.transaction(async (manager) => {
+      const now = new Date();
+      const newUser = manager.create(User, {
+        email,
+        nickname: uniqueNickname,
+        profileImageUrl,
+        lastLoginAt: now,
+        updatedAt: now,
+        ...(gender && { gender }),
+        ...(birthDate && { birthDate }),
+      });
+      await manager.save(User, newUser);
+
+      await manager.save(SocialAccount, manager.create(SocialAccount, {
+        userId: newUser.id,
+        provider: SocialProvider.NAVER,
+        providerId,
+      }));
+
+      await manager.save(NotificationSettings, manager.create(NotificationSettings, {
+        userId: newUser.id,
+      }));
+
+      return newUser;
+    });
+
+    const tokens = await issueTokenPair({ userId: user.id, email: user.email });
+    await this.storeRefreshToken(user.id, tokens.refreshToken);
+
+    notifyNewSignup('NAVER', { id: user.id, nickname: user.nickname, email: user.email });
+
+    return {
+      ...tokens,
+      user: {
+        id: user.id,
+        nickname: user.nickname,
+        profileImageUrl: user.profileImageUrl,
+        isNewUser,
+        isVerified: effectiveIsVerified(false),
+      },
+    };
+  }
+
+  // ─────────────────────────────────────
   // Google OAuth 로그인
   // ─────────────────────────────────────
 
@@ -242,30 +412,30 @@ export class AuthService {
     });
 
     if (existingSocial) {
-      // 기존 사용자 — 로그인 처리
-      const user = existingSocial.user;
+      // 기존 사용자 — 로그인 처리 (merged_into_user_id 체인 추적)
+      const canonical = await this.resolveCanonicalUser(existingSocial.user);
 
-      if (user.status === 'SUSPENDED') {
+      if (canonical.status === 'SUSPENDED') {
         throw new AppError(ErrorCode.USER_SUSPENDED, 403);
       }
-      if (user.status === 'WITHDRAWN') {
+      if (canonical.status === 'WITHDRAWN') {
         throw new AppError(ErrorCode.USER_WITHDRAWN, 403);
       }
 
       // 마지막 로그인 시간 업데이트
-      await userRepo.update(user.id, { lastLoginAt: new Date() });
+      await userRepo.update(canonical.id, { lastLoginAt: new Date() });
 
-      const tokens = await issueTokenPair({ userId: user.id, email: user.email });
-      await this.storeRefreshToken(user.id, tokens.refreshToken);
+      const tokens = await issueTokenPair({ userId: canonical.id, email: canonical.email });
+      await this.storeRefreshToken(canonical.id, tokens.refreshToken);
 
       return {
         ...tokens,
         user: {
-          id: user.id,
-          nickname: user.nickname,
-          profileImageUrl: user.profileImageUrl,
+          id: canonical.id,
+          nickname: canonical.nickname,
+          profileImageUrl: canonical.profileImageUrl,
           isNewUser: false,
-          isVerified: effectiveIsVerified(user.isVerified),
+          isVerified: effectiveIsVerified(canonical.isVerified),
         },
       };
     }
@@ -277,24 +447,26 @@ export class AuthService {
         if (existingUser.status === 'SUSPENDED') throw new AppError(ErrorCode.USER_SUSPENDED, 403);
         if (existingUser.status === 'WITHDRAWN') throw new AppError(ErrorCode.USER_WITHDRAWN, 403);
 
+        const canonical = await this.resolveCanonicalUser(existingUser);
+
         await socialAccountRepo.save(socialAccountRepo.create({
-          userId: existingUser.id,
+          userId: canonical.id,
           provider: SocialProvider.GOOGLE,
           providerId,
         }));
-        await userRepo.update(existingUser.id, { lastLoginAt: new Date() });
+        await userRepo.update(canonical.id, { lastLoginAt: new Date() });
 
-        const tokens = await issueTokenPair({ userId: existingUser.id, email: existingUser.email });
-        await this.storeRefreshToken(existingUser.id, tokens.refreshToken);
+        const tokens = await issueTokenPair({ userId: canonical.id, email: canonical.email });
+        await this.storeRefreshToken(canonical.id, tokens.refreshToken);
 
         return {
           ...tokens,
           user: {
-            id: existingUser.id,
-            nickname: existingUser.nickname,
-            profileImageUrl: existingUser.profileImageUrl,
+            id: canonical.id,
+            nickname: canonical.nickname,
+            profileImageUrl: canonical.profileImageUrl,
             isNewUser: false,
-            isVerified: effectiveIsVerified(existingUser.isVerified),
+            isVerified: effectiveIsVerified(canonical.isVerified),
           },
         };
       }
@@ -374,23 +546,24 @@ export class AuthService {
     });
 
     if (existingSocial) {
-      const user = existingSocial.user;
-      if (user.status === 'SUSPENDED') throw new AppError(ErrorCode.USER_SUSPENDED, 403);
-      if (user.status === 'WITHDRAWN') throw new AppError(ErrorCode.USER_WITHDRAWN, 403);
+      // merged_into_user_id 체인 추적
+      const canonical = await this.resolveCanonicalUser(existingSocial.user);
+      if (canonical.status === 'SUSPENDED') throw new AppError(ErrorCode.USER_SUSPENDED, 403);
+      if (canonical.status === 'WITHDRAWN') throw new AppError(ErrorCode.USER_WITHDRAWN, 403);
 
-      await userRepo.update(user.id, { lastLoginAt: new Date() });
+      await userRepo.update(canonical.id, { lastLoginAt: new Date() });
 
-      const tokens = await issueTokenPair({ userId: user.id, email: user.email });
-      await this.storeRefreshToken(user.id, tokens.refreshToken);
+      const tokens = await issueTokenPair({ userId: canonical.id, email: canonical.email });
+      await this.storeRefreshToken(canonical.id, tokens.refreshToken);
 
       return {
         ...tokens,
         user: {
-          id: user.id,
-          nickname: user.nickname,
-          profileImageUrl: user.profileImageUrl,
+          id: canonical.id,
+          nickname: canonical.nickname,
+          profileImageUrl: canonical.profileImageUrl,
           isNewUser: false,
-          isVerified: effectiveIsVerified(user.isVerified),
+          isVerified: effectiveIsVerified(canonical.isVerified),
         },
       };
     }
@@ -402,24 +575,26 @@ export class AuthService {
         if (existingUser.status === 'SUSPENDED') throw new AppError(ErrorCode.USER_SUSPENDED, 403);
         if (existingUser.status === 'WITHDRAWN') throw new AppError(ErrorCode.USER_WITHDRAWN, 403);
 
+        const canonical = await this.resolveCanonicalUser(existingUser);
+
         await socialAccountRepo.save(socialAccountRepo.create({
-          userId: existingUser.id,
+          userId: canonical.id,
           provider: SocialProvider.APPLE,
           providerId,
         }));
-        await userRepo.update(existingUser.id, { lastLoginAt: new Date() });
+        await userRepo.update(canonical.id, { lastLoginAt: new Date() });
 
-        const tokens = await issueTokenPair({ userId: existingUser.id, email: existingUser.email });
-        await this.storeRefreshToken(existingUser.id, tokens.refreshToken);
+        const tokens = await issueTokenPair({ userId: canonical.id, email: canonical.email });
+        await this.storeRefreshToken(canonical.id, tokens.refreshToken);
 
         return {
           ...tokens,
           user: {
-            id: existingUser.id,
-            nickname: existingUser.nickname,
-            profileImageUrl: existingUser.profileImageUrl,
+            id: canonical.id,
+            nickname: canonical.nickname,
+            profileImageUrl: canonical.profileImageUrl,
             isNewUser: false,
-            isVerified: effectiveIsVerified(existingUser.isVerified),
+            isVerified: effectiveIsVerified(canonical.isVerified),
           },
         };
       }
@@ -503,20 +678,22 @@ export class AuthService {
     // 이미 가입된 firebase_uid 확인
     const existing = await userRepo.findOne({ where: { firebaseUid } });
     if (existing) {
-      if (existing.status === 'SUSPENDED') throw new AppError(ErrorCode.USER_SUSPENDED, 403);
-      if (existing.status === 'WITHDRAWN') throw new AppError(ErrorCode.USER_WITHDRAWN, 403);
+      // merged_into_user_id 체인 추적
+      const canonical = await this.resolveCanonicalUser(existing);
+      if (canonical.status === 'SUSPENDED') throw new AppError(ErrorCode.USER_SUSPENDED, 403);
+      if (canonical.status === 'WITHDRAWN') throw new AppError(ErrorCode.USER_WITHDRAWN, 403);
       // 이미 가입된 경우 — 로그인처럼 처리
-      await userRepo.update(existing.id, { lastLoginAt: new Date() });
-      const tokens = await issueTokenPair({ userId: existing.id, email: existing.email });
-      await this.storeRefreshToken(existing.id, tokens.refreshToken);
+      await userRepo.update(canonical.id, { lastLoginAt: new Date() });
+      const tokens = await issueTokenPair({ userId: canonical.id, email: canonical.email });
+      await this.storeRefreshToken(canonical.id, tokens.refreshToken);
       return {
         ...tokens,
         user: {
-          id: existing.id,
-          nickname: existing.nickname,
-          profileImageUrl: existing.profileImageUrl,
+          id: canonical.id,
+          nickname: canonical.nickname,
+          profileImageUrl: canonical.profileImageUrl,
           isNewUser: false,
-          isVerified: effectiveIsVerified(existing.isVerified),
+          isVerified: effectiveIsVerified(canonical.isVerified),
         },
       };
     }
@@ -525,22 +702,23 @@ export class AuthService {
     if (email) {
       const existingByEmail = await userRepo.findOne({ where: { email } });
       if (existingByEmail) {
-        if (existingByEmail.status === 'SUSPENDED') throw new AppError(ErrorCode.USER_SUSPENDED, 403);
-        if (existingByEmail.status === 'WITHDRAWN') throw new AppError(ErrorCode.USER_WITHDRAWN, 403);
-        await userRepo.update(existingByEmail.id, {
+        const canonical = await this.resolveCanonicalUser(existingByEmail);
+        if (canonical.status === 'SUSPENDED') throw new AppError(ErrorCode.USER_SUSPENDED, 403);
+        if (canonical.status === 'WITHDRAWN') throw new AppError(ErrorCode.USER_WITHDRAWN, 403);
+        await userRepo.update(canonical.id, {
           firebaseUid,
           lastLoginAt: new Date(),
         });
-        const tokens = await issueTokenPair({ userId: existingByEmail.id, email: existingByEmail.email });
-        await this.storeRefreshToken(existingByEmail.id, tokens.refreshToken);
+        const tokens = await issueTokenPair({ userId: canonical.id, email: canonical.email });
+        await this.storeRefreshToken(canonical.id, tokens.refreshToken);
         return {
           ...tokens,
           user: {
-            id: existingByEmail.id,
-            nickname: existingByEmail.nickname,
-            profileImageUrl: existingByEmail.profileImageUrl,
+            id: canonical.id,
+            nickname: canonical.nickname,
+            profileImageUrl: canonical.profileImageUrl,
             isNewUser: false,
-            isVerified: effectiveIsVerified(existingByEmail.isVerified),
+            isVerified: effectiveIsVerified(canonical.isVerified),
           },
         };
       }
@@ -611,23 +789,25 @@ export class AuthService {
       return this.firebaseSignup(dto);
     }
 
-    if (user.status === 'SUSPENDED') throw new AppError(ErrorCode.USER_SUSPENDED, 403);
-    if (user.status === 'WITHDRAWN') throw new AppError(ErrorCode.USER_WITHDRAWN, 403);
-    if (user.status === 'MERGED') throw new AppError(ErrorCode.USER_WITHDRAWN, 403, '이미 병합된 계정입니다.');
+    // merged_into_user_id 체인 추적
+    const canonical = await this.resolveCanonicalUser(user);
 
-    await userRepo.update(user.id, { lastLoginAt: new Date() });
+    if (canonical.status === 'SUSPENDED') throw new AppError(ErrorCode.USER_SUSPENDED, 403);
+    if (canonical.status === 'WITHDRAWN') throw new AppError(ErrorCode.USER_WITHDRAWN, 403);
 
-    const tokens = await issueTokenPair({ userId: user.id, email: user.email });
-    await this.storeRefreshToken(user.id, tokens.refreshToken);
+    await userRepo.update(canonical.id, { lastLoginAt: new Date() });
+
+    const tokens = await issueTokenPair({ userId: canonical.id, email: canonical.email });
+    await this.storeRefreshToken(canonical.id, tokens.refreshToken);
 
     return {
       ...tokens,
       user: {
-        id: user.id,
-        nickname: user.nickname,
-        profileImageUrl: user.profileImageUrl,
+        id: canonical.id,
+        nickname: canonical.nickname,
+        profileImageUrl: canonical.profileImageUrl,
         isNewUser: false,
-        isVerified: effectiveIsVerified(user.isVerified),
+        isVerified: effectiveIsVerified(canonical.isVerified),
       },
     };
   }
@@ -780,6 +960,35 @@ export class AuthService {
     return response.json() as Promise<KakaoUserInfo>;
   }
 
+  private async fetchNaverUserInfo(accessToken: string): Promise<NaverUserInfo> {
+    const response = await fetch('https://openapi.naver.com/v1/nid/me', {
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+      },
+    });
+
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({}));
+      console.error('[Naver] API error:', error);
+      throw new AppError(
+        ErrorCode.AUTH_NAVER_FAILED,
+        401,
+        '네이버 사용자 정보 조회에 실패했습니다.',
+      );
+    }
+
+    const body = (await response.json()) as NaverUserInfo;
+    if (body.resultcode !== '00' || !body.response?.id) {
+      console.error('[Naver] resultcode:', body.resultcode, body.message);
+      throw new AppError(
+        ErrorCode.AUTH_NAVER_FAILED,
+        401,
+        '네이버 사용자 정보 조회에 실패했습니다.',
+      );
+    }
+    return body;
+  }
+
   private async generateUniqueNickname(base: string | null): Promise<string> {
     const baseNickname = (base ?? '골퍼').slice(0, 14); // 최대 14자 (뒤에 번호 붙을 공간)
 
@@ -805,5 +1014,54 @@ export class AuthService {
   private async storeRefreshToken(userId: string, token: string): Promise<void> {
     // 30일 TTL
     await redis.setex(`refresh_token:${userId}`, 30 * 24 * 3600, token);
+  }
+
+  /**
+   * merged_into_user_id 체인을 따라 최종 canonical 유저를 반환한다.
+   * 최대 5단계 루프 가드 — 초과 시 마지막 유저를 반환하고 에러를 기록한다.
+   */
+  private async resolveCanonicalUser(user: User): Promise<User> {
+    const userRepo = this.dataSource.getRepository(User);
+    let current = user;
+    for (let i = 0; i < 5; i++) {
+      if (!current.mergedIntoUserId) return current;
+      const next = await userRepo.findOne({ where: { id: current.mergedIntoUserId } });
+      if (!next) return current;
+      current = next;
+    }
+    // 5단계 초과 — 비정상 체인이므로 기록 후 마지막 유저 반환
+    console.error('[resolveCanonicalUser] merge chain depth exceeded for user:', user.id);
+    return current;
+  }
+
+  /**
+   * [DEV ONLY] 이메일만으로 즉시 토큰 발급 (Firebase 우회).
+   * NODE_ENV !== 'production' 가드는 라우트에서 처리.
+   * 사용자가 DB에 없으면 자동 생성하지 않음 — 404.
+   */
+  async devLoginByEmail(email: string) {
+    const userRepo = this.dataSource.getRepository(User);
+    const user = await userRepo.findOne({ where: { email } });
+    if (!user) {
+      throw AppError.notFound(ErrorCode.USER_NOT_FOUND);
+    }
+    if (user.status === 'SUSPENDED') throw new AppError(ErrorCode.USER_SUSPENDED, 403);
+    if (user.status === 'WITHDRAWN') throw new AppError(ErrorCode.USER_WITHDRAWN, 403);
+
+    await userRepo.update(user.id, { lastLoginAt: new Date() });
+
+    const tokens = await issueTokenPair({ userId: user.id, email: user.email });
+    await this.storeRefreshToken(user.id, tokens.refreshToken);
+
+    return {
+      ...tokens,
+      user: {
+        id: user.id,
+        nickname: user.nickname,
+        profileImageUrl: user.profileImageUrl,
+        isNewUser: (user.setupStep ?? 0) < 4,
+        isVerified: effectiveIsVerified(user.isVerified) && !!user.di,
+      },
+    };
   }
 }

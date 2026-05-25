@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../core/version/version_check_service.dart';
 import '../providers/auth_provider.dart';
 import '../widgets/common/app_toast.dart';
 import '../screens/auth/splash_screen.dart';
@@ -26,7 +25,6 @@ import '../screens/matching/match_detail_screen.dart';
 import '../screens/matching/match_accept_screen.dart';
 import '../screens/chat/chat_room_screen.dart';
 import '../screens/game/game_result_input_screen.dart';
-import '../screens/game/game_confirm_screen.dart';
 import '../screens/game/score_result_screen.dart';
 import '../screens/ranking/map_screen.dart';
 import '../screens/ranking/pin_ranking_screen.dart';
@@ -60,6 +58,11 @@ import '../screens/notices/notice_detail_screen.dart';
 import '../screens/disputes/create_dispute_screen.dart';
 import '../screens/disputes/dispute_list_screen.dart';
 import '../screens/profile/blocked_users_screen.dart';
+import '../screens/open_room/open_room_tab_screen.dart';
+import '../screens/open_room/create_open_room_screen.dart';
+import '../screens/open_room/open_room_detail_screen.dart';
+import '../screens/open_room/open_room_chat_screen.dart';
+import '../screens/open_room/open_room_manner_rating_screen.dart';
 
 /// GoRouter의 refreshListenable로 사용할 ChangeNotifier
 /// authStateProvider 변경 시 GoRouter의 redirect만 재실행 (GoRouter 재생성 안 함)
@@ -113,7 +116,6 @@ class AppRoutes {
 
   // 경기 결과
   static const String gameResultInput = '/games/:gameId/result';
-  static const String gameConfirm = '/games/:gameId/confirm';
   static const String scoreResult = '/games/:gameId/score-result';
 
   // 공지사항
@@ -123,6 +125,13 @@ class AppRoutes {
   // 이의 제기
   static const String disputes = '/disputes';
   static const String createDispute = '/disputes/create';
+
+  // 번개 (오픈 매칭)
+  static const String openRooms = '/open-rooms';
+  static const String createOpenRoom = '/open-rooms/create';
+  static const String openRoomDetail = '/open-rooms/:id';
+  static const String openRoomChat = '/open-rooms/:id/chat';
+  static const String openRoomMannerRating = '/open-rooms/:id/manner-ratings';
 
   // 팀
   static const String teams = '/teams';
@@ -154,13 +163,6 @@ final routerProvider = Provider<GoRouter>((ref) {
       final authState = ref.read(authStateProvider);
       final isAuthenticated = authState.valueOrNull?.isAuthenticated ?? false;
       final isNewUser = authState.valueOrNull?.isNewUser ?? false;
-      // 서버 원격 토글(platform별)이 false면 KCP 본인인증 강제하지 않음 → isVerified=true로 간주.
-      // DB: UPDATE app_versions SET require_phone_verification = false WHERE platform = 'ANDROID';
-      // 본인인증 정보가 아직 없으면(앱 재시작 직후 user info 미수신) 미인증으로 간주.
-      // 그래야 인증 도중 종료 → 재시작 시 본인인증 화면으로 이어진다.
-      final isVerified = !VersionCheckService.requirePhoneVerification
-          ? true
-          : (authState.valueOrNull?.isVerified ?? false);
       final isLoading = authState.isLoading;
       final location = state.matchedLocation;
 
@@ -189,25 +191,9 @@ final routerProvider = Provider<GoRouter>((ref) {
         return AppRoutes.login;
       }
 
-      // 인증된 사용자의 본인인증 강제
-      // 인증된 시점부터는 이메일 가입/로그인 화면 머무를 이유 없으므로 본인인증으로 강제 이동.
-      // splash/onboarding은 자체 흐름, phoneVerification은 목적지라 예외.
-      if (isAuthenticated && !isVerified) {
-        final allowedWhileUnverified = [
-          AppRoutes.phoneVerification,
-          AppRoutes.splash,
-          AppRoutes.onboarding,
-        ];
-        final isAllowed =
-            allowedWhileUnverified.any((r) => location.startsWith(r));
-        if (!isAllowed) {
-          return AppRoutes.phoneVerification;
-        }
-        return null;
-      }
-
-      // 인증된 + 본인인증 완료 + 신규 유저 가입 단계 처리
-      if (isAuthenticated && isVerified && isNewUser) {
+      // 신규 유저(가입 온보딩 미완료) 가입 단계 처리.
+      // 본인인증은 가입 단계와 분리 — 나중에 온디맨드로 진행한다.
+      if (isAuthenticated && isNewUser) {
         final setupRoutes = [
           AppRoutes.profileSetup,
           AppRoutes.fontSizeSetup,
@@ -227,7 +213,6 @@ final routerProvider = Provider<GoRouter>((ref) {
 
       // 인증된 사용자가 로그인/스플래시/이메일 화면 접근 시 → 홈
       if (isAuthenticated &&
-          isVerified &&
           (location == AppRoutes.login ||
               location == AppRoutes.splash ||
               location == AppRoutes.emailLogin ||
@@ -369,7 +354,19 @@ final routerProvider = Provider<GoRouter>((ref) {
             ],
           ),
 
-          // Branch 3: 마이/팀 탭
+          // [임시 비활성] 번개(오픈 매칭) Branch — 나중에 복구
+          // (탭 entry는 main_tab_screen.dart 에서 같이 주석 처리됨)
+          // 직접 라우트(`/open-rooms`, `/open-rooms/:id` 등)는 ShellRoute 밖 GoRoute 로 유지되므로 딥링크 진입 가능
+          // StatefulShellBranch(
+          //   routes: [
+          //     GoRoute(
+          //       path: AppRoutes.openRooms,
+          //       builder: (context, state) => const OpenRoomTabScreen(),
+          //     ),
+          //   ],
+          // ),
+
+          // Branch 3: 마이/팀 탭 (룸 비활성으로 인덱스 4 → 3)
           StatefulShellBranch(
             routes: [
               GoRoute(
@@ -458,6 +455,34 @@ final routerProvider = Provider<GoRouter>((ref) {
             ],
           ),
         ],
+      ),
+
+      // ─── 번개 (탭 외부 — 바텀 네비 없음, root navigator에 push) ───
+      GoRoute(
+        path: '/open-rooms/create',
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => const CreateOpenRoomScreen(),
+      ),
+      GoRoute(
+        path: '/open-rooms/:id',
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => OpenRoomDetailScreen(
+          roomId: state.pathParameters['id']!,
+        ),
+      ),
+      GoRoute(
+        path: '/open-rooms/:id/chat',
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => OpenRoomChatScreen(
+          roomId: state.pathParameters['id']!,
+        ),
+      ),
+      GoRoute(
+        path: '/open-rooms/:id/manner-ratings',
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => OpenRoomMannerRatingScreen(
+          roomId: state.pathParameters['id']!,
+        ),
       ),
 
       // ─── 채팅방 (탭 외부 — 바텀 네비 없음, root navigator에 push) ───
@@ -588,13 +613,6 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/games/:gameId/result',
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => GameResultInputScreen(
-          gameId: state.pathParameters['gameId']!,
-        ),
-      ),
-      GoRoute(
-        path: '/games/:gameId/confirm',
-        parentNavigatorKey: _rootNavigatorKey,
-        builder: (context, state) => GameConfirmScreen(
           gameId: state.pathParameters['gameId']!,
         ),
       ),

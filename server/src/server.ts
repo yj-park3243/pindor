@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import pg from 'pg';
 import { Server as SocketServer } from 'socket.io';
 import { Queue } from 'bullmq';
 import { createApp } from './app.js';
@@ -10,6 +11,33 @@ import { setupSocketGateway } from './modules/chat/chat.gateway.js';
 import { NotificationService } from './modules/notifications/notification.service.js';
 
 async function start(): Promise<void> {
+  // ─────────────────────────────────────
+  // TypeORM synchronize 전 enum 사전 패치
+  // TypeORM은 enum에 값 추가 시 _old 타입으로 교체 시도 → 의존 컬럼이 있으면 실패
+  // ADD VALUE IF NOT EXISTS로 미리 추가하면 synchronize가 변경 불필요로 인식해 건너뜀
+  // ─────────────────────────────────────
+  {
+    // RDS는 SSL 필수 — AppDataSource와 동일하게 sslmode 적용
+    const isRds = env.DATABASE_URL.includes('rds.amazonaws.com');
+    const client = new pg.Client({
+      connectionString: env.DATABASE_URL.replace(/\?.*$/, ''),
+      ssl: isRds ? { rejectUnauthorized: false } : undefined,
+    });
+    await client.connect();
+    try {
+      // GameResultStatus: DRAW_AUTO 추가
+      await client.query(`DO $$ BEGIN ALTER TYPE "GameResultStatus" ADD VALUE IF NOT EXISTS 'DRAW_AUTO'; EXCEPTION WHEN duplicate_object THEN NULL; END $$;`);
+      // RoomType: TEAM_MATCH, TEAM_INTERNAL, OPEN_ROOM 추가
+      await client.query(`DO $$ BEGIN ALTER TYPE "RoomType" ADD VALUE IF NOT EXISTS 'TEAM_MATCH'; EXCEPTION WHEN duplicate_object THEN NULL; END $$;`);
+      await client.query(`DO $$ BEGIN ALTER TYPE "RoomType" ADD VALUE IF NOT EXISTS 'TEAM_INTERNAL'; EXCEPTION WHEN duplicate_object THEN NULL; END $$;`);
+      await client.query(`DO $$ BEGIN ALTER TYPE "RoomType" ADD VALUE IF NOT EXISTS 'OPEN_ROOM'; EXCEPTION WHEN duplicate_object THEN NULL; END $$;`);
+      // SportType: POLICE_AND_THIEF 추가 (재미 종목, 매칭 룸 전용)
+      await client.query(`DO $$ BEGIN ALTER TYPE "SportType" ADD VALUE IF NOT EXISTS 'POLICE_AND_THIEF'; EXCEPTION WHEN duplicate_object THEN NULL; END $$;`);
+    } finally {
+      await client.end();
+    }
+  }
+
   // ─────────────────────────────────────
   // TypeORM 데이터베이스 연결
   // ─────────────────────────────────────
@@ -294,6 +322,11 @@ async function start(): Promise<void> {
       ON pin_ranking_snapshots(user_id, snapshot_date DESC);
   `).catch((e: any) => console.warn('[Server] CREATE INDEX idx_prs_user_date:', e.message));
 
+  // disputes: 경기당 1회 이의제기 제한 UNIQUE 인덱스
+  await AppDataSource.query(
+    `CREATE UNIQUE INDEX IF NOT EXISTS uq_disputes_match_reporter ON disputes(match_id, reporter_id);`
+  ).catch((e: any) => console.warn('[Server] CREATE INDEX uq_disputes_match_reporter:', e.message));
+
   // UserStatus enum에 MERGED 추가 (없으면)
   await AppDataSource.query(
     `DO $$ BEGIN ALTER TYPE "UserStatus" ADD VALUE IF NOT EXISTS 'MERGED'; EXCEPTION WHEN duplicate_object THEN NULL; END $$;`
@@ -335,6 +368,247 @@ async function start(): Promise<void> {
   await AppDataSource.query(`
     CREATE INDEX IF NOT EXISTS idx_landing_visits_page_created ON landing_visits(page, created_at DESC);
   `).catch((e: any) => console.warn('[Server] CREATE INDEX idx_landing_visits_page_created:', e.message));
+
+  // ─── 매칭 룸(오픈 매칭) 마이그레이션 ───
+
+  // 1. open_room_chat_rooms 테이블 신설 (open_rooms FK 참조 대상이므로 먼저 생성)
+  await AppDataSource.query(`
+    CREATE TABLE IF NOT EXISTS open_room_chat_rooms (
+      id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      open_room_id    UUID UNIQUE,
+      status          "RoomStatus" NOT NULL DEFAULT 'ACTIVE',
+      last_message_at TIMESTAMPTZ,
+      created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+  `).catch((e: any) => console.warn('[Server] CREATE TABLE open_room_chat_rooms:', e.message));
+
+  // 2. open_rooms 테이블 신설
+  await AppDataSource.query(`
+    CREATE TABLE IF NOT EXISTS open_rooms (
+      id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      host_user_id    UUID REFERENCES users(id) ON DELETE SET NULL,
+      sport_type      "SportType" NOT NULL,
+      title           VARCHAR(50),
+      description     VARCHAR(200),
+      venue_name      VARCHAR(255) NOT NULL,
+      venue_location  GEOGRAPHY(Point, 4326) NOT NULL,
+      scheduled_at    TIMESTAMPTZ NOT NULL,
+      max_members     INT NOT NULL DEFAULT 4 CHECK (max_members BETWEEN 2 AND 40),
+      current_members INT NOT NULL DEFAULT 1,
+      status          VARCHAR(20) NOT NULL DEFAULT 'OPEN'
+                        CHECK (status IN ('OPEN','CLOSED','ENDED','CANCELLED')),
+      closed_reason   VARCHAR(20)
+                        CHECK (closed_reason IS NULL OR closed_reason IN ('FULL','SCHEDULED')),
+      ended_at        TIMESTAMPTZ,
+      skip_manner_rating BOOLEAN NOT NULL DEFAULT FALSE,
+      chat_room_id    UUID UNIQUE REFERENCES open_room_chat_rooms(id),
+      created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+      updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+  `).catch((e: any) => console.warn('[Server] CREATE TABLE open_rooms:', e.message));
+
+  // open_rooms.skip_manner_rating: 이미 생성된 테이블 대상 보충 (AD-08)
+  await AppDataSource.query(`
+    ALTER TABLE open_rooms
+      ADD COLUMN IF NOT EXISTS skip_manner_rating BOOLEAN NOT NULL DEFAULT FALSE;
+  `).catch((e: any) => console.warn('[Server] ALTER open_rooms.skip_manner_rating:', e.message));
+
+  // open_rooms: 내기/성별 컬럼 보충 (1.3.11 기획 추가)
+  await AppDataSource.query(`
+    ALTER TABLE open_rooms
+      ADD COLUMN IF NOT EXISTS is_betting BOOLEAN NOT NULL DEFAULT FALSE,
+      ADD COLUMN IF NOT EXISTS gender_constraint VARCHAR(20) NOT NULL DEFAULT 'ANY';
+  `).catch((e: any) => console.warn('[Server] ALTER open_rooms (is_betting, gender_constraint):', e.message));
+
+  // open_room_chat_rooms.open_room_id FK 설정 (open_rooms 생성 후)
+  await AppDataSource.query(`
+    DO $$
+    BEGIN
+      IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+         WHERE conrelid = 'open_room_chat_rooms'::regclass
+           AND conname = 'open_room_chat_rooms_open_room_id_fkey'
+      ) THEN
+        ALTER TABLE open_room_chat_rooms
+          ADD CONSTRAINT open_room_chat_rooms_open_room_id_fkey
+          FOREIGN KEY (open_room_id) REFERENCES open_rooms(id) ON DELETE CASCADE;
+      END IF;
+    END$$;
+  `).catch((e: any) => console.warn('[Server] ALTER TABLE open_room_chat_rooms (FK):', e.message));
+
+  // 3. open_room_members 테이블 신설
+  await AppDataSource.query(`
+    CREATE TABLE IF NOT EXISTS open_room_members (
+      id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      open_room_id UUID NOT NULL REFERENCES open_rooms(id) ON DELETE CASCADE,
+      user_id      UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      joined_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+      left_at      TIMESTAMPTZ,
+      kicked_at    TIMESTAMPTZ,
+      kick_reason  VARCHAR(30)
+    );
+  `).catch((e: any) => console.warn('[Server] CREATE TABLE open_room_members:', e.message));
+
+  // 4. open_room_chat_messages 테이블 신설
+  await AppDataSource.query(`
+    CREATE TABLE IF NOT EXISTS open_room_chat_messages (
+      id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      chat_room_id UUID NOT NULL REFERENCES open_room_chat_rooms(id) ON DELETE CASCADE,
+      sender_id    UUID REFERENCES users(id) ON DELETE SET NULL,
+      message_type "MessageType" NOT NULL DEFAULT 'TEXT',
+      content      TEXT,
+      image_url    TEXT,
+      extra_data   JSONB NOT NULL DEFAULT '{}',
+      is_deleted   BOOLEAN NOT NULL DEFAULT false,
+      created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+  `).catch((e: any) => console.warn('[Server] CREATE TABLE open_room_chat_messages:', e.message));
+
+  // 5. open_room_mute 테이블 신설
+  await AppDataSource.query(`
+    CREATE TABLE IF NOT EXISTS open_room_mute (
+      id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      user_id      UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      open_room_id UUID NOT NULL REFERENCES open_rooms(id) ON DELETE CASCADE,
+      muted_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+      UNIQUE (user_id, open_room_id)
+    );
+  `).catch((e: any) => console.warn('[Server] CREATE TABLE open_room_mute:', e.message));
+
+  // 6. 테이블 인덱스
+  await AppDataSource.query(`CREATE INDEX IF NOT EXISTS idx_open_rooms_status_scheduled ON open_rooms(status, scheduled_at);`).catch((e: any) => console.warn('[Server] idx_open_rooms_status_scheduled:', e.message));
+  await AppDataSource.query(`CREATE INDEX IF NOT EXISTS idx_open_rooms_sport_status ON open_rooms(sport_type, status);`).catch((e: any) => console.warn('[Server] idx_open_rooms_sport_status:', e.message));
+  await AppDataSource.query(`CREATE INDEX IF NOT EXISTS idx_open_rooms_host ON open_rooms(host_user_id);`).catch((e: any) => console.warn('[Server] idx_open_rooms_host:', e.message));
+  await AppDataSource.query(`CREATE INDEX IF NOT EXISTS idx_open_room_members_room ON open_room_members(open_room_id);`).catch((e: any) => console.warn('[Server] idx_open_room_members_room:', e.message));
+  await AppDataSource.query(`CREATE INDEX IF NOT EXISTS idx_open_room_members_user ON open_room_members(user_id);`).catch((e: any) => console.warn('[Server] idx_open_room_members_user:', e.message));
+  await AppDataSource.query(`CREATE INDEX IF NOT EXISTS idx_orcm_room_created ON open_room_chat_messages(chat_room_id, created_at DESC);`).catch((e: any) => console.warn('[Server] idx_orcm_room_created:', e.message));
+  await AppDataSource.query(`CREATE INDEX IF NOT EXISTS idx_orcm_sender ON open_room_chat_messages(sender_id);`).catch((e: any) => console.warn('[Server] idx_orcm_sender:', e.message));
+  await AppDataSource.query(`CREATE INDEX IF NOT EXISTS idx_open_room_mute_user ON open_room_mute(user_id);`).catch((e: any) => console.warn('[Server] idx_open_room_mute_user:', e.message));
+
+  // RoomType enum에 OPEN_ROOM 추가 (이미 pg 사전 패치에서 처리됨, 여기서는 no-op)
+  await AppDataSource.query(
+    `DO $$ BEGIN ALTER TYPE "RoomType" ADD VALUE IF NOT EXISTS 'OPEN_ROOM'; EXCEPTION WHEN duplicate_object THEN NULL; END $$;`
+  ).catch((e: any) => console.warn('[Server] ALTER TYPE RoomType (OPEN_ROOM):', e.message));
+
+  // notification_settings: open_room 컬럼 추가
+  await AppDataSource.query(`
+    ALTER TABLE notification_settings
+      ADD COLUMN IF NOT EXISTS open_room BOOLEAN NOT NULL DEFAULT TRUE;
+  `).catch((e: any) => console.warn('[Server] ALTER TABLE notification_settings (open_room):', e.message));
+
+  // manner_ratings: match_id nullable 전환 + open_room_id 컬럼 추가
+  await AppDataSource.query(`
+    ALTER TABLE manner_ratings
+      ALTER COLUMN match_id DROP NOT NULL;
+  `).catch((e: any) => console.warn('[Server] ALTER TABLE manner_ratings (match_id nullable):', e.message));
+
+  await AppDataSource.query(`
+    ALTER TABLE manner_ratings
+      ADD COLUMN IF NOT EXISTS open_room_id UUID REFERENCES open_rooms(id) ON DELETE SET NULL;
+  `).catch((e: any) => console.warn('[Server] ALTER TABLE manner_ratings (open_room_id):', e.message));
+
+  // manner_ratings: 기존 전체 UNIQUE 제약 → 부분 인덱스로 교체
+  // 기존 UNIQUE(match_id, rater_id, rated_user_id, source) 제약 이름은 환경마다 다를 수 있으므로 이름으로 탐색 후 제거
+  await AppDataSource.query(`
+    DO $$
+    DECLARE v_conname TEXT;
+    BEGIN
+      SELECT c.conname INTO v_conname
+        FROM pg_constraint c
+        JOIN pg_class t ON t.oid = c.conrelid
+       WHERE t.relname = 'manner_ratings'
+         AND c.contype = 'u'
+       LIMIT 1;
+      IF v_conname IS NOT NULL THEN
+        EXECUTE 'ALTER TABLE manner_ratings DROP CONSTRAINT ' || quote_ident(v_conname);
+      END IF;
+    END$$;
+  `).catch((e: any) => console.warn('[Server] DROP CONSTRAINT manner_ratings unique:', e.message));
+
+  // manner_ratings: source 컬럼에 OPEN_ROOM 값이 오가능하도록 (VARCHAR 컬럼이므로 별도 ALTER 불필요)
+  // CHECK 제약 — match_id/open_room_id 둘 중 하나만 NOT NULL
+  await AppDataSource.query(`
+    DO $$
+    BEGIN
+      IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+         WHERE conrelid = 'manner_ratings'::regclass
+           AND conname = 'chk_manner_rating_source_ref'
+      ) THEN
+        ALTER TABLE manner_ratings
+          ADD CONSTRAINT chk_manner_rating_source_ref
+            CHECK (
+              (match_id IS NOT NULL AND open_room_id IS NULL) OR
+              (match_id IS NULL AND open_room_id IS NOT NULL)
+            );
+      END IF;
+    END$$;
+  `).catch((e: any) => console.warn('[Server] ADD CONSTRAINT chk_manner_rating_source_ref:', e.message));
+
+  // manner_ratings: 부분 UNIQUE 인덱스 (match 기준)
+  await AppDataSource.query(`
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_manner_ratings_match
+      ON manner_ratings(match_id, rater_id, rated_user_id, source)
+      WHERE match_id IS NOT NULL;
+  `).catch((e: any) => console.warn('[Server] CREATE INDEX uq_manner_ratings_match:', e.message));
+
+  // manner_ratings: 부분 UNIQUE 인덱스 (open_room 기준)
+  await AppDataSource.query(`
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_manner_ratings_open_room
+      ON manner_ratings(open_room_id, rater_id, rated_user_id, source)
+      WHERE open_room_id IS NOT NULL;
+  `).catch((e: any) => console.warn('[Server] CREATE INDEX uq_manner_ratings_open_room:', e.message));
+
+  // open_room_members: last_read_at 컬럼 추가 (읽음 확인 기능)
+  await AppDataSource.query(`
+    ALTER TABLE open_room_members ADD COLUMN IF NOT EXISTS last_read_at TIMESTAMPTZ;
+  `).catch((e: any) => console.warn('[Server] ALTER TABLE open_room_members (last_read_at):', e.message));
+
+  // open_room_members: 활성 멤버 부분 UNIQUE 인덱스 (재참여 허용, 강퇴자만 차단)
+  await AppDataSource.query(`
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_open_room_members_active
+      ON open_room_members(open_room_id, user_id)
+      WHERE left_at IS NULL AND kicked_at IS NULL;
+  `).catch((e: any) => console.warn('[Server] CREATE INDEX uq_open_room_members_active:', e.message));
+
+  // open_room_members: 강퇴자 부분 UNIQUE 인덱스 (동일 방 재참여 원천 차단)
+  await AppDataSource.query(`
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_open_room_members_kicked
+      ON open_room_members(open_room_id, user_id)
+      WHERE kicked_at IS NOT NULL;
+  `).catch((e: any) => console.warn('[Server] CREATE INDEX uq_open_room_members_kicked:', e.message));
+
+  // open_room_members: 활성 멤버 조회 최적화 부분 인덱스
+  await AppDataSource.query(`
+    CREATE INDEX IF NOT EXISTS idx_open_room_members_active
+      ON open_room_members(open_room_id)
+      WHERE left_at IS NULL AND kicked_at IS NULL;
+  `).catch((e: any) => console.warn('[Server] CREATE INDEX idx_open_room_members_active:', e.message));
+
+  // open_rooms: venue_location GiST 인덱스 (synchronize는 공간 인덱스 타입 미지원)
+  await AppDataSource.query(`
+    CREATE INDEX IF NOT EXISTS idx_open_rooms_venue_location
+      ON open_rooms USING gist(venue_location);
+  `).catch((e: any) => console.warn('[Server] CREATE INDEX idx_open_rooms_venue_location:', e.message));
+
+  // 방장 탈퇴 시 OPEN/CLOSED 룸 → CANCELLED 전이 트리거
+  await AppDataSource.query(`
+    CREATE OR REPLACE FUNCTION fn_cancel_open_rooms_on_host_delete()
+    RETURNS TRIGGER AS $$
+    BEGIN
+      UPDATE open_rooms
+         SET status = 'CANCELLED', updated_at = now()
+       WHERE host_user_id = OLD.id
+         AND status IN ('OPEN', 'CLOSED');
+      RETURN OLD;
+    END;
+    $$ LANGUAGE plpgsql;
+
+    DROP TRIGGER IF EXISTS trg_cancel_open_rooms_on_host_delete ON users;
+    CREATE TRIGGER trg_cancel_open_rooms_on_host_delete
+      BEFORE DELETE ON users
+      FOR EACH ROW EXECUTE FUNCTION fn_cancel_open_rooms_on_host_delete();
+  `).catch((e: any) => console.warn('[Server] CREATE TRIGGER trg_cancel_open_rooms_on_host_delete:', e.message));
 
   // ─────────────────────────────────────
   // Firebase 초기화
@@ -456,6 +730,14 @@ async function start(): Promise<void> {
   }
 
   // ─────────────────────────────────────
+  // 푸시 발송 내역 7일 정리 워커 Cron 등록
+  // ─────────────────────────────────────
+  {
+    const { registerPushLogCleanupCron } = await import('./workers/push-log-cleanup.worker.js');
+    await registerPushLogCleanupCron();
+  }
+
+  // ─────────────────────────────────────
   // 매칭 수락 타임아웃 워커 (항상 활성화 — BullMQ delayed job 처리용)
   // ─────────────────────────────────────
   await import('./workers/match-accept-timeout.worker.js');
@@ -464,6 +746,14 @@ async function start(): Promise<void> {
   // 경기 결과 자동 확정 워커 (항상 활성화 — 3분 delayed job 처리용)
   // ─────────────────────────────────────
   await import('./workers/game-auto-resolve.worker.js');
+
+  // ─────────────────────────────────────
+  // 오픈 매칭 룸 워커 (CLOSE/END/REMIND delayed job 처리)
+  // ─────────────────────────────────────
+  {
+    const { registerOpenRoomWorker } = await import('./workers/open-room.worker.js');
+    registerOpenRoomWorker();
+  }
 
   // ─────────────────────────────────────
   // 주기적 작업 스케줄

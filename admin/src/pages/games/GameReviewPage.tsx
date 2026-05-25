@@ -175,8 +175,7 @@ export function GameReviewPage() {
     {
       title: '증빙 수',
       key: 'proofs',
-      render: (_, record) =>
-        `${record.proofs?.length || record.proofImageUrls?.length || 0}장`,
+      render: (_, record) => `${record.proofImageUrls?.length || 0}장`,
       width: 80,
     },
     {
@@ -202,12 +201,8 @@ export function GameReviewPage() {
   const op =
     selectedGame?.opponentProfile ||
     (selectedGame as any)?.match?.opponentProfile;
-  const requesterProofs = selectedGame?.proofs?.filter(
-    (p) => p.uploadedBy === rp?.userId
-  ) || [];
-  const opponentProofs = selectedGame?.proofs?.filter(
-    (p) => p.uploadedBy === op?.userId
-  ) || [];
+  // proofImageUrls는 업로더 구분 없는 단순 URL 배열 — 단일 그룹으로 표시
+  const proofImageUrls = selectedGame?.proofImageUrls ?? [];
 
   return (
     <div>
@@ -318,23 +313,10 @@ export function GameReviewPage() {
               </Descriptions>
             </Card>
 
-            <Divider>증빙 사진 비교</Divider>
+            <Divider>증빙 사진</Divider>
 
-            {/* 증빙 사진 비교 뷰 */}
-            <PhotoViewer
-              compareMode
-              groups={[
-                {
-                  label: `요청자 (${selectedGame.requesterProfile?.user?.nickname}) 제출`,
-                  urls: requesterProofs.map((p) => p.imageUrl),
-                },
-                {
-                  label: `상대방 (${selectedGame.opponentProfile?.user?.nickname}) 제출`,
-                  urls: opponentProofs.map((p) => p.imageUrl),
-                },
-              ]}
-              title="증빙 사진"
-            />
+            {/* 증빙 사진 — 업로더 구분 정보가 없어 단일 그룹으로 표시 */}
+            <PhotoViewer urls={proofImageUrls} title="증빙 사진" />
 
             {/* 이의 신청자 추가 증빙 */}
             {selectedGame.dispute?.evidenceImageUrls &&

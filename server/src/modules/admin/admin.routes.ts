@@ -104,15 +104,34 @@ export async function adminRoutes(fastify: FastifyInstance): Promise<void> {
     },
     async (
       request: FastifyRequest<{
-        Querystring: { status?: string; search?: string; page?: number; pageSize?: number };
+        Querystring: {
+          status?: string;
+          search?: string;
+          isVerified?: string;
+          gender?: string;
+          devicePlatform?: string;
+          loginProvider?: string;
+          dateFrom?: string;
+          dateTo?: string;
+          page?: number;
+          pageSize?: number;
+        };
       }>,
       reply: FastifyReply,
     ) => {
+      const q = request.query;
       const result = await adminService.listUsers({
-        status: request.query.status as UserStatus | undefined,
-        search: request.query.search,
-        page: request.query.page,
-        pageSize: request.query.pageSize,
+        status: q.status as UserStatus | undefined,
+        search: q.search,
+        isVerified:
+          q.isVerified === 'true' ? true : q.isVerified === 'false' ? false : undefined,
+        gender: q.gender,
+        devicePlatform: q.devicePlatform,
+        loginProvider: q.loginProvider,
+        dateFrom: q.dateFrom,
+        dateTo: q.dateTo,
+        page: q.page,
+        pageSize: q.pageSize,
       });
       return reply.send({ success: true, data: result });
     },

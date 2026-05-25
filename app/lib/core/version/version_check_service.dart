@@ -1,12 +1,12 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:confirm_dialog/confirm_dialog.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../network/api_client.dart';
 import '../utils/location_utils.dart';
+import '../widgets/app_dialog.dart';
 import '../../widgets/common/app_toast.dart';
 
 /// 앱 버전 체크 서비스
@@ -182,12 +182,13 @@ class VersionCheckService {
   }) {
     final ctx = AppToast.navigatorKey.currentContext;
     if (ctx == null) return;
-    confirm(
+    AppDialog.confirm(
       ctx,
-      title: const Text('새 버전 출시'),
-      content: Text(message),
-      textOK: const Text('업데이트'),
-      textCancel: const Text('나중에'),
+      title: '새 버전 출시',
+      desc: message,
+      okLabel: '업데이트',
+      cancelLabel: '나중에',
+      type: DialogType.info,
     ).then((ok) async {
       if (ok && storeUrl != null) {
         final uri = Uri.parse(storeUrl);

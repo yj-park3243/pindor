@@ -4,6 +4,7 @@ import { AppDataSource } from '../config/database.js';
 import { DeviceToken } from '../entities/device-token.entity.js';
 import { Notification } from '../entities/notification.entity.js';
 import { NotificationSettings } from '../entities/notification-settings.entity.js';
+import { PushLog } from '../entities/push-log.entity.js';
 import { redis, bullmqRedis } from '../config/redis.js';
 import { initFirebase, getMessaging, isFirebaseEnabled } from '../config/firebase.js';
 import type { PushJobData, NotificationType } from '../shared/types/index.js';
@@ -35,6 +36,7 @@ export const pushWorker = new Worker<PushJobData>(
       // 0) Firebase 미설정 시 스킵
       if (!isFirebaseEnabled()) {
         console.info(`[PushWorker] Firebase disabled — skipping push for ${userId}`);
+        await recordPushLog({ userId, type, title, body, data, skipReason: 'firebase_disabled' });
         return;
       }
 
@@ -42,6 +44,7 @@ export const pushWorker = new Worker<PushJobData>(
       const settings = await getNotificationSettings(userId);
       if (isDoNotDisturbTime(settings)) {
         console.info(`[PushWorker] Skipped (DND): ${userId}`);
+        await recordPushLog({ userId, type, title, body, data, skipReason: 'dnd' });
         return;
       }
 
@@ -50,6 +53,7 @@ export const pushWorker = new Worker<PushJobData>(
         const activeRoom = await redis.get(`user_active_room:${userId}`);
         if (activeRoom && activeRoom === data?.roomId) {
           console.info(`[PushWorker] Skipped (active room): ${userId}`);
+          await recordPushLog({ userId, type, title, body, data, skipReason: 'active_room' });
           return;
         }
       }
@@ -62,6 +66,7 @@ export const pushWorker = new Worker<PushJobData>(
 
       if (tokens.length === 0) {
         console.info(`[PushWorker] No active tokens: ${userId}`);
+        await recordPushLog({ userId, type, title, body, data, skipReason: 'no_tokens' });
         return;
       }
 
@@ -103,6 +108,11 @@ export const pushWorker = new Worker<PushJobData>(
       const messaging = getMessaging();
       if (!messaging) {
         console.info(`[PushWorker] Messaging not available — skipping`);
+        await recordPushLog({
+          userId, type, title, body, data,
+          targetCount: tokens.length,
+          skipReason: 'messaging_unavailable',
+        });
         return;
       }
       const response = await messaging.sendEachForMulticast(message);
@@ -110,6 +120,13 @@ export const pushWorker = new Worker<PushJobData>(
       console.info(
         `[PushWorker] Sent to ${tokens.length} devices: ${response.successCount} success, ${response.failureCount} failed`,
       );
+
+      await recordPushLog({
+        userId, type, title, body, data,
+        targetCount: tokens.length,
+        successCount: response.successCount,
+        failureCount: response.failureCount,
+      });
 
       // 6) 실패 토큰 비활성화
       const failedTokenUpdates: Promise<any>[] = [];
@@ -132,6 +149,11 @@ export const pushWorker = new Worker<PushJobData>(
       }
     } catch (err) {
       console.error('[PushWorker] Error:', err);
+      await recordPushLog({
+        userId, type, title, body, data,
+        skipReason: 'error',
+        errorMessage: err instanceof Error ? err.message : String(err),
+      });
       throw err; // BullMQ 재시도를 위해 에러 재던짐
     }
   },
@@ -178,6 +200,41 @@ function getThreadId(type: NotificationType, data?: Record<string, string>): str
 async function getNotificationSettings(userId: string): Promise<NotificationSettings | null> {
   const settingsRepo = AppDataSource.getRepository(NotificationSettings);
   return settingsRepo.findOne({ where: { userId } });
+}
+
+/**
+ * 푸시 발송 내역 1건 기록. 로깅 실패는 본 발송 흐름을 깨지 않도록 swallow.
+ * 보관 주기는 push-log-cleanup.worker.ts가 7일로 관리.
+ */
+async function recordPushLog(entry: {
+  userId: string;
+  type: NotificationType;
+  title: string;
+  body: string;
+  data?: Record<string, string>;
+  targetCount?: number;
+  successCount?: number;
+  failureCount?: number;
+  skipReason?: string;
+  errorMessage?: string;
+}): Promise<void> {
+  try {
+    if (!AppDataSource.isInitialized) return;
+    await AppDataSource.getRepository(PushLog).insert({
+      userId: entry.userId,
+      type: entry.type,
+      title: entry.title,
+      body: entry.body,
+      data: entry.data ?? null,
+      targetCount: entry.targetCount ?? 0,
+      successCount: entry.successCount ?? 0,
+      failureCount: entry.failureCount ?? 0,
+      skipReason: entry.skipReason ?? null,
+      errorMessage: entry.errorMessage ?? null,
+    });
+  } catch (err) {
+    console.error('[PushWorker] Failed to write push_log:', err instanceof Error ? err.message : err);
+  }
 }
 
 function isDoNotDisturbTime(settings: NotificationSettings | null): boolean {

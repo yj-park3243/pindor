@@ -1,8 +1,8 @@
-// ⚠️ WeekdayAlarm(교대 알람) iOS 앱 전용 — 삭제 금지.
+// ⚠️ WeekdayAlarm(이번주 알람) iOS 앱 전용 — 삭제 금지.
 //    상세: docs/weekday-alarm-integration.md
 import { Entity, PrimaryGeneratedColumn, Column, UpdateDateColumn } from 'typeorm';
 
-/** 교대 알람 앱 전역 설정 — 단일 행으로 운용한다. */
+/** 이번주 알람 앱 전역 설정 — 단일 행으로 운용한다. */
 @Entity('alert_configs')
 export class AlertConfig {
   @PrimaryGeneratedColumn('uuid')

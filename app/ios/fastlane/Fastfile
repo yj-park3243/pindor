@@ -101,36 +101,45 @@ platform :ios do
     UI.user_error!("ASC 에서 앱 찾기 실패: #{ENV["APP_IDENTIFIER"]}") unless app
 
     edit_version = app.get_edit_app_store_version
-    UI.user_error!("ASC 에 편집 가능한 버전이 없습니다") unless edit_version
 
-    # 이미 제출된 상태면 skip (재제출 시도가 build attach 충돌을 유발)
-    submitted_states = %w[WAITING_FOR_REVIEW IN_REVIEW PENDING_DEVELOPER_RELEASE
-                          PENDING_APPLE_RELEASE READY_FOR_SALE PROCESSING_FOR_APP_STORE]
-    if submitted_states.include?(edit_version.app_store_state)
-      attached = edit_version.build&.version rescue nil
-      UI.success("ASC 이미 #{edit_version.app_store_state} 상태 (build #{attached || '?'}). 추가 작업 불필요.")
-      next
+    if edit_version
+      # 이미 제출된 상태면 skip (재제출 시도가 build attach 충돌 유발)
+      submitted_states = %w[WAITING_FOR_REVIEW IN_REVIEW PENDING_DEVELOPER_RELEASE
+                            PENDING_APPLE_RELEASE READY_FOR_SALE PROCESSING_FOR_APP_STORE]
+      if submitted_states.include?(edit_version.app_store_state)
+        attached = edit_version.build&.version rescue nil
+        UI.success("ASC 이미 #{edit_version.app_store_state} 상태 (build #{attached || '?'}). 추가 작업 불필요.")
+        next
+      end
+
+      # locale별 whatsNew 갱신
+      locs = edit_version.get_app_store_version_localizations
+      UI.message("ASC 등록 locale 발견: #{locs.map(&:locale).join(', ')}")
+      locs.each do |loc|
+        text = loc.locale.to_s.start_with?("ko") ? notes_ko : notes_en
+        loc.update(attributes: { whatsNew: text })
+        UI.message("  ✓ #{loc.locale} whatsNew 갱신")
+      end
+    else
+      UI.message("Edit version 없음 — upload_to_app_store가 #{version_name} 새 버전 자동 생성")
     end
 
-    locs = edit_version.get_app_store_version_localizations
-    UI.message("ASC 등록 locale 발견: #{locs.map(&:locale).join(', ')}")
-
-    locs.each do |loc|
-      text = loc.locale.to_s.start_with?("ko") ? notes_ko : notes_en
-      loc.update(attributes: { whatsNew: text })
-      UI.message("  ✓ #{loc.locale} whatsNew 갱신")
-    end
-
-    # 빌드 attach + 심사 제출 — fastlane 에 위임 (whatsNew 는 위에서 처리 완료)
-    # build_number / app_version 명시 안 함 → fastlane 이 최신 빌드 자동 선택.
+    # 빌드 attach + 심사 제출
+    # app_version 명시 → edit version 없으면 fastlane이 자동 생성
+    # release_notes는 spaceship에서 못 만든 경우 fastlane이 채움
     upload_to_app_store(
       api_key: api_key,
+      app_version: version_name,
       submit_for_review: true,
       automatic_release: true,
       force: true,
       skip_binary_upload: true,
       skip_screenshots: true,
-      skip_metadata: true,
+      skip_metadata: edit_version ? true : false,
+      release_notes: edit_version ? nil : {
+        'ko' => notes_ko,
+        'default' => notes_en,
+      },
       precheck_include_in_app_purchases: false,
       submission_information: {
         add_id_info_uses_idfa: false,

@@ -1,7 +1,7 @@
 import 'dart:math' as math;
-import 'dart:math' show sin, cos, sqrt, atan2, pi;
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show MissingPluginException;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_naver_map/flutter_naver_map.dart';
 import 'package:geolocator/geolocator.dart';
@@ -12,6 +12,7 @@ import '../../models/pin.dart';
 import '../../providers/pin_provider.dart';
 import '../../widgets/map/sport_marker.dart';
 import '../../widgets/map/map_zoom_buttons.dart';
+import '../../widgets/map/pin_search_sheet.dart';
 import '../../widgets/common/safe_bottom_sheet.dart';
 import '../profile/profile_screen.dart';
 import 'pin_detail_sheet.dart';
@@ -234,7 +235,12 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     _isAddingMarkers = true;
 
     try {
-      _mapController!.clearOverlays();
+      // native view dispose race로 MissingPluginException 가능 — 무해하게 흡수
+      try {
+        _mapController!.clearOverlays();
+      } on MissingPluginException catch (_) {
+        return;
+      }
       final clusters = _computeClusters(pins);
 
       for (final item in clusters) {
@@ -258,8 +264,12 @@ class _MapScreenState extends ConsumerState<MapScreen> {
               ),
             );
           });
-          if (!mounted || !_isAddingMarkers) return;
-          _mapController!.addOverlay(marker);
+          if (!mounted || !_isAddingMarkers || _mapController == null) return;
+          try {
+            _mapController!.addOverlay(marker);
+          } on MissingPluginException catch (_) {
+            return;
+          }
         } else {
           final pin = item.pin!;
           final isSelected = pin.id == _selectedPin?.id;
@@ -285,7 +295,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
             continue;
           }
 
-          if (!mounted || !_isAddingMarkers) return;
+          if (!mounted || !_isAddingMarkers || _mapController == null) return;
           final marker = NMarker(
             id: pin.id,
             position: NLatLng(pin.centerLatitude, pin.centerLongitude),
@@ -293,7 +303,11 @@ class _MapScreenState extends ConsumerState<MapScreen> {
             anchor: const NPoint(0.5, 1.0),
           );
           marker.setOnTapListener((_) => _onPinTap(pin));
-          _mapController!.addOverlay(marker);
+          try {
+            _mapController!.addOverlay(marker);
+          } on MissingPluginException catch (_) {
+            return;
+          }
         }
       }
     } finally {
@@ -365,7 +379,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (sheetContext) => _PinSearchSheet(
+      builder: (sheetContext) => PinSearchSheet(
         allPins: allPins,
         userLocation: _hasLocation ? _currentLocation : null,
         onPinSelected: (pin) {
@@ -405,11 +419,16 @@ class _MapScreenState extends ConsumerState<MapScreen> {
             return NaverMap(
             options: NaverMapViewOptions(
               initialCameraPosition: NCameraPosition(target: initialTarget, zoom: initialZoom),
+              extent: const NLatLngBounds(
+                southWest: NLatLng(33.0, 124.5),
+                northEast: NLatLng(38.7, 132.0),
+              ),
               mapType: NMapType.navi,
               nightModeEnable: true,
               locationButtonEnable: false,
               rotationGesturesEnable: false,
               minZoom: 6,
+              maxZoom: 19,
             ),
             onMapReady: (controller) async {
               _mapController = controller;
@@ -626,156 +645,4 @@ class _ClusterOrPin {
   _ClusterOrPin({this.pin, this.clusterLat, this.clusterLng, this.clusterCount, this.pins});
 
   bool get isCluster => clusterCount != null;
-}
-
-/// 핀 검색 바텀 시트
-class _PinSearchSheet extends StatefulWidget {
-  final List<Pin> allPins;
-  final void Function(Pin pin) onPinSelected;
-  final NLatLng? userLocation;
-
-  const _PinSearchSheet({required this.allPins, required this.onPinSelected, this.userLocation});
-
-  @override
-  State<_PinSearchSheet> createState() => _PinSearchSheetState();
-}
-
-class _PinSearchSheetState extends State<_PinSearchSheet> {
-  final _searchController = TextEditingController();
-  List<Pin> _filtered = [];
-
-  @override
-  void initState() {
-    super.initState();
-    _filtered = _sortedByDistance(widget.allPins);
-    _searchController.addListener(_onSearchChanged);
-  }
-
-  @override
-  void dispose() {
-    _searchController.removeListener(_onSearchChanged);
-    _searchController.dispose();
-    super.dispose();
-  }
-
-  double _distanceTo(Pin pin) {
-    final loc = widget.userLocation;
-    if (loc == null) return double.maxFinite;
-    const r = 6371.0;
-    final dLat = (pin.centerLatitude - loc.latitude) * pi / 180;
-    final dLng = (pin.centerLongitude - loc.longitude) * pi / 180;
-    final a = sin(dLat / 2) * sin(dLat / 2) +
-        cos(loc.latitude * pi / 180) * cos(pin.centerLatitude * pi / 180) * sin(dLng / 2) * sin(dLng / 2);
-    return r * 2 * atan2(sqrt(a), sqrt(1 - a));
-  }
-
-  List<Pin> _sortedByDistance(List<Pin> pins) {
-    final sorted = List<Pin>.from(pins);
-    sorted.sort((a, b) => _distanceTo(a).compareTo(_distanceTo(b)));
-    return sorted;
-  }
-
-  void _onSearchChanged() {
-    final query = _searchController.text.trim().toLowerCase();
-    setState(() {
-      if (query.isEmpty) {
-        _filtered = _sortedByDistance(widget.allPins);
-      } else {
-        _filtered = _sortedByDistance(widget.allPins.where((p) {
-          if (p.name.toLowerCase().contains(query)) return true;
-          for (final k in p.searchKeywords) {
-            if (k.toLowerCase().contains(query)) return true;
-          }
-          return false;
-        }).toList());
-      }
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return SafeArea(
-      top: true,
-      bottom: false,
-      child: Container(
-        height: MediaQuery.of(context).size.height * 0.75,
-        decoration: const BoxDecoration(
-          color: Color(0xFF1A1A1A),
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-        ),
-        child: Column(
-          children: [
-            Container(
-              margin: const EdgeInsets.only(top: 12),
-              width: 40, height: 4,
-              decoration: BoxDecoration(color: const Color(0xFF555555), borderRadius: BorderRadius.circular(2)),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 8, 12),
-              child: Row(children: [
-                const Icon(Icons.search_rounded, color: AppTheme.primaryColor),
-                const SizedBox(width: 8),
-                const Text('핀 검색', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: Colors.white)),
-                const Spacer(),
-                IconButton(icon: const Icon(Icons.close, color: Colors.white70), onPressed: () => Navigator.of(context).pop()),
-              ]),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: TextField(
-                controller: _searchController,
-                autofocus: true,
-                style: const TextStyle(color: Colors.white),
-                decoration: InputDecoration(
-                  hintText: '핀 이름으로 검색',
-                  hintStyle: TextStyle(color: Colors.white.withValues(alpha: 0.4)),
-                  prefixIcon: Icon(Icons.search_rounded, color: Colors.white.withValues(alpha: 0.5)),
-                  suffixIcon: _searchController.text.isNotEmpty
-                      ? IconButton(icon: const Icon(Icons.clear, size: 18, color: Colors.white70), onPressed: () => _searchController.clear())
-                      : null,
-                  filled: true,
-                  fillColor: const Color(0xFF2A2A2A),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
-                  contentPadding: const EdgeInsets.symmetric(vertical: 12),
-                ),
-              ),
-            ),
-            const SizedBox(height: 8),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
-              child: Row(children: [
-                Text('${_filtered.length}개', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppTheme.textSecondary)),
-              ]),
-            ),
-            Divider(height: 1, color: Colors.white.withValues(alpha: 0.1)),
-            Expanded(
-              child: _filtered.isEmpty
-                  ? const Center(child: Text('검색 결과가 없습니다.', style: TextStyle(color: AppTheme.textSecondary)))
-                  : ListView.separated(
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      itemCount: _filtered.length,
-                      separatorBuilder: (_, __) => Divider(height: 1, indent: 16, endIndent: 16, color: Colors.white.withValues(alpha: 0.08)),
-                      itemBuilder: (context, index) {
-                        final pin = _filtered[index];
-                        return ListTile(
-                          leading: Container(
-                            width: 40, height: 40,
-                            decoration: BoxDecoration(color: AppTheme.primaryColor.withOpacity(0.08), shape: BoxShape.circle),
-                            child: const Icon(Icons.push_pin_outlined, size: 20, color: AppTheme.primaryColor),
-                          ),
-                          title: Text(pin.name, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: Colors.white)),
-                          subtitle: Text('${pin.levelDisplayName} · 유저 ${pin.userCount}명',
-                              style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary)),
-                          trailing: Icon(Icons.chevron_right, color: Colors.white.withValues(alpha: 0.3)),
-                          onTap: () => widget.onPinSelected(pin),
-                        );
-                      },
-                    ),
-            ),
-            SizedBox(height: MediaQuery.of(context).padding.bottom + 8),
-          ],
-        ),
-      ),
-    );
-  }
 }

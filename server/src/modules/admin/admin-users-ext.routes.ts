@@ -29,14 +29,22 @@ export async function adminUsersExtRoutes(fastify: FastifyInstance): Promise<voi
       const userRepo = AppDataSource.getRepository(User);
       const user = await userRepo.findOne({
         where: { id: request.params.id },
-        relations: { sportsProfiles: true },
+        relations: { sportsProfiles: true, socialAccounts: true },
       });
 
       if (!user) {
         throw AppError.notFound(ErrorCode.USER_NOT_FOUND);
       }
 
-      return reply.send({ success: true, data: user });
+      // 로그인 방식 추정 — 소셜 우선, 없고 firebase_uid 있으면 이메일 가입
+      const loginProvider =
+        user.socialAccounts?.[0]?.provider ??
+        (user.firebaseUid ? 'EMAIL' : null);
+
+      return reply.send({
+        success: true,
+        data: { ...user, loginProvider },
+      });
     },
   );
 

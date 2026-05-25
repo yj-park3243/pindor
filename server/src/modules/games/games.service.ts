@@ -29,7 +29,7 @@ import {
 } from '../../entities/index.js';
 import { Tier } from '../../entities/index.js';
 import { Message } from '../../entities/message.entity.js';
-import { MessageType } from '../../entities/enums.js';
+import { MessageType, MannerRatingSource } from '../../entities/enums.js';
 import { ChatRoom } from '../../entities/chat-room.entity.js';
 import { gameAutoResolveQueue } from '../../queues/game-auto-resolve.queue.js';
 
@@ -213,7 +213,7 @@ export class GamesService {
             ratedUserId,
             ratedProfileId: opponentProfile.id,
             score: dto.mannerScore!,
-            source: 'USER',
+            source: MannerRatingSource.USER,
           })
           .orIgnore()
           .execute();

@@ -8,6 +8,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 
 import '../../config/router.dart';
 import '../../core/network/api_client.dart';
+import '../../core/widgets/app_dialog.dart';
 import '../../providers/auth_provider.dart';
 import '../../repositories/kcp_repository.dart';
 import '../../widgets/common/app_toast.dart';
@@ -190,7 +191,7 @@ class _PhoneVerificationScreenState
         return;
       }
 
-      ref.read(authStateProvider.notifier).completeVerification(
+      await ref.read(authStateProvider.notifier).completeVerification(
             accessToken: accessToken,
             refreshToken: refreshToken,
             userData: {
@@ -201,11 +202,17 @@ class _PhoneVerificationScreenState
             },
             isNewUser: isNewUser,
           );
+      // 병합 포함 — 서버에서 최신 프로필을 다시 받아 상태를 정확히 맞춘다.
+      await ref.read(authStateProvider.notifier).refreshUser();
 
       if (!mounted) return;
 
-      if (merged || nextRoute == 'home') {
-        AppToast.info('기존 계정으로 로그인되었습니다.');
+      if (merged) {
+        await _showMergedNoticeDialog();
+        if (!mounted) return;
+        context.go(AppRoutes.home);
+      } else if (nextRoute == 'home') {
+        AppToast.success('본인인증이 완료되었습니다.');
         context.go(AppRoutes.home);
       } else {
         context.go(AppRoutes.profileSetup);
@@ -219,24 +226,26 @@ class _PhoneVerificationScreenState
     }
   }
 
-  Future<void> _showBannedDialog() async {
-    await showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) => AlertDialog(
-        title: const Text('가입 불가'),
-        content: const Text('해당 전화번호로는 가입이 불가합니다.'),
-        actions: [
-          TextButton(
-            onPressed: () {
-              Navigator.of(ctx).pop();
-              context.go(AppRoutes.login);
-            },
-            child: const Text('확인'),
-          ),
-        ],
-      ),
+  /// 계정 병합 발생 시 안내 — 이미 가입된 계정으로 통합되었음을 알린다.
+  Future<void> _showMergedNoticeDialog() async {
+    await AppDialog.alert(
+      context,
+      title: '계정 통합 안내',
+      desc: '이미 가입된 계정이 있습니다.\n해당 계정으로 통합되었습니다.',
+      type: DialogType.info,
+      dismissOnTouchOutside: false,
     );
+  }
+
+  Future<void> _showBannedDialog() async {
+    await AppDialog.alert(
+      context,
+      title: '가입 불가',
+      desc: '해당 전화번호로는 가입이 불가합니다.',
+      type: DialogType.error,
+      dismissOnTouchOutside: false,
+    );
+    if (mounted) context.go(AppRoutes.login);
   }
 
   void _showError(String message) {
@@ -247,15 +256,8 @@ class _PhoneVerificationScreenState
 
   @override
   Widget build(BuildContext context) {
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, result) {
-        if (!didPop) {
-          AppToast.info('본인인증을 완료해야 이용 가능합니다.');
-        }
-      },
-      child: _buildScaffold(context),
-    );
+    // 본인인증은 온디맨드 진입이므로 사용자가 자유롭게 빠져나갈 수 있다.
+    return _buildScaffold(context);
   }
 
   Widget _buildScaffold(BuildContext context) {
@@ -265,7 +267,6 @@ class _PhoneVerificationScreenState
         title: const Text('본인인증'),
         backgroundColor: const Color(0xFF0A0A0A),
         elevation: 0,
-        automaticallyImplyLeading: false, // 뒤로가기 버튼 숨김
       ),
       body: Stack(
         children: [

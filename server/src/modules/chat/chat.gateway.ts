@@ -1,6 +1,7 @@
 import { Server, Socket } from 'socket.io';
 import { createAdapter } from '@socket.io/redis-adapter';
 import Redis from 'ioredis';
+import { In } from 'typeorm';
 import { verifyAccessToken } from '../../shared/utils/jwt.js';
 import { getKSTDateString, getKSTHour } from '../../shared/utils/timezone.js';
 import { AppDataSource } from '../../config/database.js';
@@ -8,6 +9,9 @@ import { User } from '../../entities/user.entity.js';
 import { ChatRoom } from '../../entities/chat-room.entity.js';
 import { Match } from '../../entities/match.entity.js';
 import { Message } from '../../entities/message.entity.js';
+import { OpenRoomMember } from '../../entities/open-room-member.entity.js';
+import { OpenRoomChatRoom } from '../../entities/open-room-chat-room.entity.js';
+import { OpenRoomChatMessage } from '../../entities/open-room-chat-message.entity.js';
 import { ChatService } from './chat.service.js';
 
 // ─────────────────────────────────────
@@ -37,6 +41,11 @@ interface JoinMatchRequestData {
 // 매칭 룸 입장/퇴장 데이터
 interface JoinMatchData {
   matchId: string;
+}
+
+// 오픈 매칭 룸 입장/퇴장 데이터
+interface JoinOpenRoomData {
+  openRoomId: string;
 }
 
 // ─────────────────────────────────────
@@ -76,7 +85,29 @@ export function setupSocketGateway(io: Server, redis: Redis): void {
   const chatRoomRepo = AppDataSource.getRepository(ChatRoom);
   const matchRepo = AppDataSource.getRepository(Match);
   const messageRepo = AppDataSource.getRepository(Message);
+  const openRoomMemberRepo = AppDataSource.getRepository(OpenRoomMember);
+  const openRoomChatRoomRepo = AppDataSource.getRepository(OpenRoomChatRoom);
+  const openRoomChatMessageRepo = AppDataSource.getRepository(OpenRoomChatMessage);
   const chatService = new ChatService();
+
+  // ─── 채팅 rate-limit 카운터 (in-memory, 오픈 매칭 룸 전용) ───
+  // 동일 유저 1초당 5메시지 제한 (D-06)
+  const chatRateLimitMap = new Map<string, { count: number; resetAt: number }>();
+
+  function checkChatRateLimit(userId: string): boolean {
+    const now = Date.now();
+    const key = `chat_rl:${userId}`;
+    const entry = chatRateLimitMap.get(key);
+
+    if (!entry || now >= entry.resetAt) {
+      chatRateLimitMap.set(key, { count: 1, resetAt: now + 1000 });
+      return true;
+    }
+
+    if (entry.count >= 5) return false;
+    entry.count++;
+    return true;
+  }
 
   // ─── 인증 미들웨어 ───
   io.use(async (socket: Socket, next) => {
@@ -144,18 +175,27 @@ export function setupSocketGateway(io: Server, redis: Redis): void {
       }
 
       // 매칭 룸 복구 (활성 상태인 매칭만)
+      // 매칭 N개 → 1번의 IN() 쿼리로 전부 가져온 뒤 메모리에서 분기
+      // (과거: 매칭마다 findOne — 재연결 폭주 시 DB pool 스파이크 원인)
       const matchRooms = await redis.smembers(`user_match_rooms:${userId}`);
-      for (const matchId of matchRooms) {
-        // 매칭이 아직 활성 상태인지 확인
-        const matchRow = await matchRepo.findOne({
-          where: { id: matchId },
+      if (matchRooms.length > 0) {
+        const rows = await matchRepo.find({
+          where: { id: In(matchRooms) },
           select: { id: true, status: true } as any,
         });
-        if (matchRow && !['COMPLETED', 'CANCELLED'].includes(matchRow.status as string)) {
-          await socket.join(`match:${matchId}`);
-        } else {
-          // 완료/취소된 매칭은 추적 목록에서 제거
-          await redis.srem(`user_match_rooms:${userId}`, matchId);
+        const statusById = new Map(rows.map((r) => [r.id, r.status as string]));
+        const stale: string[] = [];
+        for (const matchId of matchRooms) {
+          const status = statusById.get(matchId);
+          if (status && !['COMPLETED', 'CANCELLED'].includes(status)) {
+            await socket.join(`match:${matchId}`);
+          } else {
+            stale.push(matchId);
+          }
+        }
+        // 완료/취소/존재하지 않는 매칭은 추적 목록에서 한 번에 제거
+        if (stale.length > 0) {
+          await redis.srem(`user_match_rooms:${userId}`, ...stale);
         }
       }
     } catch (reconnectErr) {
@@ -166,7 +206,6 @@ export function setupSocketGateway(io: Server, redis: Redis): void {
 
     // ─── 채팅방 입장 ───
     socket.on('JOIN_ROOM', async (data: JoinRoomData): Promise<void> => {
-      console.info(`[WS] JOIN_ROOM 수신 user=${userId} socket=${socket.id} room=${data?.roomId}`);
       try {
         const room = await chatRoomRepo.findOne({
           where: { id: data.roomId },
@@ -207,7 +246,6 @@ export function setupSocketGateway(io: Server, redis: Redis): void {
         }
 
         await socket.join(`room:${data.roomId}`);
-        console.info(`[WS] JOIN_ROOM 완료 user=${userId} socket=${socket.id} room=${data.roomId}`);
 
         // 현재 활성 채팅방 기록 (푸시 스킵 판단용)
         await redis.set(`user_active_room:${userId}`, data.roomId, 'EX', 3600);
@@ -235,7 +273,6 @@ export function setupSocketGateway(io: Server, redis: Redis): void {
       data: SendMessageData,
       ack?: (res: { ok: boolean; id?: string }) => void,
     ): Promise<void> => {
-      console.info(`[WS] SEND_MESSAGE 수신 user=${userId} socket=${socket.id} room=${data?.roomId} content=${data?.content}`);
       try {
         // LOCATION/VERIFICATION_CODE 타입은 content 없이 extraData로 전송
         if (!data.roomId || (!['LOCATION', 'VERIFICATION_CODE'].includes(data.messageType) && !data.content)) {
@@ -289,8 +326,6 @@ export function setupSocketGateway(io: Server, redis: Redis): void {
 
         // 같은 채팅방의 모든 소켓에 실시간 전달
         // TypeORM 엔티티 직렬화 이슈 방지를 위해 sender를 plain object로 전달
-        const roomSockets = await io.in(`room:${data.roomId}`).fetchSockets();
-        console.info(`[WS] NEW_MESSAGE 전달 room=${data.roomId} content=${message.content} → 룸 소켓 ${roomSockets.length}개: [${roomSockets.map((s) => s.id).join(', ')}]`);
         io.to(`room:${data.roomId}`).emit('NEW_MESSAGE', {
           id: message.id,
           roomId: data.roomId,
@@ -416,7 +451,6 @@ export function setupSocketGateway(io: Server, redis: Redis): void {
         // 재연결 복구를 위해 Redis에 룸 추적 정보 저장
         await redis.sadd(`user_matchrequest_rooms:${userId}`, requestId);
         socket.emit('MATCH_REQUEST_ROOM_JOINED', { requestId });
-        console.info(`[WS] ${userId} joined matchrequest:${requestId}`);
       } catch (err) {
         console.error('[WS] JOIN_MATCH_REQUEST error:', err);
         socket.emit('ERROR', { code: 'INTERNAL_ERROR', message: '오류가 발생했습니다.' });
@@ -431,7 +465,6 @@ export function setupSocketGateway(io: Server, redis: Redis): void {
         await socket.leave(`matchrequest:${requestId}`);
         await redis.srem(`user_matchrequest_rooms:${userId}`, requestId);
         socket.emit('MATCH_REQUEST_ROOM_LEFT', { requestId });
-        console.info(`[WS] ${userId} left matchrequest:${requestId}`);
       } catch (err) {
         console.error('[WS] LEAVE_MATCH_REQUEST error:', err);
       }
@@ -475,7 +508,6 @@ export function setupSocketGateway(io: Server, redis: Redis): void {
         // 재연결 복구를 위해 Redis에 룸 추적 정보 저장
         await redis.sadd(`user_match_rooms:${userId}`, matchId);
         socket.emit('MATCH_ROOM_JOINED', { matchId });
-        console.info(`[WS] ${userId} joined match:${matchId}`);
       } catch (err) {
         console.error('[WS] JOIN_MATCH error:', err);
         socket.emit('ERROR', { code: 'INTERNAL_ERROR', message: '오류가 발생했습니다.' });
@@ -490,9 +522,206 @@ export function setupSocketGateway(io: Server, redis: Redis): void {
         await socket.leave(`match:${matchId}`);
         await redis.srem(`user_match_rooms:${userId}`, matchId);
         socket.emit('MATCH_ROOM_LEFT', { matchId });
-        console.info(`[WS] ${userId} left match:${matchId}`);
       } catch (err) {
         console.error('[WS] LEAVE_MATCH error:', err);
+      }
+    });
+
+    // ─── 오픈 매칭 룸 입장 (상태 변경 이벤트 수신용) ───
+    // D-11: 활성 멤버(left_at IS NULL, kicked_at IS NULL)만 허용
+    socket.on('JOIN_OPEN_ROOM', async (data: JoinOpenRoomData): Promise<void> => {
+      try {
+        const { openRoomId } = data;
+        if (!openRoomId) {
+          socket.emit('ERROR', { code: 'INVALID_DATA', message: '룸 ID가 없습니다.' });
+          return;
+        }
+
+        // 활성 멤버 확인 미들웨어 (D-11)
+        const activeMember = await openRoomMemberRepo.findOne({
+          where: { openRoomId, userId },
+        });
+        if (!activeMember || activeMember.leftAt || activeMember.kickedAt) {
+          socket.emit('ERROR', { code: 'FORBIDDEN', message: '활성 멤버만 룸 이벤트를 수신할 수 있습니다.' });
+          return;
+        }
+
+        await socket.join(`openroom:${openRoomId}`);
+        socket.emit('OPEN_ROOM_JOINED', { openRoomId });
+      } catch (err) {
+        console.error('[WS] JOIN_OPEN_ROOM error:', err);
+        socket.emit('ERROR', { code: 'INTERNAL_ERROR', message: '오류가 발생했습니다.' });
+      }
+    });
+
+    // ─── 오픈 매칭 룸 퇴장 ───
+    socket.on('LEAVE_OPEN_ROOM', async (data: JoinOpenRoomData): Promise<void> => {
+      try {
+        const { openRoomId } = data;
+        if (!openRoomId) return;
+        await socket.leave(`openroom:${openRoomId}`);
+        socket.emit('OPEN_ROOM_LEFT', { openRoomId });
+      } catch (err) {
+        console.error('[WS] LEAVE_OPEN_ROOM error:', err);
+      }
+    });
+
+    // ─── 오픈 매칭 룸 채팅 메시지 전송 ───
+    // JOIN_ROOM 이벤트로 room:${chatRoomId} 에 조인한 후 SEND_OPEN_ROOM_MESSAGE로 전송
+    // rate-limit: 동일 유저 1초당 5메시지 (D-06)
+    // 지원 messageType: TEXT(기본), IMAGE, LOCATION, SYSTEM(동전던지기/숫자뽑기)
+    socket.on('SEND_OPEN_ROOM_MESSAGE', async (
+      data: { openRoomId: string; content: string; messageType?: string; extraData?: Record<string, unknown> },
+      ack?: (res: { ok: boolean; id?: string }) => void,
+    ): Promise<void> => {
+      try {
+        const allowedTypes = ['TEXT', 'IMAGE', 'LOCATION', 'SYSTEM'];
+        const msgType = (data.messageType ?? 'TEXT').toUpperCase();
+
+        if (!data.openRoomId) {
+          socket.emit('ERROR', { code: 'INVALID_DATA', message: '필수 데이터가 없습니다.' });
+          ack?.({ ok: false });
+          return;
+        }
+
+        if (!allowedTypes.includes(msgType)) {
+          socket.emit('ERROR', { code: 'INVALID_TYPE', message: `지원하지 않는 메시지 타입입니다: ${msgType}` });
+          ack?.({ ok: false });
+          return;
+        }
+
+        // TEXT 타입은 content 필수. 나머지(IMAGE/LOCATION/SYSTEM)는 content 없어도 허용.
+        if (msgType === 'TEXT' && !data.content) {
+          socket.emit('ERROR', { code: 'INVALID_DATA', message: '텍스트 메시지는 내용이 필요합니다.' });
+          ack?.({ ok: false });
+          return;
+        }
+
+        // IMAGE 타입: extraData.imageUrl 필수
+        if (msgType === 'IMAGE' && !data.extraData?.imageUrl) {
+          socket.emit('ERROR', { code: 'INVALID_DATA', message: '이미지 메시지는 imageUrl이 필요합니다.' });
+          ack?.({ ok: false });
+          return;
+        }
+
+        // LOCATION 타입: extraData.latitude, longitude 필수
+        if (msgType === 'LOCATION') {
+          if (data.extraData?.latitude == null || data.extraData?.longitude == null) {
+            socket.emit('ERROR', { code: 'INVALID_DATA', message: '위치 메시지는 latitude, longitude가 필요합니다.' });
+            ack?.({ ok: false });
+            return;
+          }
+        }
+
+        // SYSTEM 타입: extraData.systemType 필수 (COIN_FLIP | NUMBER_DRAW)
+        if (msgType === 'SYSTEM') {
+          const systemType = data.extraData?.systemType as string | undefined;
+          if (!systemType || !['COIN_FLIP', 'NUMBER_DRAW'].includes(systemType)) {
+            socket.emit('ERROR', { code: 'INVALID_DATA', message: 'SYSTEM 메시지는 systemType(COIN_FLIP|NUMBER_DRAW)이 필요합니다.' });
+            ack?.({ ok: false });
+            return;
+          }
+        }
+
+        // rate-limit 체크 (1초당 5메시지)
+        if (!checkChatRateLimit(userId)) {
+          socket.emit('ERROR', { code: 'RATE_LIMITED', message: '메시지를 너무 빠르게 전송하고 있습니다.' });
+          ack?.({ ok: false });
+          return;
+        }
+
+        const contentStr = data.content ?? '';
+        if (contentStr.length > 500) {
+          socket.emit('ERROR', { code: 'MESSAGE_TOO_LONG', message: '메시지는 최대 500자입니다.' });
+          ack?.({ ok: false });
+          return;
+        }
+
+        // 활성 멤버 확인
+        const activeMember = await openRoomMemberRepo.findOne({
+          where: { openRoomId: data.openRoomId, userId },
+        });
+        if (!activeMember || activeMember.leftAt || activeMember.kickedAt) {
+          socket.emit('ERROR', { code: 'FORBIDDEN', message: '참여 중인 룸에서만 메시지를 전송할 수 있습니다.' });
+          ack?.({ ok: false });
+          return;
+        }
+
+        // chat_room_id 조회
+        const chatRoom = await openRoomChatRoomRepo.findOne({
+          where: { openRoomId: data.openRoomId },
+        });
+        if (!chatRoom) {
+          socket.emit('ERROR', { code: 'ROOM_NOT_FOUND', message: '채팅방을 찾을 수 없습니다.' });
+          ack?.({ ok: false });
+          return;
+        }
+
+        // 메시지 저장
+        const newMsg = openRoomChatMessageRepo.create({
+          chatRoomId: chatRoom.id,
+          senderId: userId,
+          messageType: msgType as any,
+          content: contentStr,
+          extraData: data.extraData ?? {},
+        });
+        const savedMsg = await openRoomChatMessageRepo.save(newMsg);
+
+        // lastMessageAt 업데이트
+        await openRoomChatRoomRepo.update(chatRoom.id, { lastMessageAt: savedMsg.createdAt });
+
+        // sender 정보 로드
+        const senderRow = await userRepo.findOne({
+          where: { id: userId },
+          select: { id: true, nickname: true, profileImageUrl: true },
+        });
+
+        // 채팅 룸 소켓에 브로드캐스트 (room:${chatRoomId})
+        io.to(`room:${chatRoom.id}`).emit('NEW_MESSAGE', {
+          id: savedMsg.id,
+          roomId: chatRoom.id,
+          openRoomId: data.openRoomId,
+          senderId: userId,
+          sender: senderRow
+            ? { id: senderRow.id, nickname: senderRow.nickname, profileImageUrl: senderRow.profileImageUrl }
+            : null,
+          content: savedMsg.content,
+          messageType: savedMsg.messageType,
+          extraData: savedMsg.extraData,
+          createdAt: savedMsg.createdAt,
+        });
+
+        ack?.({ ok: true, id: savedMsg.id });
+      } catch (err) {
+        console.error('[WS] SEND_OPEN_ROOM_MESSAGE error:', err);
+        socket.emit('ERROR', { code: 'INTERNAL_ERROR', message: '메시지 전송에 실패했습니다.' });
+        ack?.({ ok: false });
+      }
+    });
+
+    // ─── 오픈 매칭 룸 읽음 처리 ───
+    // open_room_members.last_read_at = now() (활성 멤버만 허용)
+    socket.on('MARK_READ_OPEN_ROOM', async (
+      data: { openRoomId: string },
+      ack?: (res: { ok: boolean }) => void,
+    ): Promise<void> => {
+      try {
+        if (!data?.openRoomId) {
+          ack?.({ ok: false });
+          return;
+        }
+        const member = await openRoomMemberRepo.findOne({
+          where: { openRoomId: data.openRoomId, userId },
+        });
+        if (!member || member.leftAt || member.kickedAt) {
+          ack?.({ ok: false });
+          return;
+        }
+        await openRoomMemberRepo.update(member.id, { lastReadAt: new Date() });
+        ack?.({ ok: true });
+      } catch (err) {
+        console.error('[WS] MARK_READ_OPEN_ROOM error:', err);
+        ack?.({ ok: false });
       }
     });
 

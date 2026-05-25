@@ -18,6 +18,7 @@ import '../../widgets/common/app_toast.dart';
 import '../../widgets/common/native_ad_card.dart';
 import '../../widgets/common/safe_bottom_sheet.dart';
 import '../../core/network/api_client.dart';
+import '../../core/widgets/app_dialog.dart';
 import '../../widgets/common/user_avatar.dart';
 import '../../widgets/common/score_display.dart';
 import '../../widgets/common/tier_badge.dart';
@@ -297,6 +298,17 @@ class _MatchListScreenState extends ConsumerState<MatchListScreen> {
             if (isBoundary || isPeriodic) {
               items.add(_MatchSlot.ad());
               if (isPeriodic) completedRun = 0;
+            }
+          }
+
+          // 완료 매칭이 없어 디바이더/하단 섹션이 비는 경우(=active/waiting만 존재),
+          // boundary 룰만으론 광고가 한 개도 안 붙음. 마지막 슬롯이 active/waiting이면
+          // 그 뒤에 광고 1개를 추가해 광고 표시를 보장.
+          if (!hasDivider && items.isNotEmpty) {
+            final last = items.last.kind;
+            if (last == _MatchSlotKind.active ||
+                last == _MatchSlotKind.waiting) {
+              items.add(_MatchSlot.ad());
             }
           }
 
@@ -1744,7 +1756,8 @@ class _CompletedMatchCard extends StatelessWidget {
 }
 
 
-/// 공통 확인 바텀시트 — 파괴적 액션(빨간 버튼)용
+/// 공통 확인 다이얼로그 — 파괴적 액션(빨간 버튼)용.
+/// AppDialog.confirm wrapper. icon/iconColor 는 시그니처 호환 차원에서 남기되 무시한다.
 Future<bool?> _showConfirmSheet({
   required BuildContext context,
   required IconData icon,
@@ -1753,96 +1766,14 @@ Future<bool?> _showConfirmSheet({
   required String subtitle,
   required String confirmLabel,
 }) {
-  return showAppCardSheet<bool>(
-    context: context,
-    backgroundColor: AppTheme.cardDark,
-    builder: (ctx) => Padding(
-      padding: const EdgeInsets.fromLTRB(24, 24, 24, 20),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // 아이콘
-          Container(
-            width: 56,
-            height: 56,
-            decoration: BoxDecoration(
-              color: iconColor.withOpacity(0.1),
-              shape: BoxShape.circle,
-            ),
-            child: Icon(icon, color: iconColor, size: 28),
-          ),
-          const SizedBox(height: 16),
-          // 제목
-          Text(
-            title,
-            style: const TextStyle(
-              fontSize: 17,
-              fontWeight: FontWeight.w700,
-              color: AppTheme.textPrimary,
-            ),
-          ),
-          const SizedBox(height: 8),
-          // 부제목
-          Text(
-            subtitle,
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              fontSize: 14,
-              color: AppTheme.textSecondary,
-              height: 1.5,
-            ),
-          ),
-          const SizedBox(height: 28),
-          // 버튼 행
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: () => Navigator.pop(ctx, false),
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    side: const BorderSide(color: AppTheme.borderColor),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                  child: const Text(
-                    '아니오',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      color: AppTheme.textSecondary,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: ElevatedButton(
-                  onPressed: () => Navigator.pop(ctx, true),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.errorColor,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    elevation: 0,
-                  ),
-                  child: Text(
-                    confirmLabel,
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    ),
+  return AppDialog.confirm(
+    context,
+    title: title,
+    desc: subtitle,
+    okLabel: confirmLabel,
+    cancelLabel: '아니오',
+    type: DialogType.warning,
+    okColor: AppTheme.errorColor,
   );
 }
 

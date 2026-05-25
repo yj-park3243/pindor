@@ -3,15 +3,20 @@ import '../../config/sports.dart';
 import '../../config/theme.dart';
 
 /// 스포츠 종목 선택기 — 아코디언 토글 + 4열 그리드.
-/// 매칭 요청 페이지·핀 상세 바텀시트에서 공용으로 사용한다.
+/// 매칭 요청 페이지·핀 상세 바텀시트·방 만들기에서 공용으로 사용한다.
+///
+/// [sports]가 주어지면 해당 리스트만 노출한다. 헤더의 아이콘·라벨도
+/// 이 리스트에서 조회한다. 생략 시 [allSports]를 사용한다.
 class SportSelector extends StatefulWidget {
   final String selected;
   final ValueChanged<String> onSelected;
+  final List<SportItem>? sports;
 
   const SportSelector({
     super.key,
     required this.selected,
     required this.onSelected,
+    this.sports,
   });
 
   @override
@@ -21,8 +26,18 @@ class SportSelector extends StatefulWidget {
 class _SportSelectorState extends State<SportSelector> {
   bool _expanded = false;
 
+  List<SportItem> get _sports => widget.sports ?? allSports;
+
+  SportItem _itemFor(String value) {
+    return _sports.firstWhere(
+      (s) => s.value == value,
+      orElse: () => SportItem(value, sportLabel(value), sportIcon(value)),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final selectedItem = _itemFor(widget.selected);
     return Column(
       children: [
         // 현재 선택된 종목 (탭하면 펼침/접기)
@@ -38,11 +53,11 @@ class _SportSelectorState extends State<SportSelector> {
             ),
             child: Row(
               children: [
-                Icon(sportIcon(widget.selected),
+                Icon(selectedItem.icon,
                     size: 22, color: AppTheme.primaryColor),
                 const SizedBox(width: 10),
                 Text(
-                  sportLabel(widget.selected),
+                  selectedItem.label,
                   style: const TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w700,
@@ -86,7 +101,7 @@ class _SportSelectorState extends State<SportSelector> {
                       mainAxisSpacing: 8,
                       crossAxisSpacing: 8,
                       childAspectRatio: 0.9,
-                      children: allSports.map((sport) {
+                      children: _sports.map((sport) {
                         final isSelected = widget.selected == sport.value;
                         return GestureDetector(
                           onTap: () {

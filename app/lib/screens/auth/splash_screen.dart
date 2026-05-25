@@ -93,14 +93,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
     if (!mounted) return;
     final authState = ref.read(authStateProvider).valueOrNull;
     if (authState != null && authState.isAuthenticated) {
-      // 본인인증 미완료면 우선 phoneVerification 으로.
-      // (서버 토글 requirePhoneVerification=false 일 때만 우회 — VersionCheckService 가 그 정보 보유)
-      final mustVerify = VersionCheckService.requirePhoneVerification &&
-          !authState.isVerified;
-      if (mustVerify) {
-        context.go(AppRoutes.phoneVerification);
-        return;
-      }
+      // 본인인증은 가입/진입 단계와 분리 — 나중에 온디맨드로 진행한다.
       final user = authState.user;
       if (user != null && user.sportsProfiles.isEmpty) {
         context.go(AppRoutes.profileSetup);

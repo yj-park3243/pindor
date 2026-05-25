@@ -167,7 +167,13 @@ class _MapView extends StatelessWidget {
           target: center,
           zoom: 13,
         ),
+        extent: const NLatLngBounds(
+          southWest: NLatLng(33.0, 124.5),
+          northEast: NLatLng(38.7, 132.0),
+        ),
         mapType: NMapType.basic,
+        minZoom: 6,
+        maxZoom: 19,
       ),
       onMapReady: (controller) {
         // 내 위치 마커

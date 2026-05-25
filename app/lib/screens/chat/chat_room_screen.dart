@@ -1,11 +1,11 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:confirm_dialog/confirm_dialog.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../config/theme.dart';
 import '../../core/utils/permission_helper.dart';
+import '../../core/widgets/app_dialog.dart';
 import '../../models/message.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/chat_provider.dart';
@@ -686,15 +686,12 @@ class _MetConfirmBannerState extends ConsumerState<_MetConfirmBanner> {
   }
 
   Future<void> _confirmMet(String matchId) async {
-    final ok = await confirm(
+    final ok = await AppDialog.confirm(
       context,
-      title: const Text('우리 만났어요', style: TextStyle(color: Colors.white)),
-      content: const Text(
-        '한 번 누르면 취소할 수 없습니다. 정말 상대를 만나셨나요?',
-        style: TextStyle(color: Colors.white70),
-      ),
-      textOK: const Text('만났어요'),
-      textCancel: const Text('취소'),
+      title: '우리 만났어요',
+      desc: '한 번 누르면 취소할 수 없습니다. 정말 상대를 만나셨나요?',
+      okLabel: '만났어요',
+      type: DialogType.warning,
     );
     if (!ok || !mounted) return;
     setState(() => _submitting = true);

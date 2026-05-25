@@ -86,10 +86,25 @@ export class AdminService {
   async listUsers(opts: {
     status?: UserStatus;
     search?: string;
+    isVerified?: boolean;
+    gender?: string;
+    devicePlatform?: string;
+    loginProvider?: string;
+    dateFrom?: string;
+    dateTo?: string;
     page?: number;
     pageSize?: number;
   }) {
-    const { status, search } = opts;
+    const {
+      status,
+      search,
+      isVerified,
+      gender,
+      devicePlatform,
+      loginProvider,
+      dateFrom,
+      dateTo,
+    } = opts;
     const { page, pageSize, skip } = parsePageParams(opts);
 
     const userRepo = AppDataSource.getRepository(User);
@@ -103,9 +118,41 @@ export class AdminService {
       qb.andWhere('user.status = :status', { status });
     }
     if (search) {
-      qb.andWhere('(user.nickname ILIKE :search OR user.email ILIKE :search)', {
-        search: `%${search}%`,
-      });
+      qb.andWhere(
+        '(user.nickname ILIKE :search OR user.email ILIKE :search OR user.phoneNumber ILIKE :search OR user.realName ILIKE :search)',
+        { search: `%${search}%` },
+      );
+    }
+    if (isVerified !== undefined) {
+      qb.andWhere('user.isVerified = :isVerified', { isVerified });
+    }
+    if (gender) {
+      qb.andWhere('user.gender = :gender', { gender });
+    }
+    if (devicePlatform) {
+      qb.andWhere('user.devicePlatform = :devicePlatform', { devicePlatform });
+    }
+    if (loginProvider) {
+      if (loginProvider === 'EMAIL') {
+        qb.andWhere('user.firebaseUid IS NOT NULL').andWhere(
+          'NOT EXISTS (SELECT 1 FROM social_accounts sa WHERE sa.user_id = user.id)',
+        );
+      } else if (loginProvider === 'NONE') {
+        qb.andWhere('user.firebaseUid IS NULL').andWhere(
+          'NOT EXISTS (SELECT 1 FROM social_accounts sa WHERE sa.user_id = user.id)',
+        );
+      } else {
+        qb.andWhere(
+          'EXISTS (SELECT 1 FROM social_accounts sa WHERE sa.user_id = user.id AND sa.provider = :loginProvider)',
+          { loginProvider },
+        );
+      }
+    }
+    if (dateFrom) {
+      qb.andWhere('user.createdAt >= :dateFrom', { dateFrom });
+    }
+    if (dateTo) {
+      qb.andWhere('user.createdAt <= :dateTo', { dateTo });
     }
 
     const [items, total] = await qb

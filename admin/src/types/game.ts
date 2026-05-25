@@ -21,20 +21,8 @@ export interface Game {
   winner?: SportsProfile & { user?: User };
   requesterProfile?: SportsProfile & { user?: User };
   opponentProfile?: SportsProfile & { user?: User };
-  proofs?: GameResultProof[];
+  proofImageUrls?: string[];
   dispute?: GameDispute | null;
-  createdAt: string;
-}
-
-export interface GameResultProof {
-  id: string;
-  gameId: string;
-  uploadedBy: string;
-  uploader?: User;
-  imageUrl: string;
-  imageType: 'SCORECARD' | 'RECEIPT' | 'OTHER';
-  isApproved: boolean | null;
-  reviewedBy: string | null;
   createdAt: string;
 }
 

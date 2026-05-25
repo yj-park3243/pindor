@@ -1,0 +1,45 @@
+==================================================
+  WS Stress — staging × 1 rounds
+  start: 2026-05-18 22:33:35
+  results: /Users/yongju/WebProject2/match/app/ws_stress_results/20260518_223335
+==================================================
+
+▶ Round 1 / 1 — 22:33:35
+  ❌ FAIL (90s) — see /Users/yongju/WebProject2/match/app/ws_stress_results/20260518_223335/round_1.log
+    ── 실패 로그 tail ──
+    The status code of 403 has the following meaning: "Client error -
+    the request contains bad syntax or cannot be fulfilled"
+    Read more about status codes at
+    https://developer.mozilla.org/en-US/docs/Web/HTTP/Status
+    In order to resolve this exception you typically have either to
+    verify and fix your request code or you have to fix the server
+    code.
+    
+    When the exception was thrown, this was the stack:
+    #0      DioMixin.fetch (package:dio/src/dio_mixin.dart:523:7)
+    <asynchronous suspension>
+    #1      ApiHelper.createMatchRequest (file:///Users/yongju/WebProject2/match/app/integration_test/helpers/api_helper.dart:172:22)
+    <asynchronous suspension>
+    #2      main.<anonymous closure> (file:///Users/yongju/WebProject2/match/app/integration_test/scenario_complete_test.dart:143:7)
+    <asynchronous suspension>
+    #3      testWidgets.<anonymous closure>.<anonymous closure> (package:flutter_test/src/widget_tester.dart:192:15)
+    <asynchronous suspension>
+    #4      TestWidgetsFlutterBinding._runTestBody (package:flutter_test/src/binding.dart:1059:5)
+    <asynchronous suspension>
+    #5      TestWidgetsFlutterBinding._createTestCompletionHandler.<anonymous closure> (package:flutter_test/src/binding.dart:814:12)
+    <asynchronous suspension>
+    
+    The test description was:
+      경기 완료 후 페이지 반영 — 역할: A
+    ═════════════════════════════════════════════════════════════════
+    
+    end of failure 1
+    
+    
+    
+
+==================================================
+  최종: 0 PASS / 1 FAIL / 1
+  실패 라운드: 1
+  end: 2026-05-18 22:35:05
+==================================================

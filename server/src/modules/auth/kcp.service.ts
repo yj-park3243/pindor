@@ -357,17 +357,18 @@ export class KcpService {
         `• 성별: ${escapeHtml(gender ?? '-')}`,
     );
 
+    const setupComplete = (updatedUser.setupStep ?? 0) >= 4;
     return {
       ...tokens,
       user: {
         id: updatedUser.id,
         nickname: updatedUser.nickname,
         profileImageUrl: updatedUser.profileImageUrl,
-        isNewUser: true,
+        isNewUser: !setupComplete,
         isVerified: true,
         phoneNumber: kcpData.phoneNumber,
       },
-      nextRoute: 'profile-setup',
+      nextRoute: setupComplete ? 'home' : 'profile-setup',
     };
   }
 
@@ -479,20 +480,7 @@ export class KcpService {
     }
 
     await this.dataSource.transaction(async (manager) => {
-      // 1. social_accounts 이전 (provider 충돌 시 신규 것 삭제)
-      await manager.query(
-        `UPDATE social_accounts
-           SET user_id = $1
-         WHERE user_id = $2
-           AND provider NOT IN (
-             SELECT provider FROM social_accounts WHERE user_id = $1
-           )`,
-        [existingUser.id, currentUser.id],
-      );
-      await manager.query(
-        `DELETE FROM social_accounts WHERE user_id = $1`,
-        [currentUser.id],
-      );
+      // 1. social_accounts는 B row에 그대로 둔다 — 리다이렉트로 로그인 식별자 보존
 
       // 2. device_tokens 이전 (토큰 중복 시 신규 것 삭제)
       await manager.query(
@@ -512,14 +500,15 @@ export class KcpService {
       // 3. refresh_tokens (Redis) 삭제는 트랜잭션 밖에서 처리
 
       // 4. 신규 유저 MERGED 처리
+      //    - 로그인 식별자(email/firebase_uid/social_accounts)는 보존 → 로그인 시 리다이렉트
+      //    - ci 는 NULL 처리: 로그인 식별자가 아니라 본인인증 중복 판정 키이므로,
+      //      B에 남겨두면 이후 verifyCert 의 ci 조회가 A/B 둘 다 매칭돼 비결정적이 됨
       await manager.query(
         `UPDATE users SET
            status = 'MERGED',
            merged_into_user_id = $1,
            merged_at = NOW(),
-           email = NULL,
-           ci = NULL,
-           firebase_uid = NULL
+           ci = NULL
          WHERE id = $2`,
         [existingUser.id, currentUser.id],
       );

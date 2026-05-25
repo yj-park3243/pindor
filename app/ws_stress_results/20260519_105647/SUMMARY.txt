@@ -1,0 +1,181 @@
+==================================================
+  WS Stress — staging × 5 rounds
+  start: 2026-05-19 10:56:47
+  results: /Users/yongju/WebProject2/match/app/ws_stress_results/20260519_105647
+==================================================
+
+▶ Round 1 / 5 — 10:56:47
+  ❌ FAIL (178s) — see /Users/yongju/WebProject2/match/app/ws_stress_results/20260519_105647/round_1.log
+    ── 실패 로그 tail ──
+    flutter: 01:06 +0 -1: (tearDownAll)
+    flutter: 01:06 +1 -1: Some tests failed.
+    Failure Details:
+    Failure in method: 경기 완료 후 페이지 반영 — 역할: A
+    ══╡ EXCEPTION CAUGHT BY FLUTTER TEST FRAMEWORK ╞═════════════════
+    The following TestFailure was thrown running a test:
+    Expected: <true>
+      Actual: <false>
+    accept 화면 미도달
+    
+    When the exception was thrown, this was the stack:
+    #4      main.<anonymous closure> (file:///Users/yongju/WebProject2/match/app/integration_test/scenario_complete_test.dart:203:7)
+    <asynchronous suspension>
+    #5      testWidgets.<anonymous closure>.<anonymous closure> (package:flutter_test/src/widget_tester.dart:192:15)
+    <asynchronous suspension>
+    #6      TestWidgetsFlutterBinding._runTestBody (package:flutter_test/src/binding.dart:1059:5)
+    <asynchronous suspension>
+    #7      TestWidgetsFlutterBinding._createTestCompletionHandler.<anonymous closure> (package:flutter_test/src/binding.dart:814:12)
+    <asynchronous suspension>
+    
+    This was caught by the test expectation on the following line:
+      file:///Users/yongju/WebProject2/match/app/integration_test/scenario_complete_test.dart line 203
+    The test description was:
+      경기 완료 후 페이지 반영 — 역할: A
+    ═════════════════════════════════════════════════════════════════
+    
+    end of failure 1
+    
+    
+    
+
+▶ Round 2 / 5 — 10:59:45
+  ❌ FAIL (134s) — see /Users/yongju/WebProject2/match/app/ws_stress_results/20260519_105647/round_2.log
+    ── 실패 로그 tail ──
+    flutter: 01:06 +0 -1: (tearDownAll)
+    flutter: 01:06 +1 -1: Some tests failed.
+    Failure Details:
+    Failure in method: 경기 완료 후 페이지 반영 — 역할: B
+    ══╡ EXCEPTION CAUGHT BY FLUTTER TEST FRAMEWORK ╞═════════════════
+    The following TestFailure was thrown running a test:
+    Expected: <true>
+      Actual: <false>
+    accept 화면 미도달
+    
+    When the exception was thrown, this was the stack:
+    #4      main.<anonymous closure> (file:///Users/yongju/WebProject2/match/app/integration_test/scenario_complete_test.dart:203:7)
+    <asynchronous suspension>
+    #5      testWidgets.<anonymous closure>.<anonymous closure> (package:flutter_test/src/widget_tester.dart:192:15)
+    <asynchronous suspension>
+    #6      TestWidgetsFlutterBinding._runTestBody (package:flutter_test/src/binding.dart:1059:5)
+    <asynchronous suspension>
+    #7      TestWidgetsFlutterBinding._createTestCompletionHandler.<anonymous closure> (package:flutter_test/src/binding.dart:814:12)
+    <asynchronous suspension>
+    
+    This was caught by the test expectation on the following line:
+      file:///Users/yongju/WebProject2/match/app/integration_test/scenario_complete_test.dart line 203
+    The test description was:
+      경기 완료 후 페이지 반영 — 역할: B
+    ═════════════════════════════════════════════════════════════════
+    
+    end of failure 1
+    
+    
+    
+
+▶ Round 3 / 5 — 11:01:59
+  ❌ FAIL (119s) — see /Users/yongju/WebProject2/match/app/ws_stress_results/20260519_105647/round_3.log
+    ── 실패 로그 tail ──
+    flutter: 01:06 +0 -1: (tearDownAll)
+    flutter: 01:06 +1 -1: Some tests failed.
+    Failure Details:
+    Failure in method: 경기 완료 후 페이지 반영 — 역할: B
+    ══╡ EXCEPTION CAUGHT BY FLUTTER TEST FRAMEWORK ╞═════════════════
+    The following TestFailure was thrown running a test:
+    Expected: <true>
+      Actual: <false>
+    accept 화면 미도달
+    
+    When the exception was thrown, this was the stack:
+    #4      main.<anonymous closure> (file:///Users/yongju/WebProject2/match/app/integration_test/scenario_complete_test.dart:203:7)
+    <asynchronous suspension>
+    #5      testWidgets.<anonymous closure>.<anonymous closure> (package:flutter_test/src/widget_tester.dart:192:15)
+    <asynchronous suspension>
+    #6      TestWidgetsFlutterBinding._runTestBody (package:flutter_test/src/binding.dart:1059:5)
+    <asynchronous suspension>
+    #7      TestWidgetsFlutterBinding._createTestCompletionHandler.<anonymous closure> (package:flutter_test/src/binding.dart:814:12)
+    <asynchronous suspension>
+    
+    This was caught by the test expectation on the following line:
+      file:///Users/yongju/WebProject2/match/app/integration_test/scenario_complete_test.dart line 203
+    The test description was:
+      경기 완료 후 페이지 반영 — 역할: B
+    ═════════════════════════════════════════════════════════════════
+    
+    end of failure 1
+    
+    
+    
+
+▶ Round 4 / 5 — 11:03:58
+  ❌ FAIL (56s) — see /Users/yongju/WebProject2/match/app/ws_stress_results/20260519_105647/round_4.log
+    ── 실패 로그 tail ──
+    The status code of 409 has the following meaning: "Client error -
+    the request contains bad syntax or cannot be fulfilled"
+    Read more about status codes at
+    https://developer.mozilla.org/en-US/docs/Web/HTTP/Status
+    In order to resolve this exception you typically have either to
+    verify and fix your request code or you have to fix the server
+    code.
+    
+    When the exception was thrown, this was the stack:
+    #0      DioMixin.fetch (package:dio/src/dio_mixin.dart:523:7)
+    <asynchronous suspension>
+    #1      ApiHelper.createMatchRequest (file:///Users/yongju/WebProject2/match/app/integration_test/helpers/api_helper.dart:172:22)
+    <asynchronous suspension>
+    #2      main.<anonymous closure> (file:///Users/yongju/WebProject2/match/app/integration_test/scenario_complete_test.dart:143:7)
+    <asynchronous suspension>
+    #3      testWidgets.<anonymous closure>.<anonymous closure> (package:flutter_test/src/widget_tester.dart:192:15)
+    <asynchronous suspension>
+    #4      TestWidgetsFlutterBinding._runTestBody (package:flutter_test/src/binding.dart:1059:5)
+    <asynchronous suspension>
+    #5      TestWidgetsFlutterBinding._createTestCompletionHandler.<anonymous closure> (package:flutter_test/src/binding.dart:814:12)
+    <asynchronous suspension>
+    
+    The test description was:
+      경기 완료 후 페이지 반영 — 역할: B
+    ═════════════════════════════════════════════════════════════════
+    
+    end of failure 1
+    
+    
+    
+
+▶ Round 5 / 5 — 11:04:54
+  ❌ FAIL (86s) — see /Users/yongju/WebProject2/match/app/ws_stress_results/20260519_105647/round_5.log
+    ── 실패 로그 tail ──
+    The status code of 409 has the following meaning: "Client error -
+    the request contains bad syntax or cannot be fulfilled"
+    Read more about status codes at
+    https://developer.mozilla.org/en-US/docs/Web/HTTP/Status
+    In order to resolve this exception you typically have either to
+    verify and fix your request code or you have to fix the server
+    code.
+    
+    When the exception was thrown, this was the stack:
+    #0      DioMixin.fetch (package:dio/src/dio_mixin.dart:523:7)
+    <asynchronous suspension>
+    #1      ApiHelper.createMatchRequest (file:///Users/yongju/WebProject2/match/app/integration_test/helpers/api_helper.dart:172:22)
+    <asynchronous suspension>
+    #2      main.<anonymous closure> (file:///Users/yongju/WebProject2/match/app/integration_test/scenario_complete_test.dart:143:7)
+    <asynchronous suspension>
+    #3      testWidgets.<anonymous closure>.<anonymous closure> (package:flutter_test/src/widget_tester.dart:192:15)
+    <asynchronous suspension>
+    #4      TestWidgetsFlutterBinding._runTestBody (package:flutter_test/src/binding.dart:1059:5)
+    <asynchronous suspension>
+    #5      TestWidgetsFlutterBinding._createTestCompletionHandler.<anonymous closure> (package:flutter_test/src/binding.dart:814:12)
+    <asynchronous suspension>
+    
+    The test description was:
+      경기 완료 후 페이지 반영 — 역할: B
+    ═════════════════════════════════════════════════════════════════
+    
+    end of failure 1
+    
+    
+    
+
+==================================================
+  최종: 0 PASS / 5 FAIL / 5
+  실패 라운드: 1 2 3 4 5
+  end: 2026-05-19 11:06:20
+==================================================

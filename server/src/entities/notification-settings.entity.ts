@@ -48,6 +48,10 @@ export class NotificationSettings {
   @Column({ name: 'urgent_match_alert', type: 'boolean', default: true })
   urgentMatchAlert!: boolean;
 
+  // 번개(오픈 매칭) 알림
+  @Column({ name: 'open_room', type: 'boolean', default: true })
+  openRoom!: boolean;
+
   @UpdateDateColumn({ name: 'updated_at', type: 'timestamptz' })
   updatedAt!: Date;
 

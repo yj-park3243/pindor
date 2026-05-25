@@ -1,0 +1,181 @@
+==================================================
+  WS Stress — staging × 5 rounds
+  start: 2026-05-19 08:32:02
+  results: /Users/yongju/WebProject2/match/app/ws_stress_results/20260519_083202
+==================================================
+
+▶ Round 1 / 5 — 08:32:02
+  ❌ FAIL (69s) — see /Users/yongju/WebProject2/match/app/ws_stress_results/20260519_083202/round_1.log
+    ── 실패 로그 tail ──
+    The status code of 409 has the following meaning: "Client error -
+    the request contains bad syntax or cannot be fulfilled"
+    Read more about status codes at
+    https://developer.mozilla.org/en-US/docs/Web/HTTP/Status
+    In order to resolve this exception you typically have either to
+    verify and fix your request code or you have to fix the server
+    code.
+    
+    When the exception was thrown, this was the stack:
+    #0      DioMixin.fetch (package:dio/src/dio_mixin.dart:523:7)
+    <asynchronous suspension>
+    #1      ApiHelper.createMatchRequest (file:///Users/yongju/WebProject2/match/app/integration_test/helpers/api_helper.dart:172:22)
+    <asynchronous suspension>
+    #2      main.<anonymous closure> (file:///Users/yongju/WebProject2/match/app/integration_test/scenario_complete_test.dart:143:7)
+    <asynchronous suspension>
+    #3      testWidgets.<anonymous closure>.<anonymous closure> (package:flutter_test/src/widget_tester.dart:192:15)
+    <asynchronous suspension>
+    #4      TestWidgetsFlutterBinding._runTestBody (package:flutter_test/src/binding.dart:1059:5)
+    <asynchronous suspension>
+    #5      TestWidgetsFlutterBinding._createTestCompletionHandler.<anonymous closure> (package:flutter_test/src/binding.dart:814:12)
+    <asynchronous suspension>
+    
+    The test description was:
+      경기 완료 후 페이지 반영 — 역할: B
+    ═════════════════════════════════════════════════════════════════
+    
+    end of failure 1
+    
+    
+    
+
+▶ Round 2 / 5 — 08:33:11
+  ❌ FAIL (300s) — see /Users/yongju/WebProject2/match/app/ws_stress_results/20260519_083202/round_2.log
+    ── 실패 로그 tail ──
+      The test description was: 경기 완료 후 페이지 반영 — 역할: B
+    flutter:
+    flutter: 03:15 +0 -1: (tearDownAll)
+    flutter: 03:15 +1 -1: Some tests failed.
+    Failure Details:
+    Failure in method: 경기 완료 후 페이지 반영 — 역할: B
+    ══╡ EXCEPTION CAUGHT BY FLUTTER TEST FRAMEWORK ╞═════════════════
+    The following TimeoutException was thrown running a test:
+    폴링 조건이 180초 내에 충족되지 않았습니다.
+    
+    When the exception was thrown, this was the stack:
+    #0      ApiHelper.pollUntil (file:///Users/yongju/WebProject2/match/app/integration_test/helpers/api_helper.dart:411:5)
+    <asynchronous suspension>
+    #1      main.<anonymous closure> (file:///Users/yongju/WebProject2/match/app/integration_test/scenario_complete_test.dart:207:25)
+    <asynchronous suspension>
+    #2      testWidgets.<anonymous closure>.<anonymous closure> (package:flutter_test/src/widget_tester.dart:192:15)
+    <asynchronous suspension>
+    #3      TestWidgetsFlutterBinding._runTestBody (package:flutter_test/src/binding.dart:1059:5)
+    <asynchronous suspension>
+    #4      TestWidgetsFlutterBinding._createTestCompletionHandler.<anonymous closure> (package:flutter_test/src/binding.dart:814:12)
+    <asynchronous suspension>
+    
+    The test description was:
+      경기 완료 후 페이지 반영 — 역할: B
+    ═════════════════════════════════════════════════════════════════
+    
+    end of failure 1
+    
+    
+    
+
+▶ Round 3 / 5 — 08:38:11
+  ❌ FAIL (254s) — see /Users/yongju/WebProject2/match/app/ws_stress_results/20260519_083202/round_3.log
+    ── 실패 로그 tail ──
+      The test description was: 경기 완료 후 페이지 반영 — 역할: A
+    flutter:
+    flutter: 03:11 +0 -1: (tearDownAll)
+    flutter: 03:11 +1 -1: Some tests failed.
+    Failure Details:
+    Failure in method: 경기 완료 후 페이지 반영 — 역할: A
+    ══╡ EXCEPTION CAUGHT BY FLUTTER TEST FRAMEWORK ╞═════════════════
+    The following TimeoutException was thrown running a test:
+    폴링 조건이 180초 내에 충족되지 않았습니다.
+    
+    When the exception was thrown, this was the stack:
+    #0      ApiHelper.pollUntil (file:///Users/yongju/WebProject2/match/app/integration_test/helpers/api_helper.dart:411:5)
+    <asynchronous suspension>
+    #1      main.<anonymous closure> (file:///Users/yongju/WebProject2/match/app/integration_test/scenario_complete_test.dart:207:25)
+    <asynchronous suspension>
+    #2      testWidgets.<anonymous closure>.<anonymous closure> (package:flutter_test/src/widget_tester.dart:192:15)
+    <asynchronous suspension>
+    #3      TestWidgetsFlutterBinding._runTestBody (package:flutter_test/src/binding.dart:1059:5)
+    <asynchronous suspension>
+    #4      TestWidgetsFlutterBinding._createTestCompletionHandler.<anonymous closure> (package:flutter_test/src/binding.dart:814:12)
+    <asynchronous suspension>
+    
+    The test description was:
+      경기 완료 후 페이지 반영 — 역할: A
+    ═════════════════════════════════════════════════════════════════
+    
+    end of failure 1
+    
+    
+    
+
+▶ Round 4 / 5 — 08:42:25
+  ❌ FAIL (259s) — see /Users/yongju/WebProject2/match/app/ws_stress_results/20260519_083202/round_4.log
+    ── 실패 로그 tail ──
+      The test description was: 경기 완료 후 페이지 반영 — 역할: A
+    flutter:
+    flutter: 03:11 +0 -1: (tearDownAll)
+    flutter: 03:11 +1 -1: Some tests failed.
+    Failure Details:
+    Failure in method: 경기 완료 후 페이지 반영 — 역할: A
+    ══╡ EXCEPTION CAUGHT BY FLUTTER TEST FRAMEWORK ╞═════════════════
+    The following TimeoutException was thrown running a test:
+    폴링 조건이 180초 내에 충족되지 않았습니다.
+    
+    When the exception was thrown, this was the stack:
+    #0      ApiHelper.pollUntil (file:///Users/yongju/WebProject2/match/app/integration_test/helpers/api_helper.dart:411:5)
+    <asynchronous suspension>
+    #1      main.<anonymous closure> (file:///Users/yongju/WebProject2/match/app/integration_test/scenario_complete_test.dart:207:25)
+    <asynchronous suspension>
+    #2      testWidgets.<anonymous closure>.<anonymous closure> (package:flutter_test/src/widget_tester.dart:192:15)
+    <asynchronous suspension>
+    #3      TestWidgetsFlutterBinding._runTestBody (package:flutter_test/src/binding.dart:1059:5)
+    <asynchronous suspension>
+    #4      TestWidgetsFlutterBinding._createTestCompletionHandler.<anonymous closure> (package:flutter_test/src/binding.dart:814:12)
+    <asynchronous suspension>
+    
+    The test description was:
+      경기 완료 후 페이지 반영 — 역할: A
+    ═════════════════════════════════════════════════════════════════
+    
+    end of failure 1
+    
+    
+    
+
+▶ Round 5 / 5 — 08:46:44
+  ❌ FAIL (398s) — see /Users/yongju/WebProject2/match/app/ws_stress_results/20260519_083202/round_5.log
+    ── 실패 로그 tail ──
+      The test description was: 경기 완료 후 페이지 반영 — 역할: B
+    flutter:
+    flutter: 03:11 +0 -1: (tearDownAll)
+    flutter: 03:11 +1 -1: Some tests failed.
+    Failure Details:
+    Failure in method: 경기 완료 후 페이지 반영 — 역할: B
+    ══╡ EXCEPTION CAUGHT BY FLUTTER TEST FRAMEWORK ╞═════════════════
+    The following TimeoutException was thrown running a test:
+    폴링 조건이 180초 내에 충족되지 않았습니다.
+    
+    When the exception was thrown, this was the stack:
+    #0      ApiHelper.pollUntil (file:///Users/yongju/WebProject2/match/app/integration_test/helpers/api_helper.dart:411:5)
+    <asynchronous suspension>
+    #1      main.<anonymous closure> (file:///Users/yongju/WebProject2/match/app/integration_test/scenario_complete_test.dart:207:25)
+    <asynchronous suspension>
+    #2      testWidgets.<anonymous closure>.<anonymous closure> (package:flutter_test/src/widget_tester.dart:192:15)
+    <asynchronous suspension>
+    #3      TestWidgetsFlutterBinding._runTestBody (package:flutter_test/src/binding.dart:1059:5)
+    <asynchronous suspension>
+    #4      TestWidgetsFlutterBinding._createTestCompletionHandler.<anonymous closure> (package:flutter_test/src/binding.dart:814:12)
+    <asynchronous suspension>
+    
+    The test description was:
+      경기 완료 후 페이지 반영 — 역할: B
+    ═════════════════════════════════════════════════════════════════
+    
+    end of failure 1
+    
+    
+    
+
+==================================================
+  최종: 0 PASS / 5 FAIL / 5
+  실패 라운드: 1 2 3 4 5
+  end: 2026-05-19 08:53:22
+==================================================

@@ -23,6 +23,10 @@ const envSchema = z.object({
   KAKAO_REST_API_KEY: z.string().default('dev-kakao-key-placeholder'),
   KAKAO_CLIENT_SECRET: z.string().optional(),
 
+  // 네이버 OAuth — accessToken 으로 네이버 사용자 정보 조회 (Client ID/Secret 직접 사용 안 하지만, 토큰 검증에 사용)
+  NAVER_CLIENT_ID: z.string().default('dev-naver-client-id-placeholder'),
+  NAVER_CLIENT_SECRET: z.string().default('dev-naver-client-secret-placeholder'),
+
   // AWS S3 (로컬 개발 시 빈 값 허용 — 업로드 기능만 비활성)
   AWS_REGION: z.string().default('ap-northeast-2'),
   AWS_ACCESS_KEY_ID: z.string().default(''),
@@ -33,15 +37,16 @@ const envSchema = z.object({
   // Firebase (로컬 개발 시 빈 값 허용 — 푸시만 비활성)
   FIREBASE_SERVICE_ACCOUNT: z.string().default(''),
 
-  // 어드민
-  ADMIN_SECRET_KEY: z.string().default('dev-admin-secret-key-32chars-min'),
-
   // CORS
   CORS_ORIGIN: z.string().default('*'),
 
   // Rate Limit
   RATE_LIMIT_MAX: z.coerce.number().default(100),
   RATE_LIMIT_WINDOW_MS: z.coerce.number().default(60000),
+
+  // 네이버 지역 검색 API (로컬 개발 시 빈 값 허용 — 프록시 비활성)
+  NAVER_SEARCH_CLIENT_ID: z.string().default(''),
+  NAVER_SEARCH_CLIENT_SECRET: z.string().default(''),
 
   // Telegram 관리자 알림 (선택) — 토큰/Chat ID 둘 다 있어야 동작
   TELEGRAM_BOT_TOKEN: z.string().default(''),

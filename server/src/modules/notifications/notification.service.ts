@@ -49,6 +49,14 @@ const TYPE_TO_SETTING: Record<NotificationType, string> = {
   NOSHOW_REPORT_REJECTED: 'matchFound',
   NOSHOW_REPORT_INSUFFICIENT: 'matchFound',
   NOSHOW_BAN_PERMANENT: 'matchFound',
+  // 번개(오픈 매칭) 알림 — openRoom 카테고리
+  OPEN_ROOM_CREATED: 'openRoom',
+  OPEN_ROOM_MEMBER_JOINED: 'openRoom',
+  OPEN_ROOM_CLOSED: 'openRoom',
+  OPEN_ROOM_ENDED: 'openRoom',
+  OPEN_ROOM_KICKED: 'openRoom',
+  OPEN_ROOM_UPDATED: 'openRoom',
+  OPEN_ROOM_REMIND: 'openRoom',
 };
 
 export class NotificationService {

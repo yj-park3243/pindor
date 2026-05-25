@@ -12,6 +12,9 @@ export interface User {
   createdAt: string;
   updatedAt: string;
   lastLoginAt: string | null;
+  // 생년월일/성별
+  birthDate: string | null;
+  gender: 'MALE' | 'FEMALE' | null;
   // KCP 본인인증
   phoneNumber: string | null;
   realName: string | null;
@@ -20,6 +23,8 @@ export interface User {
   verifiedAt: string | null;
   // 디바이스 플랫폼 (X-Platform 헤더로 마지막 인증 요청 시점 기록)
   devicePlatform: 'IOS' | 'ANDROID' | null;
+  // 로그인 방식 — 서버에서 socialAccounts + firebaseUid 로 추정
+  loginProvider?: 'EMAIL' | 'KAKAO' | 'APPLE' | 'GOOGLE' | null;
   sportsProfiles?: SportsProfile[];
   socialAccounts?: SocialAccount[];
   pinActivities?: PinActivity[];
@@ -76,4 +81,10 @@ export interface UserListFilter {
   sportType?: SportType;
   tier?: Tier;
   dateRange?: [string, string];
+  isVerified?: boolean;
+  gender?: string;
+  devicePlatform?: string;
+  loginProvider?: string;
+  dateFrom?: string;
+  dateTo?: string;
 }

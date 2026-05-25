@@ -23,6 +23,10 @@ export const googleLoginSchema = z.object({
   idToken: z.string().min(1, 'idToken is required'),
 });
 
+export const naverLoginSchema = z.object({
+  accessToken: z.string().min(1, '네이버 액세스 토큰이 필요합니다.'),
+});
+
 // Firebase Auth 기반 이메일 스키마
 export const firebaseSignupSchema = z.object({
   idToken: z.string().min(1, 'Firebase ID 토큰이 필요합니다.'),
@@ -48,6 +52,7 @@ export const emailLoginSchema = z.object({
 export type KakaoLoginDto = z.infer<typeof kakaoLoginSchema>;
 export type AppleLoginDto = z.infer<typeof appleLoginSchema>;
 export type GoogleLoginDto = z.infer<typeof googleLoginSchema>;
+export type NaverLoginDto = z.infer<typeof naverLoginSchema>;
 export type FirebaseSignupDto = z.infer<typeof firebaseSignupSchema>;
 export type FirebaseLoginDto = z.infer<typeof firebaseLoginSchema>;
 export type EmailRegisterDto = z.infer<typeof emailRegisterSchema>;
@@ -91,5 +96,27 @@ export interface KakaoUserInfo {
     nickname?: string;
     profile_image?: string;
     thumbnail_image?: string;
+  };
+}
+
+// 네이버 API 응답 타입 — /v1/nid/me
+export interface NaverUserInfo {
+  resultcode: string; // '00' = 성공
+  message: string;
+  response: {
+    id: string;
+    email?: string;
+    nickname?: string;
+    name?: string;
+    profile_image?: string;
+    // 성별: F / M / U(미선택)
+    gender?: string;
+    // 생일: MM-DD
+    birthday?: string;
+    // 출생년도: YYYY
+    birthyear?: string;
+    // 휴대전화: 010-xxxx-xxxx
+    mobile?: string;
+    age?: string;
   };
 }

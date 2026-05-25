@@ -157,8 +157,20 @@ export function UserDetailPage() {
               <Descriptions.Item label="전화번호">
                 {user.phoneNumber || <Text type="secondary">없음</Text>}
               </Descriptions.Item>
+              <Descriptions.Item label="생년월일">
+                {user.birthDate ? dayjs(user.birthDate).format('YYYY-MM-DD') : <Text type="secondary">없음</Text>}
+              </Descriptions.Item>
+              <Descriptions.Item label="성별">
+                {user.gender === 'MALE' ? '남성' : user.gender === 'FEMALE' ? '여성' : <Text type="secondary">미지정</Text>}
+              </Descriptions.Item>
               <Descriptions.Item label="실명">
                 {user.realName || <Text type="secondary">없음</Text>}
+              </Descriptions.Item>
+              <Descriptions.Item label="플랫폼">
+                {user.devicePlatform === 'IOS' ? 'iOS' : user.devicePlatform === 'ANDROID' ? 'Android' : <Text type="secondary">미확인</Text>}
+              </Descriptions.Item>
+              <Descriptions.Item label="로그인 방식">
+                {user.loginProvider ?? <Text type="secondary">알 수 없음</Text>}
               </Descriptions.Item>
               <Descriptions.Item label="통신사">
                 {user.carrier || <Text type="secondary">없음</Text>}

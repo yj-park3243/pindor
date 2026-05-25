@@ -47,6 +47,16 @@ post_install do |installer|
     flutter_additional_ios_build_settings(target)
     target.build_configurations.each do |config|
       config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '13.0'
+      # Xcode 14+ 부터 bitcode deprecated — App Store 가 bitcode 포함 binary 를 거부
+      config.build_settings['ENABLE_BITCODE'] = 'NO'
     end
+  end
+
+  # vendored framework 의 bitcode 제거 — 일부 서드파티 SDK (NaverThirdPartyLogin 등)가
+  # bitcode 포함된 채로 배포돼 App Store 업로드 시 90482 에러로 거부된다.
+  Dir.glob("#{installer.sandbox.root}/**/*.framework").each do |framework_path|
+    binary = File.join(framework_path, File.basename(framework_path, '.framework'))
+    next unless File.exist?(binary)
+    system("xcrun bitcode_strip -r '#{binary}' -o '#{binary}' > /dev/null 2>&1")
   end
 end

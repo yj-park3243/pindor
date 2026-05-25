@@ -60,7 +60,10 @@ class _QuickMatchScreenState extends ConsumerState<QuickMatchScreen> {
       });
 
       if (mounted) {
-        unawaited(syncSocketConnection(ref));
+        // 화면 pop 직후에도 안전하도록 ProviderContainer 로 전달
+        unawaited(syncSocketConnection(
+          ProviderScope.containerOf(context, listen: false),
+        ));
         AppToast.success('즉시 매칭 요청이 등록되었습니다!');
         context.go(AppRoutes.matchList);
       }

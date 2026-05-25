@@ -1,0 +1,45 @@
+==================================================
+  WS Stress — staging × 1 rounds
+  start: 2026-05-19 07:26:42
+  results: /Users/yongju/WebProject2/match/app/ws_stress_results/20260519_072642
+==================================================
+
+▶ Round 1 / 1 — 07:26:42
+  ❌ FAIL (161s) — see /Users/yongju/WebProject2/match/app/ws_stress_results/20260519_072642/round_1.log
+    ── 실패 로그 tail ──
+    flutter: 01:01 +0 -1: (tearDownAll)
+    flutter: 01:01 +1 -1: Some tests failed.
+    Failure Details:
+    Failure in method: 경기 완료 후 페이지 반영 — 역할: A
+    ══╡ EXCEPTION CAUGHT BY FLUTTER TEST FRAMEWORK ╞═════════════════
+    The following TestFailure was thrown running a test:
+    Expected: <true>
+      Actual: <false>
+    앱 기동 실패
+    
+    When the exception was thrown, this was the stack:
+    #4      main.<anonymous closure> (file:///Users/yongju/WebProject2/match/app/integration_test/scenario_complete_test.dart:193:7)
+    <asynchronous suspension>
+    #5      testWidgets.<anonymous closure>.<anonymous closure> (package:flutter_test/src/widget_tester.dart:192:15)
+    <asynchronous suspension>
+    #6      TestWidgetsFlutterBinding._runTestBody (package:flutter_test/src/binding.dart:1059:5)
+    <asynchronous suspension>
+    #7      TestWidgetsFlutterBinding._createTestCompletionHandler.<anonymous closure> (package:flutter_test/src/binding.dart:814:12)
+    <asynchronous suspension>
+    
+    This was caught by the test expectation on the following line:
+      file:///Users/yongju/WebProject2/match/app/integration_test/scenario_complete_test.dart line 193
+    The test description was:
+      경기 완료 후 페이지 반영 — 역할: A
+    ═════════════════════════════════════════════════════════════════
+    
+    end of failure 1
+    
+    
+    
+
+==================================================
+  최종: 0 PASS / 1 FAIL / 1
+  실패 라운드: 1
+  end: 2026-05-19 07:29:23
+==================================================

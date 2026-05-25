@@ -1,5 +1,6 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show MissingPluginException;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -21,6 +22,7 @@ import '../../widgets/map/sport_marker.dart';
 import '../../widgets/common/loading_indicator.dart';
 import '../../widgets/common/fullscreen_image_viewer.dart';
 import '../../widgets/common/safe_bottom_sheet.dart';
+import '../../widgets/map/pin_search_sheet.dart';
 
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:convert';
@@ -1107,6 +1109,13 @@ class _PinMapSelectionPageState extends ConsumerState<_PinMapSelectionPage> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _initLocation());
   }
 
+  @override
+  void dispose() {
+    // native view 사라진 뒤 stale controller 호출 방지 (MissingPluginException)
+    _mapController = null;
+    super.dispose();
+  }
+
   Future<void> _initLocation() async {
     setState(() => _isLocating = true);
     try {
@@ -1182,8 +1191,13 @@ class _PinMapSelectionPageState extends ConsumerState<_PinMapSelectionPage> {
     );
 
     if (!mounted || _mapController == null) return;
-    _mapController!.clearOverlays();
-    _mapController!.addOverlayAll(markers);
+    // native view dispose race로 MissingPluginException 가능 — 무해하게 흡수
+    try {
+      _mapController!.clearOverlays();
+      _mapController!.addOverlayAll(markers);
+    } on MissingPluginException catch (_) {
+      return;
+    }
     _lastPins = pins;
   }
 
@@ -1196,6 +1210,23 @@ class _PinMapSelectionPageState extends ConsumerState<_PinMapSelectionPage> {
       ),
     );
     if (_lastPins != null) _addPinMarkers(_lastPins!);
+  }
+
+  void _showSearchSheet() {
+    final pins = ref.read(allPinsProvider).valueOrNull ?? const <Pin>[];
+    showAppBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetCtx) => PinSearchSheet(
+        allPins: pins,
+        userLocation: _currentLocation,
+        onPinSelected: (pin) {
+          Navigator.of(sheetCtx).pop();
+          _onPinTap(pin);
+        },
+      ),
+    );
   }
 
   void _confirm() {
@@ -1228,9 +1259,33 @@ class _PinMapSelectionPageState extends ConsumerState<_PinMapSelectionPage> {
       body: Column(
         children: [
           Padding(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+            child: GestureDetector(
+              onTap: _showSearchSheet,
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF2A2A2A),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Row(
+                  children: [
+                    Icon(Icons.search_rounded,
+                        color: AppTheme.textSecondary, size: 20),
+                    SizedBox(width: 8),
+                    Text('핀 이름으로 검색',
+                        style: TextStyle(
+                            color: AppTheme.textDisabled, fontSize: 14)),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          Padding(
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
             child: Text(
-              '지도에서 핀을 탭하여 선택하세요',
+              '지도에서 핀을 탭하거나 검색해서 선택하세요',
               style: TextStyle(fontSize: 13, color: AppTheme.textSecondary),
             ),
           ),

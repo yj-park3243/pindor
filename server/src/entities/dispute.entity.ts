@@ -6,9 +6,11 @@ import {
   UpdateDateColumn,
   ManyToOne,
   JoinColumn,
+  Unique,
 } from 'typeorm';
 
 @Entity('disputes')
+@Unique('uq_disputes_match_reporter', ['matchId', 'reporterId'])
 export class Dispute {
   @PrimaryGeneratedColumn('uuid')
   id!: string;

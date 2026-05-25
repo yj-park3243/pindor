@@ -4,16 +4,19 @@ import {
   kakaoLoginSchema,
   googleLoginSchema,
   appleLoginSchema,
+  naverLoginSchema,
   refreshTokenSchema,
   logoutSchema,
   type KakaoLoginDto,
   type GoogleLoginDto,
   type AppleLoginDto,
+  type NaverLoginDto,
   type RefreshTokenDto,
   type LogoutDto,
 } from './auth.schema.js';
 import { AppDataSource } from '../../config/database.js';
 import { AppError, ErrorCode } from '../../shared/errors/app-error.js';
+import { env } from '../../config/env.js';
 import { authRateLimitConfig } from '../../shared/middleware/rate-limit.js';
 
 export async function authRoutes(fastify: FastifyInstance): Promise<void> {
@@ -39,6 +42,34 @@ export async function authRoutes(fastify: FastifyInstance): Promise<void> {
     async (request: FastifyRequest<{ Body: KakaoLoginDto }>, reply: FastifyReply) => {
       const dto = kakaoLoginSchema.parse(request.body);
       const result = await authService.kakaoLogin(dto);
+
+      return reply.status(200).send({
+        success: true,
+        data: result,
+      });
+    },
+  );
+
+  // ─── POST /auth/naver ───
+  fastify.post(
+    '/auth/naver',
+    {
+      ...authRateLimitConfig,
+      schema: {
+        tags: ['Auth'],
+        summary: '네이버 소셜 로그인',
+        body: {
+          type: 'object',
+          required: ['accessToken'],
+          properties: {
+            accessToken: { type: 'string' },
+          },
+        },
+      },
+    },
+    async (request: FastifyRequest<{ Body: NaverLoginDto }>, reply: FastifyReply) => {
+      const dto = naverLoginSchema.parse(request.body);
+      const result = await authService.naverLogin(dto);
 
       return reply.status(200).send({
         success: true,
@@ -131,6 +162,32 @@ export async function authRoutes(fastify: FastifyInstance): Promise<void> {
         success: true,
         data: tokens,
       });
+    },
+  );
+
+  // ─── POST /auth/dev/email-login (DEV ONLY) ───
+  // Firebase 우회 — 이메일만으로 즉시 토큰 발급. NODE_ENV='production'이면 404.
+  fastify.post(
+    '/auth/dev/email-login',
+    {
+      schema: {
+        tags: ['Auth'],
+        summary: '[DEV] 이메일 즉시 로그인 (Firebase 우회)',
+        body: {
+          type: 'object',
+          required: ['email'],
+          properties: { email: { type: 'string' } },
+        },
+      },
+    },
+    async (request: FastifyRequest<{ Body: { email: string } }>, reply: FastifyReply) => {
+      // 다중 가드 — NODE_ENV + DATABASE_URL이 rds.amazonaws.com(=운영)이면 무조건 차단
+      const isProd = env.NODE_ENV === 'production' || env.DATABASE_URL.includes('rds.amazonaws.com');
+      if (isProd) {
+        return reply.status(404).send({ success: false, error: { code: 'NOT_FOUND' } });
+      }
+      const result = await authService.devLoginByEmail(request.body.email);
+      return reply.status(200).send({ success: true, data: result });
     },
   );
 

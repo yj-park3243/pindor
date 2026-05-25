@@ -49,6 +49,10 @@ class SocketService {
   final _matchMetUpdatedController =
       StreamController<Map<String, dynamic>>.broadcast();
 
+  // 매칭 룸 이벤트 스트림 컨트롤러 (OPEN_ROOM_* 이벤트)
+  final _openRoomEventController =
+      StreamController<Map<String, dynamic>>.broadcast();
+
   // ─── 스트림 공개 인터페이스 ───
   Stream<Map<String, dynamic>> get onNotification =>
       _notificationController.stream;
@@ -83,6 +87,11 @@ class SocketService {
   /// 우리 만났어요 confirm 변경 이벤트 스트림 (match:{matchId} 룸 기반)
   Stream<Map<String, dynamic>> get onMatchMetUpdated =>
       _matchMetUpdatedController.stream;
+
+  /// 매칭 룸 상태 변경 이벤트 스트림 (OPEN_ROOM_* 이벤트 통합)
+  /// payload에 '_type' 키로 이벤트 종류가 포함됨
+  Stream<Map<String, dynamic>> get onOpenRoomEvent =>
+      _openRoomEventController.stream;
 
   bool get isConnected => _isConnected;
   String? get activeRoomId => _activeRoomId;
@@ -146,7 +155,14 @@ class SocketService {
       ..off('MATCH_STATUS_CHANGED')
       ..off('MATCH_MET_UPDATED')
       ..off('ROOM_JOINED')
-      ..off('ERROR');
+      ..off('ERROR')
+      ..off('OPEN_ROOM_MEMBER_JOINED')
+      ..off('OPEN_ROOM_MEMBER_LEFT')
+      ..off('OPEN_ROOM_KICKED')
+      ..off('OPEN_ROOM_UPDATED')
+      ..off('OPEN_ROOM_CLOSED')
+      ..off('OPEN_ROOM_ENDED')
+      ..off('OPEN_ROOM_CANCELLED');
 
     _socket!
       ..onConnect((_) {
@@ -261,6 +277,24 @@ class SocketService {
       ..on('ERROR', (data) {
         debugPrint('[Socket] 서버 에러: $data');
       });
+
+    // 매칭 룸 이벤트 등록 (OPEN_ROOM_*)
+    for (final eventName in const [
+      'OPEN_ROOM_MEMBER_JOINED',
+      'OPEN_ROOM_MEMBER_LEFT',
+      'OPEN_ROOM_KICKED',
+      'OPEN_ROOM_UPDATED',
+      'OPEN_ROOM_CLOSED',
+      'OPEN_ROOM_ENDED',
+      'OPEN_ROOM_CANCELLED',
+    ]) {
+      _socket!.on(eventName, (data) {
+        final parsed = Map<String, dynamic>.from(data as Map);
+        parsed['_type'] = eventName;
+        _openRoomEventController.add(parsed);
+        debugPrint('[Socket] $eventName: ${parsed['openRoomId']}');
+      });
+    }
   }
 
   /// 채팅방 입장
@@ -336,6 +370,40 @@ class SocketService {
       return await completer.future.timeout(const Duration(seconds: 4));
     } on TimeoutException {
       debugPrint('[Socket] SEND_MESSAGE ACK 타임아웃 — 좀비 연결 의심 → HTTP 폴백');
+      return false;
+    }
+  }
+
+  /// 오픈 매칭 룸(매칭 룸) 채팅 메시지 전송 — `SEND_OPEN_ROOM_MESSAGE` 이벤트
+  /// payload: { openRoomId, content, messageType?, extraData? }
+  /// ACK: { ok: boolean, id?: string }
+  Future<bool> sendOpenRoomMessage(
+    String openRoomId,
+    String content, {
+    String type = 'TEXT',
+    Map<String, dynamic>? extraData,
+  }) async {
+    if (!_isConnected || _socket == null) {
+      debugPrint('[Socket] 연결 안됨 - 오픈 룸 메시지 전송 실패');
+      throw SocketNotConnectedException();
+    }
+    final payload = <String, dynamic>{
+      'openRoomId': openRoomId,
+      'content': content,
+      'messageType': type,
+    };
+    if (extraData != null) {
+      payload['extraData'] = extraData;
+    }
+    final completer = Completer<bool>();
+    _socket!.emitWithAck('SEND_OPEN_ROOM_MESSAGE', payload, ack: (res) {
+      if (completer.isCompleted) return;
+      completer.complete(res is Map && res['ok'] == true);
+    });
+    try {
+      return await completer.future.timeout(const Duration(seconds: 4));
+    } on TimeoutException {
+      debugPrint('[Socket] SEND_OPEN_ROOM_MESSAGE ACK 타임아웃');
       return false;
     }
   }
@@ -445,6 +513,14 @@ class SocketService {
     _socket!.emit('MARK_READ', {'roomId': roomId});
   }
 
+  /// 오픈 매칭 룸 읽음 처리 전송
+  /// open_room_members.last_read_at = now() 갱신
+  void markOpenRoomRead(String openRoomId) {
+    if (!_isConnected) return;
+    _socket!.emit('MARK_READ_OPEN_ROOM', {'openRoomId': openRoomId});
+    debugPrint('[Socket] MARK_READ_OPEN_ROOM: $openRoomId');
+  }
+
   /// 리소스 정리
   void dispose() {
     _activeMatchRequestRooms.clear();
@@ -457,6 +533,27 @@ class SocketService {
     _messagesReadController.close();
     _matchFoundController.close();
     _matchStatusChangedController.close();
+    _openRoomEventController.close();
+  }
+
+  // ─── 오픈 룸 소켓 입장/퇴장 ───
+
+  final Set<String> _activeOpenRooms = {};
+
+  /// 오픈 룸 상태 이벤트 수신 시작 (JOIN_OPEN_ROOM)
+  void joinOpenRoom(String openRoomId) {
+    _activeOpenRooms.add(openRoomId);
+    if (!_isConnected) return;
+    _socket?.emit('JOIN_OPEN_ROOM', {'openRoomId': openRoomId});
+    debugPrint('[Socket] 오픈 룸 입장: $openRoomId');
+  }
+
+  /// 오픈 룸 상태 이벤트 수신 해제 (LEAVE_OPEN_ROOM)
+  void leaveOpenRoom(String openRoomId) {
+    _activeOpenRooms.remove(openRoomId);
+    if (!_isConnected) return;
+    _socket?.emit('LEAVE_OPEN_ROOM', {'openRoomId': openRoomId});
+    debugPrint('[Socket] 오픈 룸 퇴장: $openRoomId');
   }
 }
 

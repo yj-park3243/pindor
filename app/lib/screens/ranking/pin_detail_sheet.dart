@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../config/theme.dart';
+import '../../core/auth/verification_gate.dart';
 import '../../models/pin.dart';
 import '../../providers/ranking_provider.dart';
 import '../../providers/sport_preference_provider.dart';
@@ -151,7 +152,11 @@ class _PinDetailSheetState extends ConsumerState<PinDetailSheet> {
                   subtitle: '점수 반영',
                   color: AppTheme.primaryColor,
                   filled: true,
-                  onTap: () {
+                  onTap: () async {
+                    if (!await ensurePhoneVerified(context, ref) ||
+                        !context.mounted) {
+                      return;
+                    }
                     final router = GoRouter.of(context);
                     Navigator.pop(context);
                     router.push('/matches/create?pinId=${widget.pin.id}&pinName=${Uri.encodeComponent(widget.pin.name)}&sportType=$_selectedSport');
@@ -166,7 +171,11 @@ class _PinDetailSheetState extends ConsumerState<PinDetailSheet> {
                   subtitle: '부담없이',
                   color: Colors.orange.shade700,
                   filled: false,
-                  onTap: () {
+                  onTap: () async {
+                    if (!await ensurePhoneVerified(context, ref) ||
+                        !context.mounted) {
+                      return;
+                    }
                     final router = GoRouter.of(context);
                     Navigator.pop(context);
                     router.push('/matches/create?pinId=${widget.pin.id}&pinName=${Uri.encodeComponent(widget.pin.name)}&sportType=$_selectedSport&casual=true');

@@ -3,8 +3,8 @@ import 'dart:io';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
-import 'package:confirm_dialog/confirm_dialog.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/widgets/app_dialog.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../config/theme.dart';
@@ -297,179 +297,60 @@ class _NoshowReportSheetState extends ConsumerState<_NoshowReportSheet> {
   }
 }
 
-/// 유저 차단 확인 바텀시트
+/// 유저 차단 확인 다이얼로그
 void _showBlockConfirmDialog(
     BuildContext context, WidgetRef ref, String opponentId, String opponentNickname) {
-  showAppCardSheet(
-    context: context,
-    backgroundColor: AppTheme.cardDark,
-    builder: (ctx) => Padding(
-      padding: const EdgeInsets.fromLTRB(24, 24, 24, 20),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 56,
-            height: 56,
-            decoration: BoxDecoration(
-              color: Colors.red.withOpacity(0.1),
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(Icons.block, color: Colors.red, size: 28),
-          ),
-          const SizedBox(height: 16),
-          const Text(
-            '유저 차단',
-            style: TextStyle(
-              fontSize: 17,
-              fontWeight: FontWeight.w700,
-              color: Colors.white,
-            ),
-          ),
-          const SizedBox(height: 8),
-          const Text(
-            '차단하면 해당 유저와 더 이상 매칭되지 않습니다.\n차단하시겠습니까?',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 13,
-              color: Color(0xFF9CA3AF),
-              height: 1.6,
-            ),
-          ),
-          const SizedBox(height: 28),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: () => Navigator.pop(ctx),
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    side: const BorderSide(color: AppTheme.borderColor),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12)),
-                  ),
-                  child: const Text(
-                    '취소',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      color: Color(0xFF9CA3AF),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: ElevatedButton(
-                  onPressed: () async {
-                    Navigator.pop(ctx);
-                    try {
-                      await ref.read(blockRepositoryProvider).blockUser(opponentId);
-                      if (context.mounted) {
-                        AppToast.success('차단되었습니다.');
-                      }
-                    } catch (e) {
-                      if (context.mounted) {
-                        AppToast.error(extractErrorMessage(e, '차단에 실패했습니다.'));
-                      }
-                    }
-                  },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.red,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12)),
-                    elevation: 0,
-                  ),
-                  child: const Text(
-                    '차단하기',
-                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    ),
-  );
+  () async {
+    final ok = await AppDialog.confirm(
+      context,
+      title: '유저 차단',
+      desc: '차단하면 해당 유저와 더 이상 매칭되지 않습니다.\n차단하시겠습니까?',
+      okLabel: '차단하기',
+      type: DialogType.warning,
+      okColor: Colors.red,
+    );
+    if (!ok || !context.mounted) return;
+    try {
+      await ref.read(blockRepositoryProvider).blockUser(opponentId);
+      if (context.mounted) {
+        AppToast.success('차단되었습니다.');
+      }
+    } catch (e) {
+      if (context.mounted) {
+        AppToast.error(extractErrorMessage(e, '차단에 실패했습니다.'));
+      }
+    }
+  }();
 }
 
-/// 경기 포기 확인 바텀시트
+/// 경기 포기 확인 다이얼로그
 void _showForfeitConfirmDialog(
     BuildContext context, WidgetRef ref, String matchId) {
-  showAppCardSheet(
-    context: context,
-    backgroundColor: AppTheme.cardDark,
-    builder: (ctx) => Padding(
-      padding: const EdgeInsets.fromLTRB(24, 24, 24, 20),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 56, height: 56,
-            decoration: BoxDecoration(color: Colors.orange.withOpacity(0.1), shape: BoxShape.circle),
-            child: const Icon(Icons.flag_rounded, color: Colors.orange, size: 28),
-          ),
-          const SizedBox(height: 16),
-          const Text('경기 포기', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: Colors.white)),
-          const SizedBox(height: 8),
-          const Text(
-            '포기하면 본인의 패배로 기록됩니다.\n점수가 하락할 수 있습니다. 정말 포기하시겠습니까?',
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 13, color: Color(0xFF9CA3AF), height: 1.6),
-          ),
-          const SizedBox(height: 28),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: () => Navigator.pop(ctx),
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    side: const BorderSide(color: AppTheme.borderColor),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  ),
-                  child: const Text('취소', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: Color(0xFF9CA3AF))),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: ElevatedButton(
-                  onPressed: () async {
-                    Navigator.pop(ctx);
-                    try {
-                      await ref.read(matchingRepositoryProvider).forfeitMatch(matchId);
-                      if (context.mounted) {
-                        AppToast.info('경기를 포기했습니다. 패배로 기록됩니다.');
-                        ref.invalidate(matchListProvider(null));
-                        // 포기 직후 본인 점수 즉시 갱신 (소켓 이벤트 도착 전 stale 방지)
-                        ref.invalidate(sportsProfilesProvider);
-                        context.go('/matches');
-                      }
-                    } catch (e) {
-                      if (context.mounted) {
-                        AppToast.error(extractErrorMessage(e, '포기 처리에 실패했습니다.'));
-                      }
-                    }
-                  },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.orange,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    elevation: 0,
-                  ),
-                  child: const Text('포기하기', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    ),
-  );
+  () async {
+    final ok = await AppDialog.confirm(
+      context,
+      title: '경기 포기',
+      desc: '포기하면 본인의 패배로 기록됩니다.\n점수가 하락할 수 있습니다. 정말 포기하시겠습니까?',
+      okLabel: '포기하기',
+      type: DialogType.warning,
+      okColor: Colors.orange,
+    );
+    if (!ok || !context.mounted) return;
+    try {
+      await ref.read(matchingRepositoryProvider).forfeitMatch(matchId);
+      if (context.mounted) {
+        AppToast.info('경기를 포기했습니다. 패배로 기록됩니다.');
+        ref.invalidate(matchListProvider(null));
+        // 포기 직후 본인 점수 즉시 갱신 (소켓 이벤트 도착 전 stale 방지)
+        ref.invalidate(sportsProfilesProvider);
+        context.go('/matches');
+      }
+    } catch (e) {
+      if (context.mounted) {
+        AppToast.error(extractErrorMessage(e, '포기 처리에 실패했습니다.'));
+      }
+    }
+  }();
 }
 
 /// 매칭 상태에 따라 적절한 탭으로 뒤로가기
@@ -1654,16 +1535,12 @@ class _ChatPlusMainActionState extends ConsumerState<_ChatPlusMainAction> {
   bool _submittingMet = false;
 
   Future<void> _confirmMet() async {
-    final confirmed = await confirm(
+    final confirmed = await AppDialog.confirm(
       context,
-      title: const Text("우리 만났어요", style: TextStyle(color: Colors.white)),
-      content: const Text(
-        "한 번 누르면 취소할 수 없습니다. 정말 상대를 만나셨나요?",
-        style: TextStyle(color: Colors.white70),
-      ),
-      textOK: const Text("만났어요",
-          key: Key('match_detail_confirm_met_dialog_ok')),
-      textCancel: const Text("취소"),
+      title: '우리 만났어요',
+      desc: '한 번 누르면 취소할 수 없습니다. 정말 상대를 만나셨나요?',
+      okLabel: '만났어요',
+      type: DialogType.warning,
     );
     if (!confirmed || !mounted) return;
 

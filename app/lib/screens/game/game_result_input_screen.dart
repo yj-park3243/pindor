@@ -39,6 +39,9 @@ class _GameResultInputScreenState extends ConsumerState<GameResultInputScreen> {
   /// 게임 참가자 프로필 ID (서버에서 로드)
   String? _myProfileId;
   String? _opponentProfileId;
+
+  /// 이 게임이 속한 매칭 ID — 결과 제출 후 매칭 상세로 돌아갈 때 사용
+  String? _matchId;
   bool _isLoadingGame = true;
 
   @override
@@ -56,6 +59,7 @@ class _GameResultInputScreenState extends ConsumerState<GameResultInputScreen> {
 
       if (mounted) {
         setState(() {
+          _matchId = game.matchId;
           // 현재 사용자가 requester인지 opponent인지 판별
           if (currentUserId != null &&
               game.requesterUserId == currentUserId) {
@@ -151,7 +155,12 @@ class _GameResultInputScreenState extends ConsumerState<GameResultInputScreen> {
       }
 
       if (mounted) {
-        context.go('/games/${widget.gameId}/confirm');
+        // 결과 제출 후 매칭 상세 화면으로 이동
+        if (_matchId != null && _matchId!.isNotEmpty) {
+          context.go('/matches/${_matchId}');
+        } else {
+          context.go('/matches');
+        }
       }
     } catch (e, st) {
       try {

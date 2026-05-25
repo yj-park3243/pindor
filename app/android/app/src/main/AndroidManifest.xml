@@ -41,6 +41,34 @@
                     android:scheme="spots"
                     android:host="kcp-cert" />
             </intent-filter>
+
+            <!-- 네이버 로그인 콜백 (naverlogin://) -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="naverlogin" />
+            </intent-filter>
+        </activity>
+
+        <!-- 카카오 로그인 콜백 (카카오톡 앱 ↔ 본 앱 리다이렉트) -->
+        <!-- 카카오 로그인 콜백 처리 Activity.
+             kakao_flutter_sdk_common 1.10.0 에서 클래스명이
+             com.kakao.sdk.auth.AuthCodeHandlerActivity (X) →
+             com.kakao.sdk.flutter.AuthCodeCustomTabsActivity (O) 로 바뀜.
+             잘못된 이름으로 등록하면 카카오 콜백 시 ClassNotFoundException 으로
+             앱이 즉시 크래시한다. -->
+        <activity
+            android:name="com.kakao.sdk.flutter.AuthCodeCustomTabsActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <!-- Redirect URI: "kakao{NATIVE_APP_KEY}://oauth" -->
+                <data android:scheme="kakaod67076b33ec114e32aa44cb57e03412a"
+                    android:host="oauth" />
+            </intent-filter>
         </activity>
 
         <!-- FCM 알림 수신 서비스 -->
@@ -100,5 +128,9 @@
         <package android:name="com.ktshow.cs"/>
         <!-- PASS 통합 인증 -->
         <package android:name="com.lumensoft.touchenappfree"/>
+        <!-- 카카오톡 앱 (Android 11+ 패키지 가시성) -->
+        <package android:name="com.kakao.talk"/>
+        <!-- 네이버 앱 (Android 11+ 패키지 가시성) -->
+        <package android:name="com.nhn.android.search"/>
     </queries>
 </manifest>

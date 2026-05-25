@@ -5,6 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:sign_in_with_apple/sign_in_with_apple.dart';
+import 'package:kakao_flutter_sdk_user/kakao_flutter_sdk_user.dart' hide User;
+// import 'package:flutter_naver_login/flutter_naver_login.dart';  // 임시 비활성화 — 매칭 룸 테스트 위해
+import '../core/auth/last_login_store.dart';
 import '../core/network/api_client.dart';
 import '../core/network/socket_service.dart';
 import '../core/storage/secure_storage.dart';
@@ -70,10 +73,11 @@ class AuthNotifier extends AsyncNotifier<AuthState> {
       final repo = ref.read(userRepositoryProvider);
       final user = await repo.getMe();
 
-      // 가입 단계 판단: 본인인증 미완료 or 온보딩 단계 미완료(setupStep<4) → isNewUser 유지.
+      // 가입 단계 판단: 온보딩 단계 미완료(setupStep<4)면 isNewUser 유지.
       // 닉네임은 가입 시 서버가 자동 생성하므로 판단 근거가 못 된다 — setupStep 으로 판단한다.
+      // 본인인증(isVerified)은 가입 단계와 분리 — 인증은 나중에 온디맨드로 진행한다.
       final isVerified = user?.isVerified ?? false;
-      final isSetupIncomplete = !isVerified || (user?.setupStep ?? 0) < 4;
+      final isSetupIncomplete = (user?.setupStep ?? 0) < 4;
 
       return AuthState(
         isAuthenticated: true,
@@ -145,20 +149,27 @@ class AuthNotifier extends AsyncNotifier<AuthState> {
     final previousState = state;
     state = const AsyncLoading();
     try {
-      // 1. Firebase Auth로 로그인
-      final credential = await fb.FirebaseAuth.instance
-          .signInWithEmailAndPassword(email: email, password: password);
+      // [DEV 우회] @test.com 이메일은 Firebase 건너뛰고 서버 dev 라우트 직접 호출
+      // — 매칭 룸 E2E 테스트 자동화용. 운영에서는 서버가 404 반환하므로 안전.
+      final response = (email.endsWith('@test.com'))
+          ? await _api.post('/auth/dev/email-login', body: {'email': email})
+          : await () async {
+              // 1. Firebase Auth로 로그인
+              final credential = await fb.FirebaseAuth.instance
+                  .signInWithEmailAndPassword(email: email, password: password);
 
-      final idToken = await credential.user?.getIdToken();
-      if (idToken == null) throw Exception('Firebase ID 토큰을 가져올 수 없습니다.');
+              final idToken = await credential.user?.getIdToken();
+              if (idToken == null) throw Exception('Firebase ID 토큰을 가져올 수 없습니다.');
 
-      // 2. 서버에 전달
-      final response = await _api.post(
-        '/auth/firebase/login',
-        body: {'idToken': idToken},
-      );
+              // 2. 서버에 전달
+              return await _api.post(
+                '/auth/firebase/login',
+                body: {'idToken': idToken},
+              );
+            }();
 
       await _handleAuthResponse(response, isNewUser: false);
+      await LastLoginStore.save(LastLoginStore.email);
     } on fb.FirebaseAuthException catch (e) {
       state = previousState;
       rethrow;
@@ -219,10 +230,24 @@ class AuthNotifier extends AsyncNotifier<AuthState> {
     ));
   }
 
-  /// 카카오 로그인
-  Future<void> loginWithKakao(String kakaoAccessToken) async {
+  /// 카카오 로그인 — SDK 로 토큰 발급 후 서버 인증.
+  /// 카카오톡 앱 설치돼 있으면 그쪽으로, 아니면 카카오계정 웹 로그인으로.
+  Future<void> loginWithKakao() async {
     state = const AsyncLoading();
     state = await AsyncValue.guard(() async {
+      OAuthToken token;
+      if (await isKakaoTalkInstalled()) {
+        try {
+          token = await UserApi.instance.loginWithKakaoTalk();
+        } catch (_) {
+          // 카카오톡 로그인 실패(취소 등) 시 카카오계정 웹 로그인으로 폴백
+          token = await UserApi.instance.loginWithKakaoAccount();
+        }
+      } else {
+        token = await UserApi.instance.loginWithKakaoAccount();
+      }
+      final kakaoAccessToken = token.accessToken;
+
       final response = await _api.post(
         '/auth/kakao',
         body: {'accessToken': kakaoAccessToken},
@@ -270,6 +295,17 @@ class AuthNotifier extends AsyncNotifier<AuthState> {
         isVerified: isVerified,
       );
     });
+  }
+
+  /// 네이버 로그인 — SDK 로 토큰 발급 후 서버 인증.
+  /// [임시] flutter_naver_login 1.8.0이 Flutter v1 embedding 사용 → 매칭 룸 테스트 위해 일시 비활성화.
+  /// 1.3.11 작업에서 패키지 v2 마이그레이션 또는 대체 패키지 적용 시 복원.
+  Future<void> loginWithNaver() async {
+    state = const AsyncLoading();
+    state = AsyncValue.error(
+      Exception('네이버 로그인은 일시적으로 사용할 수 없습니다'),
+      StackTrace.current,
+    );
   }
 
   /// Google 로그인
@@ -331,6 +367,7 @@ class AuthNotifier extends AsyncNotifier<AuthState> {
         isNewUser: isNewUser,
         isVerified: isVerified,
       ));
+      await LastLoginStore.save(LastLoginStore.google);
     } catch (e, st) {
       state = previousState;
       rethrow;
@@ -413,6 +450,7 @@ class AuthNotifier extends AsyncNotifier<AuthState> {
         isNewUser: isNewUser,
         isVerified: isVerified,
       ));
+      await LastLoginStore.save(LastLoginStore.apple);
       print('[Apple] 로그인 완료 → 라우팅 결정 (isNewUser=$isNewUser, isVerified=$isVerified)');
       return (isNewUser: isNewUser, isVerified: isVerified);
     } on SignInWithAppleAuthorizationException catch (e) {
@@ -436,7 +474,7 @@ class AuthNotifier extends AsyncNotifier<AuthState> {
       final user = await repo.getMe();
       if (user != null) {
         final isVerified = user.isVerified;
-        final isSetupIncomplete = !isVerified || user.setupStep < 4;
+        final isSetupIncomplete = user.setupStep < 4;
         state = AsyncData(state.requireValue.copyWith(
           user: user,
           isNewUser: isSetupIncomplete,
@@ -464,7 +502,7 @@ class AuthNotifier extends AsyncNotifier<AuthState> {
 
     state = AsyncData(current.copyWith(
       user: user.copyWith(setupStep: step),
-      isNewUser: !current.isVerified || step < 4,
+      isNewUser: step < 4,
     ));
   }
 
@@ -501,8 +539,11 @@ class AuthNotifier extends AsyncNotifier<AuthState> {
       await ref.read(appDatabaseProvider).clearAll();
 
       // SharedPreferences 정리 (종목/핀 설정 등)
+      // — 단, 마지막 로그인 수단은 로그아웃 후에도 "최근 로그인" 배지 표시를 위해 보존
+      final lastLogin = await LastLoginStore.read();
       final prefs = await SharedPreferences.getInstance();
       await prefs.clear();
+      if (lastLogin != null) await LastLoginStore.save(lastLogin);
 
       state = const AsyncData(AuthState.unauthenticated);
     } finally {
@@ -540,24 +581,30 @@ class AuthNotifier extends AsyncNotifier<AuthState> {
   }
 
   /// KCP 본인인증 완료 후 상태 업데이트
-  void completeVerification({
+  Future<void> completeVerification({
     required String accessToken,
     required String refreshToken,
     required Map<String, dynamic> userData,
     required bool isNewUser,
-  }) {
+  }) async {
     final currentState = state.valueOrNull;
     if (currentState == null) return;
 
-    _storage.saveTokens(
+    final verifiedUserId = userData['id'] as String;
+    await _storage.saveTokens(
       accessToken: accessToken,
       refreshToken: refreshToken,
-      userId: userData['id'] as String,
+      userId: verifiedUserId,
     );
 
-    final updatedUser = currentState.user?.copyWith(isVerified: true) ??
+    // 계정 병합이 일어나면 userData 는 통합된 기존 계정(A) 정보다.
+    // 현재 user(B)와 id가 다르면 기존 user를 재사용하지 않고 새로 구성한다.
+    final isSameUser = currentState.user?.id == verifiedUserId;
+    final updatedUser = (isSameUser
+            ? currentState.user?.copyWith(isVerified: true)
+            : null) ??
         User(
-          id: userData['id'] as String,
+          id: verifiedUserId,
           nickname: userData['nickname'] as String? ?? '',
           status: 'ACTIVE',
           createdAt: DateTime.now(),

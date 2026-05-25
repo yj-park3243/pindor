@@ -7,7 +7,6 @@ import '../../config/theme.dart';
 import '../../providers/auth_provider.dart';
 import '../../widgets/common/app_toast.dart';
 import '../../core/network/api_client.dart';
-import '../../core/version/version_check_service.dart';
 
 /// 이메일 회원가입 화면 (Firebase Auth 기반)
 class EmailSignupScreen extends ConsumerStatefulWidget {
@@ -66,21 +65,14 @@ class _EmailSignupScreenState extends ConsumerState<EmailSignupScreen> {
             password: _pwCtrl.text,
           );
       debugPrint('[EmailSignup] 가입 성공');
-      // 다음 단계는 라우터 redirect가 자동 결정:
-      //  - isVerified=false → phoneVerification
-      //  - isVerified=true && isNewUser → profileSetup
-      //  - isVerified=true && !isNewUser → home
-      // state 갱신 → refreshListenable 트리거 → 자동 이동
+      // 신규 가입 → 프로필 설정으로. 본인인증은 나중에 온디맨드로 진행한다.
       await Future.delayed(const Duration(milliseconds: 50));
       if (!mounted) return;
       final auth = ref.read(authStateProvider).valueOrNull;
-      await VersionCheckService.ensureLoaded();
-      final effectiveVerified = !VersionCheckService.requirePhoneVerification ||
-          (auth?.isVerified ?? false);
-      final next = effectiveVerified
-          ? (auth?.isNewUser ?? true ? AppRoutes.profileSetup : AppRoutes.home)
-          : AppRoutes.phoneVerification;
-      debugPrint('[EmailSignup] 다음 화면: $next (isVerified=${auth?.isVerified}, isNewUser=${auth?.isNewUser})');
+      final next = (auth?.isNewUser ?? true)
+          ? AppRoutes.profileSetup
+          : AppRoutes.home;
+      debugPrint('[EmailSignup] 다음 화면: $next (isNewUser=${auth?.isNewUser})');
       try {
         GoRouter.of(context).go(next);
       } catch (navErr) {

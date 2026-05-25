@@ -9,6 +9,7 @@ export enum SocialProvider {
   KAKAO = 'KAKAO',
   GOOGLE = 'GOOGLE',
   APPLE = 'APPLE',
+  NAVER = 'NAVER',
   EMAIL = 'EMAIL',
 }
 
@@ -26,6 +27,7 @@ export enum SportType {
   BASEBALL = 'BASEBALL',
   ROCK_PAPER_SCISSORS = 'ROCK_PAPER_SCISSORS',
   ARM_WRESTLING = 'ARM_WRESTLING',
+  POLICE_AND_THIEF = 'POLICE_AND_THIEF',
 }
 
 export enum Tier {
@@ -115,6 +117,31 @@ export enum RoomType {
   SUPPORT = 'SUPPORT',
   TEAM_MATCH = 'TEAM_MATCH',
   TEAM_INTERNAL = 'TEAM_INTERNAL',
+  OPEN_ROOM = 'OPEN_ROOM',
+}
+
+export enum OpenRoomStatus {
+  OPEN = 'OPEN',
+  CLOSED = 'CLOSED',
+  ENDED = 'ENDED',
+  CANCELLED = 'CANCELLED',
+}
+
+export enum KickReason {
+  RULE_VIOLATION = 'RULE_VIOLATION',
+  NO_SHOW_INTENT = 'NO_SHOW_INTENT',
+  OTHER = 'OTHER',
+}
+
+export enum ClosedReason {
+  FULL = 'FULL',
+  SCHEDULED = 'SCHEDULED',
+}
+
+export enum MannerRatingSource {
+  USER = 'USER',
+  NOSHOW_AUTO = 'NOSHOW_AUTO',
+  OPEN_ROOM = 'OPEN_ROOM',
 }
 
 export enum RoomStatus {
@@ -184,4 +211,11 @@ export enum TeamPostCategory {
   NOTICE = 'NOTICE',
   SCHEDULE = 'SCHEDULE',
   FREE = 'FREE',
+}
+
+// 번개 성별 제약
+export enum GenderConstraint {
+  ANY = 'ANY',
+  MALE_ONLY = 'MALE_ONLY',
+  FEMALE_ONLY = 'FEMALE_ONLY',
 }
