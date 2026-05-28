@@ -19,6 +19,7 @@ import '../../providers/pin_provider.dart';
 import '../../models/match.dart';
 import '../../models/pin.dart';
 import '../../models/post.dart';
+import '../../models/ranking_entry.dart';
 import '../../repositories/matching_repository.dart';
 import '../../repositories/pin_repository.dart';
 import '../../widgets/common/loading_indicator.dart';
@@ -1196,6 +1197,19 @@ class _PreviewTile extends StatelessWidget {
 class _ScoreTrendChart extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // 매칭 0회 유저는 점수 추이 대신 사용법 가이드를 보여준다.
+    // error 상태(미인증 신규 유저 등)도 가이드로 분기 — null?.isEmpty 가
+    // false 인 함정 때문에 기존 조건이 동작 안 했음.
+    final matchesAsync = ref.watch(recentCompletedMatchesProvider);
+    final showGuide = matchesAsync.maybeWhen(
+      data: (m) => m.isEmpty,
+      error: (_, __) => true,
+      orElse: () => false,
+    );
+    if (showGuide) {
+      return const _HowItWorksGuide();
+    }
+
     final user = ref.watch(currentUserProvider);
     final profile = user?.primarySportsProfile;
 
@@ -1336,6 +1350,17 @@ class _RecentMatchHistory extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final matchesAsync = ref.watch(recentCompletedMatchesProvider);
+
+    // 매칭 0회 유저에게는 "최근 전적" 섹션 자체를 핀 TOP 3 랭킹으로 대체.
+    // error 상태(미인증 신규 유저 등)도 같은 분기로 처리.
+    final showTop3 = matchesAsync.maybeWhen(
+      data: (m) => m.isEmpty,
+      error: (_, __) => true,
+      orElse: () => false,
+    );
+    if (showTop3) {
+      return const _MyPinTop3Card();
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1591,5 +1616,327 @@ class _MatchHistoryTile extends StatelessWidget {
     if (diff == 1) return '어제';
     if (diff < 7) return '$diff일 전';
     return '${date.month}/${date.day}';
+  }
+}
+
+/// 매칭 0회 유저에게 점수 추이 대신 보여주는 사용법 가이드 카드.
+class _HowItWorksGuide extends StatelessWidget {
+  const _HowItWorksGuide();
+
+  // 본문 일반 텍스트 (회색) / 강조 텍스트 (오렌지 + 굵게).
+  static const _normalStyle = TextStyle(
+    fontSize: 13,
+    fontWeight: FontWeight.w500,
+    color: AppTheme.textSecondary,
+    height: 1.45,
+  );
+  static const _emphasisStyle = TextStyle(
+    fontSize: 13,
+    fontWeight: FontWeight.w800,
+    color: AppTheme.primaryColor,
+    height: 1.45,
+  );
+
+  static const _steps = <(String, List<InlineSpan>)>[
+    (
+      '📍',
+      [
+        TextSpan(text: '지도에서 '),
+        TextSpan(text: '핀', style: _emphasisStyle),
+        TextSpan(text: '을 골라요'),
+      ],
+    ),
+    (
+      '⚡',
+      [
+        TextSpan(text: '매칭을 요청', style: _emphasisStyle),
+        TextSpan(text: '하면 '),
+        TextSpan(text: '비슷한 실력의 상대', style: _emphasisStyle),
+        TextSpan(text: '를 찾아줘요'),
+      ],
+    ),
+    (
+      '🤝',
+      [
+        TextSpan(text: '매칭이 '),
+        TextSpan(text: '성사', style: _emphasisStyle),
+        TextSpan(text: '되면 '),
+        TextSpan(text: '채팅으로 일정', style: _emphasisStyle),
+        TextSpan(text: '을 잡고 경기해요'),
+      ],
+    ),
+    (
+      '🏆',
+      [
+        TextSpan(text: '결과를 입력', style: _emphasisStyle),
+        TextSpan(text: '하면 '),
+        TextSpan(text: '점수와 순위', style: _emphasisStyle),
+        TextSpan(text: '가 올라가요'),
+      ],
+    ),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Container(
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          color: const Color(0xFF1E1E1E),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: const Color(0xFF2A2A2A), width: 1),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Row(
+              children: [
+                Icon(Icons.menu_book_rounded,
+                    size: 18, color: AppTheme.primaryColor),
+                SizedBox(width: 6),
+                Text(
+                  '핀돌은 이렇게 동작해요',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: AppTheme.textPrimary,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            for (int i = 0; i < _steps.length; i++) ...[
+              if (i > 0) const SizedBox(height: 12),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Container(
+                    width: 26,
+                    height: 26,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: AppTheme.primaryColor.withOpacity(0.15),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      '${i + 1}',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        color: AppTheme.primaryColor,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Text(_steps[i].$1, style: const TextStyle(fontSize: 18)),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text.rich(
+                      TextSpan(children: _steps[i].$2),
+                      style: _normalStyle,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 매칭 0회 유저에게 "최근 전적" 자리에 보여주는 내 핀 TOP 3 카드.
+class _MyPinTop3Card extends ConsumerWidget {
+  const _MyPinTop3Card();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final pin = ref.watch(selectedPinProvider);
+    final sportType = ref.watch(sportPreferenceProvider);
+
+    if (pin == null) return const SizedBox.shrink();
+
+    final rankingAsync = ref.watch(pinRankingBySportProvider(
+      (pinId: pin.id, sportType: sportType),
+    ));
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Container(
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          color: const Color(0xFF1E1E1E),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: const Color(0xFF2A2A2A), width: 1),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.emoji_events_rounded,
+                    size: 18, color: Color(0xFFF59E0B)),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    '${pin.name} TOP 3',
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.textPrimary,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            rankingAsync.when(
+              loading: () =>
+                  const SizedBox(height: 120, child: LoadingIndicator()),
+              error: (_, __) => const Padding(
+                padding: EdgeInsets.symmetric(vertical: 16),
+                child: Center(
+                  child: Text(
+                    '랭킹을 불러올 수 없습니다.',
+                    style: TextStyle(color: AppTheme.textSecondary),
+                  ),
+                ),
+              ),
+              data: (data) {
+                final top = data.rankings.take(3).toList();
+                if (top.isEmpty) {
+                  return const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 16),
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: Text(
+                        '아직 이 핀에서 경기한 사람이 없어요.\n첫 도전자가 되어보세요!',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: AppTheme.textSecondary,
+                          fontSize: 13,
+                          height: 1.5,
+                        ),
+                      ),
+                    ),
+                  );
+                }
+                return Column(
+                  children: [
+                    for (int i = 0; i < top.length; i++) ...[
+                      if (i > 0) const SizedBox(height: 10),
+                      _Top3Row(entry: top[i], index: i),
+                    ],
+                    const SizedBox(height: 14),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                          vertical: 10, horizontal: 12),
+                      decoration: BoxDecoration(
+                        color: AppTheme.primaryColor.withOpacity(0.1),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: AppTheme.primaryColor.withOpacity(0.3),
+                          width: 1,
+                        ),
+                      ),
+                      child: Text(
+                        data.myRank != null
+                            ? '내 점수 ${data.myRank!.score}점 · 첫 경기를 시작해보세요!'
+                            : '첫 경기를 시작해보세요!',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: AppTheme.primaryColor,
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// TOP 3 랭킹 단일 행 (메달 + 아바타 + 닉/티어 + 점수).
+class _Top3Row extends StatelessWidget {
+  final RankingEntry entry;
+  final int index;
+  const _Top3Row({required this.entry, required this.index});
+
+  static const _medals = ['🥇', '🥈', '🥉'];
+
+  @override
+  Widget build(BuildContext context) {
+    final tierColor = AppTheme.tierColor(entry.tier);
+    return Row(
+      children: [
+        SizedBox(
+          width: 24,
+          child: Text(
+            _medals[index],
+            style: const TextStyle(fontSize: 20),
+            textAlign: TextAlign.center,
+          ),
+        ),
+        const SizedBox(width: 8),
+        UserAvatar(
+          imageUrl: entry.profileImageUrl,
+          size: 32,
+          nickname: entry.nickname,
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Row(
+            children: [
+              Flexible(
+                child: Text(
+                  entry.nickname,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: AppTheme.textPrimary,
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                decoration: BoxDecoration(
+                  color: tierColor.withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(5),
+                ),
+                child: Text(
+                  entry.tier,
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                    color: tierColor,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        Text(
+          '${entry.score}점',
+          style: const TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w800,
+            color: AppTheme.textPrimary,
+          ),
+        ),
+      ],
+    );
   }
 }

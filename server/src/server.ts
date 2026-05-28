@@ -111,6 +111,25 @@ async function start(): Promise<void> {
     `ALTER TABLE pins ADD COLUMN IF NOT EXISTS search_keywords TEXT[] NOT NULL DEFAULT '{}';`
   ).catch((e: any) => console.warn('[Server] ALTER TABLE pins (search_keywords):', e.message));
 
+  // pin_user_count_boost: 표시용 활동인구 가산값 (실제 user_count는 변경 X)
+  await AppDataSource.query(`
+    CREATE TABLE IF NOT EXISTS pin_user_count_boost (
+      pin_id     UUID PRIMARY KEY REFERENCES pins(id) ON DELETE CASCADE,
+      boost      INT NOT NULL DEFAULT 0,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+  `).catch((e: any) => console.warn('[Server] CREATE TABLE pin_user_count_boost:', e.message));
+
+  // 신규/누락 핀에 20~40 랜덤 boost 시드 (이미 있는 행은 건드리지 않음)
+  await AppDataSource.query(`
+    INSERT INTO pin_user_count_boost (pin_id, boost)
+    SELECT p.id, FLOOR(RANDOM() * 21 + 20)::int
+      FROM pins p
+      LEFT JOIN pin_user_count_boost b ON b.pin_id = p.id
+     WHERE p.is_active = TRUE AND b.pin_id IS NULL
+    ON CONFLICT (pin_id) DO NOTHING;
+  `).catch((e: any) => console.warn('[Server] SEED pin_user_count_boost:', e.message));
+
   // pins.updated_at + 메타 변경 트리거 (핀 캐시 버전 계산용)
   // user_count는 랭킹 워커가 빈번히 갱신하므로 updated_at 갱신에서 제외
   await AppDataSource.query(
@@ -735,6 +754,30 @@ async function start(): Promise<void> {
   {
     const { registerPushLogCleanupCron } = await import('./workers/push-log-cleanup.worker.js');
     await registerPushLogCleanupCron();
+  }
+
+  // ─────────────────────────────────────
+  // 유저 활동 로그 7일 정리 워커 Cron 등록
+  // ─────────────────────────────────────
+  {
+    const { registerActivityLogCleanupCron } = await import('./workers/activity-log-cleanup.worker.js');
+    await registerActivityLogCleanupCron();
+  }
+
+  // ─────────────────────────────────────
+  // 핀 표시용 boost 일일 증가 워커 Cron 등록
+  // ─────────────────────────────────────
+  {
+    const { registerPinBoostIncrementCron } = await import('./workers/pin-boost-increment.worker.js');
+    await registerPinBoostIncrementCron();
+  }
+
+  // ─────────────────────────────────────
+  // 서버 자원 사용량 5분 수집 + 30일 retention cleanup
+  // ─────────────────────────────────────
+  {
+    const { registerServerMetricsCron } = await import('./workers/server-metrics.worker.js');
+    registerServerMetricsCron();
   }
 
   // ─────────────────────────────────────

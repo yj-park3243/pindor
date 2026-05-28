@@ -95,6 +95,13 @@ class _MainTabScreenState extends ConsumerState<MainTabScreen> with WidgetsBindi
             ref.read(selectedPinProvider.notifier).restoreFromCache(cachedPin);
             debugPrint('[MainTab] 캐시 favorite pin 복원 — pinId=${cachedPin.id}');
           }
+          // 가입 직후 일시적 네트워크 실패로 서버 favorite 등록이 누락된 케이스의 자가 치유.
+          // 캐시 핀을 백그라운드로 1회 서버에 sync — 실패해도 무시.
+          unawaited(
+            ApiClient.instance
+                .post('/pins/favorite', body: {'pinId': cachedPin.id})
+                .catchError((_) => <String, dynamic>{}),
+          );
         } catch (e) {
           debugPrint('[MainTab] 캐시 pin 파싱 실패: $e — 캐시 무시하고 서버 조회');
           await prefs.remove('selected_pin');

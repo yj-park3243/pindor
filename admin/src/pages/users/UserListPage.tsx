@@ -177,6 +177,7 @@ export function UserListPage() {
       key: 'status',
       render: (status: UserStatus) => {
         const config = USER_STATUS_CONFIG[status];
+        if (!config) return <Tag>{status ?? '-'}</Tag>;
         return <Tag color={config.color}>{config.label}</Tag>;
       },
       filters: Object.entries(USER_STATUS_CONFIG).map(([value, { label }]) => ({

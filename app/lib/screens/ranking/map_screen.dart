@@ -5,6 +5,7 @@ import 'package:flutter/services.dart' show MissingPluginException;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_naver_map/flutter_naver_map.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:go_router/go_router.dart';
 import '../../config/theme.dart';
 import '../../core/utils/location_utils.dart';
 import '../../core/utils/permission_helper.dart';
@@ -42,6 +43,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   // 클러스터링 관련
   double _currentZoom = 11.0;
   static final Map<int, NOverlayImage> _clusterIconCache = {};
+  // 핀 마커 아이콘 캐시 — 같은 (label, isSelected) 조합은 한 번만 렌더링한다.
+  // fromWidget(await) 가 마커마다 메인 isolate를 점유해 시트 호출까지 막는 게
+  // "지도 다 그리고 시트 뜨는" 증상의 원인이었다.
+  static final Map<String, NOverlayImage> _pinIconCache = {};
 
 
   @override
@@ -234,6 +239,11 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     if (_isAddingMarkers) return; // 이전 작업 진행 중이면 스킵
     _isAddingMarkers = true;
 
+    // ★ 자동 시트 호출은 마커 그리기보다 먼저 — 마커 그리기는 비동기로 시간이
+    //   걸려, 그 사이 사용자가 다른 탭으로 가버리면 시트가 다른 탭 위에 떠 보이는
+    //   race 가 발생한다. (마커는 백그라운드에서 계속 그려져도 무해.)
+    _tryAutoOpenFavoriteSheet(pins);
+
     try {
       // native view dispose race로 MissingPluginException 가능 — 무해하게 흡수
       try {
@@ -278,21 +288,25 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
           if (!mounted || !_isAddingMarkers) return;
 
-          // fromWidget 전 context 유효성 재확인
-          final NOverlayImage icon;
-          try {
-            if (!mounted) return;
-            icon = await NOverlayImage.fromWidget(
-              widget: SizedBox(
-                width: width, height: height,
-                child: SportPinMarker(label: pin.name, isSelected: isSelected),
-              ),
-              size: Size(width, height),
-              context: context,
-            );
-          } catch (e) {
-            debugPrint('[MapScreen] NOverlayImage 생성 실패: $e');
-            continue;
+          // 캐시 우선 — 같은 (label, isSelected) 면 fromWidget 을 호출하지 않는다.
+          final cacheKey = '${pin.name}|$isSelected';
+          NOverlayImage? icon = _pinIconCache[cacheKey];
+          if (icon == null) {
+            try {
+              if (!mounted) return;
+              icon = await NOverlayImage.fromWidget(
+                widget: SizedBox(
+                  width: width, height: height,
+                  child: SportPinMarker(label: pin.name, isSelected: isSelected),
+                ),
+                size: Size(width, height),
+                context: context,
+              );
+              _pinIconCache[cacheKey] = icon;
+            } catch (e) {
+              debugPrint('[MapScreen] NOverlayImage 생성 실패: $e');
+              continue;
+            }
           }
 
           if (!mounted || !_isAddingMarkers || _mapController == null) return;
@@ -315,36 +329,37 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     }
 
     _lastPins = pins;
+  }
 
-    // focusPinId 우선 처리: 매칭 카드 등에서 특정 핀으로 진입한 경우 해당 핀 포커스 + 상세 시트 오픈
-    if (!_didAutoNavigateToFavoritePin && widget.focusPinId != null) {
-      final target = pins.firstWhere(
-        (p) => p.id == widget.focusPinId,
-        orElse: () => pins.first,
-      );
-      if (target.id == widget.focusPinId) {
-        _didAutoNavigateToFavoritePin = true;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted) return;
-          _onPinTap(target);
-        });
-        return;
+  /// 진입 시 자동으로 핀 상세 시트를 띄운다 (세션 1회).
+  /// - focusPinId(매칭 카드 등에서 전달) 우선
+  /// - 없으면 selectedPinProvider(홈그라운드)
+  /// 시트가 마커 생성 race로 다른 탭에 뜨지 않도록 마커 그리기 전에 호출되며,
+  /// 발화 시점에 핀 탭(/map) 라우트에서 벗어났으면 띄우지 않는다.
+  void _tryAutoOpenFavoriteSheet(List<Pin> pins) {
+    if (_didAutoNavigateToFavoritePin) return;
+
+    Pin? target;
+    if (widget.focusPinId != null) {
+      for (final p in pins) {
+        if (p.id == widget.focusPinId) {
+          target = p;
+          break;
+        }
       }
     }
+    target ??= ref.read(selectedPinProvider);
+    if (target == null) return;
 
-    if (!_didAutoNavigateToFavoritePin) {
-      final favoritePin = ref.read(selectedPinProvider);
-      if (favoritePin != null) {
-        _didAutoNavigateToFavoritePin = true;
-        // 홈그라운드 위치로 이동하고 상세 바텀시트 자동 오픈 (세션 1회)
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted) return;
-          _onPinTap(favoritePin);
-        });
-      }
-      // favoritePin이 null이면 _didAutoNavigateToFavoritePin은 false 유지
-      // → ref.listen에서 로드 완료 시 이동
-    }
+    _didAutoNavigateToFavoritePin = true;
+    final pin = target;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      // PostFrame 사이 사용자가 다른 탭으로 떠났으면 시트를 띄우지 않는다.
+      final loc = GoRouterState.of(context).uri.path;
+      if (!loc.startsWith('/map')) return;
+      _onPinTap(pin);
+    });
   }
 
   void _goToMyLocation() async {

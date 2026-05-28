@@ -449,19 +449,14 @@ export class KcpService {
     }
 
     // ACTIVE → 병합 처리 (기존 계정으로 통합)
-    // 안전 체크: 신규 유저에 의미있는 이력이 있으면 병합 거부
-    const [matchCount, gameCount] = await Promise.all([
-      this.dataSource.query(
-        `SELECT COUNT(*) FROM match_requests WHERE requester_id = $1`,
-        [currentUser.id],
-      ),
-      this.dataSource.query(
-        `SELECT COUNT(*) FROM games WHERE requester_id = $1 OR opponent_id = $1`,
-        [currentUser.id],
-      ),
-    ]);
-    const hasMeaningfulHistory =
-      parseInt(matchCount[0].count, 10) > 0 || parseInt(gameCount[0].count, 10) > 0;
+    // 안전 체크: 신규 유저에 의미있는 이력이 있으면 병합 거부.
+    // games 테이블엔 user_id 컬럼이 없고(matches 통해서만 식별), 어차피
+    // 게임은 매칭 성사 후에만 생기므로 match_requests 카운트만 봐도 충분하다.
+    const matchCount = await this.dataSource.query(
+      `SELECT COUNT(*) FROM match_requests WHERE requester_id = $1`,
+      [currentUser.id],
+    );
+    const hasMeaningfulHistory = parseInt(matchCount[0].count, 10) > 0;
 
     if (hasMeaningfulHistory) {
       // 병합 거부 + 관리자 알림
@@ -469,7 +464,7 @@ export class KcpService {
         `⚠️ <b>계정 병합 거부</b>\n` +
         `• 현재 유저: <code>${escapeHtml(currentUser.id)}</code>\n` +
         `• 기존 유저: <code>${escapeHtml(existingUser.id)}</code>\n` +
-        `• 이유: 신규 유저에 매칭/게임 이력 존재 (match=${matchCount[0].count}, game=${gameCount[0].count})\n` +
+        `• 이유: 신규 유저에 매칭 이력 존재 (match=${matchCount[0].count})\n` +
         `• 수동 처리 필요`,
       );
       throw new AppError(

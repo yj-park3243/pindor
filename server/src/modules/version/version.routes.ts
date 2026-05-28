@@ -1,4 +1,5 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
+import http from 'node:http';
 import { AppDataSource } from '../../config/database.js';
 import { AppVersion, AppVersionCheckLog, User } from '../../entities/index.js';
 import { AdminRole } from '../../entities/index.js';
@@ -7,6 +8,77 @@ import { AppError, ErrorCode } from '../../shared/errors/app-error.js';
 import { verifyAccessToken } from '../../shared/utils/jwt.js';
 import { sendAdminAlert, escapeHtml } from '../../shared/services/telegram.service.js';
 import { redis } from '../../config/redis.js';
+
+// ─── IP → 지역 문자열 조회 (ip-api.com, 24h Redis 캐시) ─────────────────────
+// 실패해도 null 반환 — 호출 측은 위치 누락만 처리.
+async function lookupIpLocation(ip: string | null | undefined): Promise<string | null> {
+  if (!ip) return null;
+  // 사설/로컬 IP 스킵
+  if (
+    ip === '127.0.0.1' ||
+    ip === '::1' ||
+    ip.startsWith('10.') ||
+    ip.startsWith('192.168.') ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(ip) ||
+    ip.startsWith('fe80:') ||
+    ip.startsWith('fc') ||
+    ip.startsWith('fd')
+  ) {
+    return null;
+  }
+
+  const cacheKey = `ip_geo:${ip}`;
+  try {
+    const cached = await redis.get(cacheKey);
+    if (cached) return cached === '__NONE__' ? null : cached;
+  } catch {
+    /* Redis 장애여도 진행 */
+  }
+
+  // ip-api.com — 무료 HTTP, lang=ko, EC2 IPv6 없음 → family:4 강제
+  const result = await new Promise<string | null>((resolve) => {
+    const req = http.get(
+      `http://ip-api.com/json/${encodeURIComponent(ip)}?fields=status,country,regionName,city,isp&lang=ko`,
+      { family: 4, timeout: 3000 },
+      (res) => {
+        let data = '';
+        res.on('data', (chunk) => (data += chunk));
+        res.on('end', () => {
+          try {
+            const json = JSON.parse(data) as {
+              status?: string;
+              country?: string;
+              regionName?: string;
+              city?: string;
+              isp?: string;
+            };
+            if (json.status === 'success') {
+              const region = [json.country, json.regionName, json.city].filter(Boolean).join(' ');
+              const out = json.isp ? `${region} (${json.isp})` : region;
+              resolve(out || null);
+            } else {
+              resolve(null);
+            }
+          } catch {
+            resolve(null);
+          }
+        });
+      },
+    );
+    req.on('error', () => resolve(null));
+    req.on('timeout', () => {
+      req.destroy();
+      resolve(null);
+    });
+  });
+
+  try {
+    await redis.set(cacheKey, result ?? '__NONE__', 'EX', 86400);
+  } catch {
+    /* 캐시 저장 실패는 무시 */
+  }
+  return result;
+}
 
 // ─── 버전 체크 로그 저장 (실패해도 응답에 영향 없음) ──────────────────────────
 async function saveVersionCheckLog(
@@ -97,8 +169,13 @@ async function notifyVersionCheck(
     const who = userInfo
       ? `${escapeHtml(userInfo.nickname)} <code>${escapeHtml(userInfo.id)}</code>`
       : `익명 (IP <code>${escapeHtml(request.ip)}</code>)`;
+
+    // IP → 지역 조회 (실패해도 알림은 발송)
+    const location = await lookupIpLocation(request.ip);
+    const locationLine = location ? `\n• 위치: ${escapeHtml(location)}` : '';
+
     void sendAdminAlert(
-      `📲 <b>앱 접속</b>\n• ${who}\n• 플랫폼: ${escapeHtml(platform)}`,
+      `📲 <b>앱 접속</b>\n• ${who}\n• 플랫폼: ${escapeHtml(platform)}${locationLine}`,
     );
   } catch (e) {
     console.warn('[VersionCheck] telegram notify failed:', (e as Error).message);

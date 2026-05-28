@@ -20,6 +20,7 @@ import 'core/network/api_client.dart';
 import 'core/network/socket_service.dart';
 import 'providers/matching_provider.dart';
 import 'core/dev/debug_log_buffer.dart';
+import 'core/analytics/activity_logger.dart';
 import 'core/error/error_reporter.dart';
 import 'core/push/local_notification_service.dart';
 import 'core/push/push_notification_service.dart';
@@ -80,6 +81,10 @@ Future<void> main() async {
 
       // 에러 리포터 초기화 (API 클라이언트 이후)
       ErrorReporter.instance.initialize();
+
+      // 활동 로거 초기화 + app_open 이벤트 발송 (funnel 분석 시작점)
+      ActivityLogger.instance.initialize();
+      ActivityLogger.instance.log(ActivityEvents.appOpen);
 
       // Flutter 프레임워크 에러 핸들러 등록
       final originalOnError = FlutterError.onError;
@@ -154,6 +159,16 @@ class PindorApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final router = ref.watch(routerProvider);
+
+    // funnel 분석: 로그인 성공 전환을 한 곳에서 감지해 활동 로그 기록.
+    // 각 OAuth/이메일 로그인 흐름마다 호출 추가하는 대신 여기서 일괄 처리.
+    ref.listen<AsyncValue<AuthState>>(authStateProvider, (prev, next) {
+      final wasAuth = prev?.valueOrNull?.isAuthenticated ?? false;
+      final isAuth = next.valueOrNull?.isAuthenticated ?? false;
+      if (!wasAuth && isAuth) {
+        ActivityLogger.instance.log(ActivityEvents.loginCompleted);
+      }
+    });
 
     return MaterialApp.router(
       title: '핀돌',

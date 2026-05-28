@@ -54,7 +54,9 @@ class SelectedPinNotifier extends Notifier<Pin?> {
     }
   }
 
-  Future<void> select(Pin? pin) async {
+  /// [throwOnServerError] true면 서버 동기화 실패를 rethrow — 가입 흐름에서 사용.
+  /// 기본값 false는 백그라운드 sync (프로필 화면 등 비차단 호출).
+  Future<void> select(Pin? pin, {bool throwOnServerError = false}) async {
     state = pin;
     final prefs = await SharedPreferences.getInstance();
     if (pin != null) {
@@ -62,7 +64,9 @@ class SelectedPinNotifier extends Notifier<Pin?> {
       // 서버에 홈그라운드 동기화
       try {
         await ApiClient.instance.post('/pins/favorite', body: {'pinId': pin.id});
-      } catch (_) {}
+      } catch (e) {
+        if (throwOnServerError) rethrow;
+      }
     } else {
       await prefs.remove(_key);
     }

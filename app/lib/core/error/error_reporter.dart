@@ -39,6 +39,11 @@ class ErrorReporter {
     'Leading widget consumes the entire tile width',
     // 사용자에게 토스트로 이미 표시된 API 에러 (DioException은 ApiClient에서 별도 처리).
     'DioException [bad response]',
+    // 비 http(s) deep link (kakao OAuth 콜백, Facebook al_applink_data 등)가
+    // GoRouter 로 전파될 때 발생. Android 측에서 intent.data 를 비워 차단하지만,
+    // 그 외 경로로 새는 경우를 대비한 안전망.
+    'Origin is only applicable to schemes http and https',
+    'Origin is only applicable schemes http and https',
   ];
 
   late final Dio _dio;

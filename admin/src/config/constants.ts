@@ -65,6 +65,7 @@ export const USER_STATUS_CONFIG = {
   ACTIVE: { label: '활성', color: 'green' },
   SUSPENDED: { label: '정지', color: 'orange' },
   WITHDRAWN: { label: '탈퇴', color: 'red' },
+  MERGED: { label: '통합', color: 'default' },
 } as const;
 
 // 매칭 상태

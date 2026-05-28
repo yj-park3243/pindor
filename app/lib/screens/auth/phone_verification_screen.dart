@@ -1,12 +1,16 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 import '../../config/router.dart';
+import '../../core/analytics/activity_logger.dart';
+import '../../core/error/error_reporter.dart';
 import '../../core/network/api_client.dart';
 import '../../core/widgets/app_dialog.dart';
 import '../../providers/auth_provider.dart';
@@ -33,11 +37,14 @@ class _PhoneVerificationScreenState
   static const _kcpReturnScheme = 'spots';
   static const _kcpReturnHost = 'kcp-cert';
   static const _authTimeout = Duration(minutes: 5);
+  static const _kcpChannel = MethodChannel('spots/kcp');
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // funnel 분석: 본인인증 화면 진입
+    ActivityLogger.instance.log(ActivityEvents.verificationScreenView);
     _loadKcpForm();
   }
 
@@ -118,8 +125,22 @@ class _PhoneVerificationScreenState
               return NavigationDecision.navigate;
             }
 
-            // 그 외 (intent://, ktauthexternalcall://, kpn-auth://, ipcollect:// 등
-            //  통신사 PASS 본인인증 앱 또는 PG/카드사 앱 스킴) — WebView 가 처리 불가하므로
+            // Android intent:// 는 Intent.parseUri 가 필요해서 url_launcher 로는 처리 불가.
+            // (그냥 ACTION_VIEW 로 던지면 OS 가 "intent" 스킴을 모르고 조용히 실패 →
+            //  PASS 앱이 안 뜸.) 네이티브 채널로 위임한다.
+            if (Platform.isAndroid && uri.scheme == 'intent') {
+              try {
+                await _kcpChannel.invokeMethod<bool>('launchIntent', {
+                  'url': request.url,
+                });
+              } catch (e) {
+                debugPrint('[KCP] intent channel failed: $e');
+              }
+              return NavigationDecision.prevent;
+            }
+
+            // 그 외 (ktauthexternalcall://, kpn-auth://, ipcollect:// 등 통신사 PASS
+            //  본인인증 앱 또는 PG/카드사 앱 스킴) — WebView 가 처리 불가하므로
             // 외부 앱으로 실행. 실패 시 무시 — 사용자에게는 다시 시도 안내.
             try {
               await launchUrl(uri, mode: LaunchMode.externalApplication);
@@ -202,6 +223,8 @@ class _PhoneVerificationScreenState
             },
             isNewUser: isNewUser,
           );
+      // funnel 분석: 본인인증 완료
+      ActivityLogger.instance.log(ActivityEvents.verificationCompleted);
       // 병합 포함 — 서버에서 최신 프로필을 다시 받아 상태를 정확히 맞춘다.
       await ref.read(authStateProvider.notifier).refreshUser();
 
@@ -252,6 +275,13 @@ class _PhoneVerificationScreenState
     if (!mounted) return;
     _timeoutTimer?.cancel();
     setState(() => _errorMessage = message);
+    // 본인인증 실패는 거의 다 의미있는 에러 (사용자 취소 제외) — 서버에 보고.
+    // 노이즈/중복 필터는 ErrorReporter 내부에서 처리.
+    ErrorReporter.instance.reportError(
+      'KCP 본인인증 실패: $message',
+      null,
+      screenName: 'phone_verification',
+    );
   }
 
   @override

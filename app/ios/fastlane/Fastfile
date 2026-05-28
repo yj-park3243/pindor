@@ -58,6 +58,73 @@ platform :ios do
     UI.message("Live version: #{live ? "#{live.version_string} | state=#{live.app_store_state}" : 'NONE'}")
   end
 
+  desc "ASC 의 최근 build 목록 (모든 pre-release version) — 디버그용"
+  lane :list_builds do
+    app_store_connect_api_key(
+      key_id: ENV["ASC_KEY_ID"],
+      issuer_id: ENV["ASC_ISSUER_ID"],
+      key_filepath: ENV["ASC_KEY_PATH"],
+    )
+    require 'spaceship'
+    app = Spaceship::ConnectAPI::App.find(ENV["APP_IDENTIFIER"] || "kr.pins")
+    builds = app.get_builds(limit: 30, includes: "preReleaseVersion,buildBetaDetail")
+    builds.each do |b|
+      pre = b.pre_release_version rescue nil
+      bbd = b.build_beta_detail rescue nil
+      UI.message("v=#{pre&.version} build=#{b.version} state=#{b.processing_state} expires=#{b.expired ? 'YES' : 'no'} internal=#{bbd&.internal_build_state} external=#{bbd&.external_build_state}")
+    end
+  end
+
+  desc "ASC App Info(이름/부제) locale 별 출력 — 디버그용"
+  lane :list_app_info do
+    app_store_connect_api_key(
+      key_id: ENV["ASC_KEY_ID"],
+      issuer_id: ENV["ASC_ISSUER_ID"],
+      key_filepath: ENV["ASC_KEY_PATH"],
+    )
+    require 'spaceship'
+    app = Spaceship::ConnectAPI::App.find(ENV["APP_IDENTIFIER"] || "kr.pins")
+    UI.message("primaryLocale: #{app.primary_locale}")
+    info = app.fetch_edit_app_info || app.fetch_live_app_info
+    if info
+      UI.message("appInfo id: #{info.id}")
+      info.get_app_info_localizations.each do |il|
+        UI.message("[#{il.locale}] name=#{il.name.inspect} subtitle=#{il.subtitle.inspect} privacyPolicyUrl=#{il.privacy_policy_url.inspect}")
+      end
+    else
+      UI.important("AppInfo 조회 실패")
+    end
+  end
+
+  desc "ASC 에 등록된 모든 locale 의 텍스트 메타데이터 콘솔 출력 — 디버그용"
+  lane :list_locales do
+    app_store_connect_api_key(
+      key_id: ENV["ASC_KEY_ID"],
+      issuer_id: ENV["ASC_ISSUER_ID"],
+      key_filepath: ENV["ASC_KEY_PATH"],
+    )
+    require 'spaceship'
+    app = Spaceship::ConnectAPI::App.find(ENV["APP_IDENTIFIER"] || "kr.pins")
+
+    [
+      ["LIVE", app.get_live_app_store_version],
+      ["EDIT", app.get_edit_app_store_version],
+    ].each do |label, ver|
+      next unless ver
+      UI.header("#{label} #{ver.version_string} (#{ver.app_store_state})")
+      ver.get_app_store_version_localizations.each do |loc|
+        UI.message("[#{loc.locale}]")
+        UI.message("  name: #{app.get_app_info.get_app_info_localizations.find { |i| i.locale == loc.locale }&.name rescue 'n/a'}")
+        UI.message("  description: #{loc.description.to_s[0..80].inspect}")
+        UI.message("  keywords:    #{loc.keywords.to_s[0..80].inspect}")
+        UI.message("  promotionalText: #{loc.promotional_text.to_s[0..80].inspect}")
+        UI.message("  marketingUrl: #{loc.marketing_url.inspect}")
+        UI.message("  supportUrl:   #{loc.support_url.inspect}")
+        UI.message("  whatsNew:     #{loc.whats_new.to_s[0..80].inspect}")
+      end
+    end
+  end
+
   desc "ASC 에 등록된 메타데이터(locale 포함) 다운로드 — 디버그용"
   lane :check_metadata do
     api_key = app_store_connect_api_key(
@@ -91,7 +158,8 @@ platform :ios do
     UI.message("심사 제출: v#{version_name} (build #{build_number})")
 
     notes_ko = ENV["RELEASE_NOTES"] || "안정성 개선 및 버그 수정"
-    notes_en = ENV["RELEASE_NOTES_EN"] || "Stability improvements and bug fixes"
+    # 영어 메타데이터는 사용하지 않는다 (한국 전용 앱).
+    # ASC 에 ko 외 locale 이 남아있으면 아래에서 자동 삭제한다.
 
     # Spaceship 으로 ASC 의 모든 locale 에 whatsNew 직접 설정 — fastlane deliver
     # metadata 폴더 매칭에 의존하지 않고 ASC 등록 locale 그대로 사용.
@@ -116,11 +184,15 @@ platform :ios do
       locs = edit_version.get_app_store_version_localizations
       UI.message("ASC 등록 locale 발견: #{locs.map(&:locale).join(', ')}")
 
-      # 빈 localization 정리 — description/keywords/supportUrl 이 모두 비어있으면
-      # review 제출 시 'missing a required attribute' 로 거부되므로 사전 제거.
-      # (이전 submit 시도에서 fastlane 이 metadata 폴더 기반으로 자동 생성한
-      #  내용 없는 locale 잔존을 방어)
+      # 한국 전용 앱 — ko 가 아닌 locale 은 무조건 제거한다.
+      # (영어 등 다른 언어 메타데이터가 ASC 에 자동 생성되는 걸 방지)
       locs = locs.reject do |loc|
+        unless loc.locale.to_s.start_with?("ko")
+          UI.important("ko 가 아닌 locale 제거: #{loc.locale}")
+          loc.delete!
+          next true
+        end
+        # ko 중에서도 빈 localization 은 제거 (review 거부 방지)
         empty = loc.description.to_s.strip.empty? &&
                 loc.keywords.to_s.strip.empty? &&
                 loc.support_url.to_s.strip.empty?
@@ -132,8 +204,7 @@ platform :ios do
       end
 
       locs.each do |loc|
-        text = loc.locale.to_s.start_with?("ko") ? notes_ko : notes_en
-        loc.update(attributes: { whatsNew: text })
+        loc.update(attributes: { whatsNew: notes_ko })
         UI.message("  ✓ #{loc.locale} whatsNew 갱신")
       end
     else
@@ -154,7 +225,7 @@ platform :ios do
       skip_metadata: edit_version ? true : false,
       release_notes: edit_version ? nil : {
         'ko' => notes_ko,
-        'default' => notes_en,
+        'default' => notes_ko,
       },
       precheck_include_in_app_purchases: false,
       submission_information: {

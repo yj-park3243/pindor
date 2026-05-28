@@ -43,6 +43,7 @@ export { AppVersion } from './app-version.entity.js';
 export { Notice } from './notice.entity.js';
 export { Dispute } from './dispute.entity.js';
 export { AppErrorLog } from './app-error-log.entity.js';
+export { UserActivityLog } from './user-activity-log.entity.js';
 export { PushLog } from './push-log.entity.js';
 export { AppVersionCheckLog } from './app-version-check-log.entity.js';
 export { UserBlock } from './user-block.entity.js';
@@ -57,6 +58,7 @@ export { OpenRoomMember } from './open-room-member.entity.js';
 export { OpenRoomChatMessage } from './open-room-chat-message.entity.js';
 export { OpenRoomMute } from './open-room-mute.entity.js';
 export { LandingVisit } from './landing-visit.entity.js';
+export { ServerMetric } from './server-metric.entity.js';
 // WeekdayAlarm(이번주 알람) 앱 전용 — 삭제 금지 (docs/weekday-alarm-integration.md)
 export { AlertCheckin } from './alert-checkin.entity.js';
 export { AlertConfig } from './alert-config.entity.js';

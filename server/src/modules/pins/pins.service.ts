@@ -92,9 +92,10 @@ export class PinsService {
       `SELECT p.id, p.name, p.slug, p.level,
               ST_Y(p.center::geometry) AS "centerLat",
               ST_X(p.center::geometry) AS "centerLng",
-              COUNT(pa.user_id)::int AS "userCount"
+              (COUNT(pa.user_id) + COALESCE(MAX(b.boost), 0))::int AS "userCount"
        FROM pins p
        LEFT JOIN pin_activities pa ON pa.pin_id = p.id
+       LEFT JOIN pin_user_count_boost b ON b.pin_id = p.id
        WHERE p.id IN (${placeholders}) AND p.is_active = TRUE
        GROUP BY p.id, p.name, p.slug, p.level, p.center`,
       ids,
@@ -123,10 +124,11 @@ export class PinsService {
       `SELECT p.id, p.name, p.slug, p.level,
               ST_Y(p.center::geometry) AS "centerLat",
               ST_X(p.center::geometry) AS "centerLng",
-              COUNT(pa.user_id)::int AS "userCount",
+              (COUNT(pa.user_id) + COALESCE(MAX(b.boost), 0))::int AS "userCount",
               p.search_keywords AS "searchKeywords"
        FROM pins p
        LEFT JOIN pin_activities pa ON pa.pin_id = p.id
+       LEFT JOIN pin_user_count_boost b ON b.pin_id = p.id
        WHERE p.is_active = TRUE AND p.level = 'DONG'
        GROUP BY p.id, p.name, p.slug, p.level, p.center, p.search_keywords
        ORDER BY p.name ASC`
@@ -203,9 +205,11 @@ export class PinsService {
       [pinId],
     );
 
-    // 활동 인구는 pin_activities 실시간 COUNT 사용 (pins.user_count 컬럼은 비동기 갱신이라 누락 가능)
-    const [{ liveUserCount }] = await AppDataSource.query<Array<{ liveUserCount: string }>>(
-      `SELECT COUNT(*)::int AS "liveUserCount" FROM pin_activities WHERE pin_id = $1::uuid`,
+    // 활동 인구는 pin_activities 실시간 COUNT + 표시용 boost 가산
+    const [{ liveUserCount, boost }] = await AppDataSource.query<Array<{ liveUserCount: string; boost: string | null }>>(
+      `SELECT
+         (SELECT COUNT(*)::int FROM pin_activities WHERE pin_id = $1::uuid) AS "liveUserCount",
+         (SELECT boost FROM pin_user_count_boost WHERE pin_id = $1::uuid) AS "boost"`,
       [pinId],
     );
 
@@ -214,7 +218,7 @@ export class PinsService {
       name: pin.name,
       slug: pin.slug,
       level: pin.level,
-      userCount: parseInt(String(liveUserCount), 10) || 0,
+      userCount: (parseInt(String(liveUserCount), 10) || 0) + (parseInt(String(boost ?? '0'), 10) || 0),
       center: center ? { lat: center.lat, lng: center.lng } : null,
       postCount,
       rankingCount: parseInt(rankingCount, 10),

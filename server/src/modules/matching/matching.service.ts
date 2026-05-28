@@ -546,10 +546,12 @@ export class MatchingService {
       }
     }
 
-    // 핀을 홈그라운드로 등록한 유저들에게 매칭 요청 알림 (핀당 4시간 1회)
+    // 핀을 홈그라운드로 등록한 유저들에게 매칭 요청 알림 (핀당 2시간 1회)
     void this.notifyPinFavoritesOfNewRequest(
       dto.pinId,
       userId,
+      dto.sportType,
+      isCasual,
       dto.locationName,
     );
 
@@ -575,22 +577,24 @@ export class MatchingService {
   // ─────────────────────────────────────
 
   /**
-   * 매칭 요청이 올라온 핀을 홈그라운드(pin_activities)로 등록한 유저들에게
-   * 푸시 알림을 보낸다. 핀당 4시간에 1회로 제한한다 (Redis rate limit).
+   * 매칭 요청이 올라온 핀을 홈그라운드(users.favorite_pin_id)로 등록한 유저들에게
+   * 푸시 알림을 보낸다. 핀당 2시간에 1회로 제한한다 (Redis rate limit).
    * 알림 수신 여부는 사용자별 notification_settings.match_request 설정을 따른다.
    */
   private async notifyPinFavoritesOfNewRequest(
     pinId: string,
     requesterUserId: string,
+    sportType: string,
+    isCasual: boolean,
     locationName?: string,
   ): Promise<void> {
     try {
       const ns = this.notificationService;
       if (!ns) return;
 
-      // 핀당 4시간 1회 제한 — NX 로 키 선점, 이미 있으면 스킵
+      // 핀당 2시간 1회 제한 — NX 로 키 선점, 이미 있으면 스킵
       const rateKey = `pin_match_push:${pinId}`;
-      const acquired = await redis.set(rateKey, '1', 'EX', 4 * 60 * 60, 'NX');
+      const acquired = await redis.set(rateKey, '1', 'EX', 2 * 60 * 60, 'NX');
       if (acquired === null) return;
 
       // 매칭 요청 핀에서 반경 10km 이내의 핀을 '홈그라운드'로 설정한 유저
@@ -618,17 +622,20 @@ export class MatchingService {
         pinName = pinRows[0]?.name ?? '근처 핀';
       }
 
+      const sportName = this._sportDisplayName(sportType);
+      const modeLabel = isCasual ? '친선' : '랭크';
+
       await ns.sendBulk(
         rows.map((r) => ({
           userId: r.user_id,
           type: 'PIN_MATCH_REQUEST' as any,
-          title: '근처 핀에 새 경기 요청',
-          body: `${pinName}에 경기 요청이 올라왔어요. 지금 매칭해보세요!`,
+          title: `근처 핀에 새 경기 요청(${modeLabel})`,
+          body: `${pinName}에 ${sportName} ${modeLabel} 매칭 요청이 올라왔어요. 지금 도전해보세요!`,
           data: { pinId, deepLink: '/matches' },
         })),
       );
       console.info(
-        `[MatchService] pin match push — pin=${pinId} → ${rows.length}명`,
+        `[MatchService] pin match push — pin=${pinId} sport=${sportType} mode=${modeLabel} → ${rows.length}명`,
       );
     } catch (e) {
       console.warn(
@@ -636,6 +643,17 @@ export class MatchingService {
         (e as Error).message,
       );
     }
+  }
+
+  /** 종목 타입 → 푸시 본문용 한글 표시 이름 */
+  private _sportDisplayName(sportType: string): string {
+    const map: Record<string, string> = {
+      GOLF: '골프', BILLIARDS: '당구', BILLIARDS_4BALL: '당구 4구',
+      BILLIARDS_3CUSHION: '당구 3쿠션', TENNIS: '테니스', TABLE_TENNIS: '탁구',
+      BADMINTON: '배드민턴', BOWLING: '볼링', SOCCER: '축구',
+      BASKETBALL: '농구', BASEBALL: '야구', POLICE_AND_THIEF: '경찰과 도둑',
+    };
+    return map[sportType] ?? sportType;
   }
 
   // ─────────────────────────────────────

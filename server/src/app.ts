@@ -47,6 +47,7 @@ import { openRoomRoutes } from './modules/open-room/open-room.routes.js';
 import { placesRoutes } from './modules/places/places.routes.js';
 import { disputesRoutes } from './modules/disputes/disputes.routes.js';
 import { errorLogRoutes } from './modules/error-logs/error-log.routes.js';
+import { activityLogRoutes } from './modules/activity-logs/activity-log.routes.js';
 import { adminErrorLogsRoutes } from './modules/admin/admin-error-logs.routes.js';
 import { adminAnalyticsRoutes } from './modules/admin/admin-analytics.routes.js';
 import { adminNoshowRoutes } from './modules/admin/admin-noshow.routes.js';
@@ -355,6 +356,7 @@ export async function createApp(): Promise<FastifyInstance> {
   await fastify.register(landingRoutes, { prefix: V1_PREFIX });
   await fastify.register(disputesRoutes, { prefix: V1_PREFIX });
   await fastify.register(errorLogRoutes, { prefix: V1_PREFIX });
+  await fastify.register(activityLogRoutes, { prefix: V1_PREFIX });
   await fastify.register(adminErrorLogsRoutes, { prefix: V1_PREFIX });
   await fastify.register(adminAnalyticsRoutes, { prefix: V1_PREFIX });
   await fastify.register(adminNoshowRoutes, { prefix: V1_PREFIX });

@@ -176,8 +176,13 @@ class _LocationSetupScreenState extends ConsumerState<LocationSetupScreen> {
 
     setState(() => _isSubmitting = true);
     try {
-      // 선택한 핀을 SharedPreferences에 저장
-      await ref.read(selectedPinProvider.notifier).select(_selectedPin);
+      // 선택한 핀을 SharedPreferences + 서버에 저장.
+      // 서버 등록 실패 시 throw → setup_step 진행 차단(가입 완료 X) → 사용자 재시도 유도.
+      // (이전엔 silent swallow 였어서 서버 미등록 상태로 setup_step=4 가 진행되어
+      //  '유령 홈그라운드' 가입자가 발생했음.)
+      await ref
+          .read(selectedPinProvider.notifier)
+          .select(_selectedPin, throwOnServerError: true);
 
       // 회원가입 4단계 전체 완료 → setupStep=4 저장 (isNewUser=false 로 전환)
       await ref.read(authStateProvider.notifier).advanceSetupStep(4);

@@ -31,6 +31,30 @@ TestFlight 배포
 
 ASC 의 현재 edit version 상태 + 빌드 진단
 
+### ios list_builds
+
+```sh
+[bundle exec] fastlane ios list_builds
+```
+
+ASC 의 최근 build 목록 (모든 pre-release version) — 디버그용
+
+### ios list_app_info
+
+```sh
+[bundle exec] fastlane ios list_app_info
+```
+
+ASC App Info(이름/부제) locale 별 출력 — 디버그용
+
+### ios list_locales
+
+```sh
+[bundle exec] fastlane ios list_locales
+```
+
+ASC 에 등록된 모든 locale 의 텍스트 메타데이터 콘솔 출력 — 디버그용
+
 ### ios check_metadata
 
 ```sh

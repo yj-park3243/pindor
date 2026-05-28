@@ -120,10 +120,13 @@ export async function matchingRoutes(fastify: FastifyInstance): Promise<void> {
   );
 
   // ─── GET /matches ───
+  // 미인증 유저(신규 가입 직후)도 자기 매치 목록을 조회할 수 있어야 한다
+  // — 홈 화면 빈 상태 가이드 노출을 위해 requireVerified 제거.
+  // 어차피 미인증 유저는 매치를 만들 수 없으므로 빈 배열만 반환된다.
   fastify.get(
     '/matches',
     {
-      onRequest: [fastify.authenticate, requireVerified],
+      onRequest: [fastify.authenticate],
       schema: {
         tags: ['Matching'],
         summary: '내 매칭 목록',
