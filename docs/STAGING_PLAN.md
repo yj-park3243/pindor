@@ -1,4 +1,8 @@
-# 운영 / 스테이징 분리 계획 (2026-05-11 작성)
+# 운영 / 스테이징 분리 계획 (2026-05-11 작성, 2026-05-28 구축 완료)
+
+> **구축 완료 — 현황은 문서 하단 "실제 구축 결과 (2026-05-28)" 섹션 참고**
+
+
 
 운영 출시 후 E2E 테스트를 운영 DB·서버에서 돌리면 안 되니 별도 staging 환경 구축.
 
@@ -193,3 +197,55 @@ GitHub Actions:
 - Phase 4 (CI 자동 회귀) 진행 여부
 
 확정되면 위 작업 1~5 (4시간)부터 시작합니다.
+
+---
+
+## 실제 구축 결과 (2026-05-28)
+
+### 인프라
+| 리소스 | 값 |
+|---|---|
+| EC2 | `i-0d39d5726a423cd3c` (t3.small, x86_64) — **운영과 별도 인스턴스** |
+| AMI | `ami-0bb8c0d387143b435` (AL2023, 운영과 동일) |
+| SG | `sg-04bd56881621668ac` (spots-sg, 운영과 공유 → RDS 자동 접근) |
+| DB | `spots_staging` (운영 RDS `spots-db` 동일 인스턴스 내 별도 DB) |
+| Redis | 스테이징 EC2 로컬 `127.0.0.1:6379` (운영 Redis와 격리) |
+| 도메인 | https://api-staging.pins.kr (Let's Encrypt SSL, 2026-08-26 만료) |
+| Public IP | EIP 미할당 — start 시 IP 바뀜, `scripts/staging.sh` 헬퍼로 자동 처리 |
+
+### 핵심 환경변수 (`.env` 운영 대비 차이만)
+| 키 | 값 |
+|---|---|
+| `DATABASE_URL` | `…/spots_staging?schema=public` |
+| `API_BASE_URL` | `https://api-staging.pins.kr/v1` |
+| `REQUIRE_VERIFIED_ENABLED` | `false` (본인인증 우회) |
+| `TELEGRAM_ENABLED` | `false` (알림 노이즈 차단) |
+| `JWT_SECRET` | 운영과 다른 새 키 (토큰 격리) |
+
+### 데이터 시드 정책
+- **마스터만 복제**: `pins` (122), `notices` (8), `app_versions` (2)
+- **PII 미복제**: users / sports_profiles / messages / matches 등 0건 (테스트 시 신규 생성)
+- 운영 → 스테이징 1회성 복제 (재동기화 없음)
+
+### 코드 변경
+- `server/src/modules/auth/kcp.{service,routes}.ts` — 콜백 URL 하드코딩 → `env.API_BASE_URL` 사용
+- `app/run_matching_test.sh`, `app/run_api_e2e.sh` — 기본 URL을 staging으로 (`API_URL=` 환경변수로 운영 override 가능)
+
+### 운영 명령
+```bash
+# 시작 (EC2 start + Route53 자동 업데이트)
+bash scripts/staging.sh start
+# 중지 (안 쓸 때 — EBS만 ~$1/월 과금)
+bash scripts/staging.sh stop
+# 상태 확인
+bash scripts/staging.sh status
+
+# 핸드폰 2대로 E2E 매칭 테스트
+cd app && bash run_matching_test.sh
+
+# API-only 빠른 검증 (시뮬레이터 불필요)
+cd app && bash run_api_e2e.sh
+```
+
+### 검증 완료
+2026-05-28 `run_api_e2e.sh` 통과: 가입→본인인증 우회→스포츠/위치→매칭 요청→성사→수락→game 생성→만남 확인→결과 제출→VERIFIED→점수 반영
