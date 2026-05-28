@@ -1,8 +1,9 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { KcpService } from './kcp.service.js';
 import { AppDataSource } from '../../config/database.js';
+import { env } from '../../config/env.js';
 
-const DEFAULT_CALLBACK_URL = 'https://api.pins.kr/v1/auth/kcp/callback';
+const DEFAULT_CALLBACK_URL = `${env.API_BASE_URL}/auth/kcp/callback`;
 
 export async function kcpRoutes(fastify: FastifyInstance): Promise<void> {
   const kcpService = new KcpService(AppDataSource);

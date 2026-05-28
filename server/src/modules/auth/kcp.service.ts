@@ -7,6 +7,7 @@ import { UserStatus } from '../../entities/enums.js';
 import type { KcpRawResult, KcpVerifyResult } from './kcp.schema.js';
 import { encryptJson, decryptJson } from './kcp-crypto.js';
 import { sendAdminAlert, escapeHtml } from '../../shared/services/telegram.service.js';
+import { env } from '../../config/env.js';
 
 // KCP 본인확인 V2 (API 기반)
 // - 1단계: certDataReg.do로 거래등록 → call_url, reg_cert_key 수신
@@ -19,7 +20,7 @@ const KCP_CERT_REG_URL =
   'https://cert.kcp.co.kr/api/reg/certDataReg.do';
 const KCP_CERT_GET_URL =
   'https://cert.kcp.co.kr/api/query/getCertData.do';
-const KCP_RET_URL = 'https://api.pins.kr/v1/auth/kcp/callback';
+const KCP_RET_URL = `${env.API_BASE_URL}/auth/kcp/callback`;
 
 export class KcpService {
   constructor(private dataSource: DataSource) {}
