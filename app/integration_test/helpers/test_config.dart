@@ -38,7 +38,7 @@ class TestConfig {
   static const int maxPollAttempts = 200; // 최대 10분 대기
 
   // 테스트 타임아웃
-  static const Duration testTimeout = Duration(minutes: 10);
+  static const Duration testTimeout = Duration(minutes: 20);
 
   // 테스트용 스포츠 타입
   static const String testSportType = 'GOLF';

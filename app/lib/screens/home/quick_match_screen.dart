@@ -56,7 +56,7 @@ class _QuickMatchScreenState extends ConsumerState<QuickMatchScreen> {
       await repo.createInstantMatch({
         'sportType': _selectedSport,
         'pinId': _selectedPin!.id,
-        'availableUntil': _availableUntil.toIso8601String(),
+        'availableUntil': _availableUntil.toUtc().toIso8601String(),
       });
 
       if (mounted) {
@@ -291,6 +291,7 @@ class _QuickMatchScreenState extends ConsumerState<QuickMatchScreen> {
               width: double.infinity,
               height: 52,
               child: ElevatedButton.icon(
+                key: const Key('quick_match_create_btn'),
                 onPressed: _isLoading ? null : _createInstantMatch,
                 icon: _isLoading
                     ? const SizedBox(

@@ -30,6 +30,9 @@ class ErrorReporter {
     // PlatformView 재생성: 지도/네이티브 뷰가 hot reload나 빠른 재진입에서 발생.
     // release 모드에선 자동 복구되며 사용자 영향 없음.
     'PlatformException(recreating_view',
+    // Android Hybrid Composition: NaverMap/WebView 등이 한 프레임 0×0으로 layout될 때
+    // VirtualDisplay.resize가 IllegalArgumentException 발생. 다음 frame에 자동 복구.
+    'width, height, and densityDpi must be greater than 0',
     // SingleChildScrollView/Flex 내부의 일시적 layout assertion (release에선 swallow).
     // 화면에 영향 없는 노이즈가 다수 — 사용자 영향 발생 시 별도 신호로 잡힘.
     "Failed assertion: line 2251 pos 12: 'hasSize'",

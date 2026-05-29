@@ -11,6 +11,10 @@ import 'helpers/api_helper.dart';
 import 'helpers/test_config.dart';
 import 'flows/user_a_flow_ui.dart';
 import 'flows/user_b_flow_ui.dart';
+import 'flows/user_a_flow_keys.dart';
+import 'flows/user_b_flow_keys.dart';
+import 'flows/user_a_flow_reject.dart';
+import 'flows/user_b_flow_simple.dart';
 
 /// E2E 매칭 플로우 테스트 — 토큰 주입 방식
 ///
@@ -30,6 +34,8 @@ void main() {
   const accessToken = String.fromEnvironment('TEST_ACCESS_TOKEN');
   const refreshToken = String.fromEnvironment('TEST_REFRESH_TOKEN');
   const userId = String.fromEnvironment('TEST_USER_ID');
+  const useKeys = bool.fromEnvironment('TEST_USE_KEYS', defaultValue: false);
+  const useReject = bool.fromEnvironment('TEST_USE_REJECT', defaultValue: false);
 
   testWidgets(
     '매칭 E2E — UI 조작 방식 — 역할: $role',
@@ -103,25 +109,45 @@ void main() {
       debugPrint('[E2E] 홈 도달: $reachedHome (role: $role)');
       await tester.pump(const Duration(seconds: 2));
 
-      // ── 3. 역할별 UI 플로우 실행 ────────────────────────────────────
-      if (role == 'A') {
-        await runUserAFlowUI(
-          tester,
-          binding,
-          api: api,
-          token: accessToken,
-          userId: userId,
-        );
-      } else if (role == 'B') {
-        await runUserBFlowUI(
-          tester,
-          binding,
-          api: api,
-          token: accessToken,
-          userId: userId,
-        );
+      // ── 3. 역할별 플로우 실행 ────────────────────────────────────────
+      if (useReject) {
+        debugPrint('[E2E] 모드: 거절 시나리오 (TEST_USE_REJECT=true)');
+        if (role == 'A') {
+          await runUserAFlowReject(tester, binding);
+        } else if (role == 'B') {
+          await runUserBFlowSimple(tester, binding);
+        } else {
+          fail('TEST_USER_ROLE은 "A" 또는 "B"여야 합니다.');
+        }
+      } else if (useKeys) {
+        debugPrint('[E2E] 모드: Key 기반 순수 UI tap (TEST_USE_KEYS=true)');
+        if (role == 'A') {
+          await runUserAFlowKeys(tester, binding);
+        } else if (role == 'B') {
+          await runUserBFlowKeys(tester, binding);
+        } else {
+          fail('TEST_USER_ROLE은 "A" 또는 "B"여야 합니다. 현재: "$role"');
+        }
       } else {
-        fail('TEST_USER_ROLE 환경변수는 "A" 또는 "B"여야 합니다. 현재: "$role"');
+        if (role == 'A') {
+          await runUserAFlowUI(
+            tester,
+            binding,
+            api: api,
+            token: accessToken,
+            userId: userId,
+          );
+        } else if (role == 'B') {
+          await runUserBFlowUI(
+            tester,
+            binding,
+            api: api,
+            token: accessToken,
+            userId: userId,
+          );
+        } else {
+          fail('TEST_USER_ROLE은 "A" 또는 "B"여야 합니다. 현재: "$role"');
+        }
       }
     },
     timeout: const Timeout(TestConfig.testTimeout),
