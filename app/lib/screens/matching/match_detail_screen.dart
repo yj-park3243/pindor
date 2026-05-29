@@ -1535,14 +1535,27 @@ class _ChatPlusMainActionState extends ConsumerState<_ChatPlusMainAction> {
   bool _submittingMet = false;
 
   Future<void> _confirmMet() async {
-    final confirmed = await AppDialog.confirm(
-      context,
-      title: '우리 만났어요',
-      desc: '한 번 누르면 취소할 수 없습니다. 정말 상대를 만나셨나요?',
-      okLabel: '만났어요',
-      type: DialogType.warning,
+    // native showDialog 사용 — Key 부여로 E2E 테스트 안정 (AwesomeDialog 의 OK btn dismiss 가 tester.tap에서 불안정)
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('우리 만났어요'),
+        content: const Text('한 번 누르면 취소할 수 없습니다. 정말 상대를 만나셨나요?'),
+        actions: [
+          TextButton(
+            key: const Key('met_dialog_cancel_btn'),
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('취소'),
+          ),
+          TextButton(
+            key: const Key('met_dialog_confirm_btn'),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('만났어요'),
+          ),
+        ],
+      ),
     );
-    if (!confirmed || !mounted) return;
+    if (confirmed != true || !mounted) return;
 
     setState(() => _submittingMet = true);
     try {

@@ -102,17 +102,17 @@ Future<void> runUserBFlowKeys(
   await shot('04_after_accept');
   debugPrint('[UserB-Keys] ✓ 수락 tap');
 
-  // ── 6. "우리 만났어요" Key tap ──────────────────────────────────────
+  // ── 6. "우리 만났어요" Key tap → 확인 다이얼로그 Key tap ────────────
   if (await waitForKey('match_detail_confirm_met_btn',
       timeout: const Duration(seconds: 60))) {
     await tester.tap(find.byKey(const Key('match_detail_confirm_met_btn')));
-    await settle();
-    if (find.text('만났어요').evaluate().isNotEmpty) {
-      await tester.tap(find.text('만났어요').last);
-      await settle(d: const Duration(seconds: 2));
-    }
+    expect(await waitForKey('met_dialog_confirm_btn',
+            timeout: const Duration(seconds: 5)),
+        true, reason: '만났어요 확인 다이얼로그 미등장');
+    await tester.tap(find.byKey(const Key('met_dialog_confirm_btn')));
+    await settle(d: const Duration(seconds: 3));
     await shot('06_met_confirmed');
-    debugPrint('[UserB-Keys] ✓ 우리 만났어요 tap');
+    debugPrint('[UserB-Keys] ✓ 우리 만났어요 + 다이얼로그 확인 tap');
   }
 
   // ── 7. "승부 결과 입력" Key tap ────────────────────────────────────
