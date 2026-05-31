@@ -537,7 +537,15 @@ class MatchAcceptNotifier
     try {
       final repo = ref.read(matchingRepositoryProvider);
       final match = await repo.getMatchDetail(arg);
-      state = state.copyWith(updatedMatch: match);
+      // 매치가 종료(상대 거절/취소/만료)되면 acceptStatus도 CANCELLED로 동기화한다.
+      // 소켓 이벤트를 놓치고 폴링으로 감지한 경우, updatedMatch만 갱신하면
+      // 수락 화면의 이탈 조건(acceptStatus=='CANCELLED')이 걸리지 않아 화면에
+      // 갇히는 버그가 있었다. 종료 상태면 acceptStatus도 함께 갱신해 이탈을 보장한다.
+      final terminal = match.status == 'CANCELLED' || match.status == 'EXPIRED';
+      state = state.copyWith(
+        updatedMatch: match,
+        acceptStatus: terminal ? 'CANCELLED' : state.acceptStatus,
+      );
     } catch (_) {
       // 상세 조회 실패 시 acceptStatus만 갱신하여 UI 이동이 가능하도록 처리
       if (fallbackStatus != null) {

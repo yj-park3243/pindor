@@ -36,6 +36,7 @@ class _MatchAcceptScreenState extends ConsumerState<MatchAcceptScreen> {
   bool _timerStarted = false;
   bool _isNavigating = false; // 중복 네비게이션 방지
   StreamSubscription<Map<String, dynamic>>? _statusSub;
+  StreamSubscription<Map<String, dynamic>>? _notiSub;
 
   // 서버에서 직접 가져온 매칭 데이터 (SWR 우회)
   Match? _match;
@@ -73,6 +74,7 @@ class _MatchAcceptScreenState extends ConsumerState<MatchAcceptScreen> {
   void dispose() {
     debugPrint('[MatchAccept] <<< dispose matchId=${widget.matchId} hash=${identityHashCode(this)} navigating=$_isNavigating');
     _statusSub?.cancel();
+    _notiSub?.cancel();
     _countdownTimer?.cancel();
     super.dispose();
   }
@@ -100,6 +102,25 @@ class _MatchAcceptScreenState extends ConsumerState<MatchAcceptScreen> {
       // socket 이벤트 → redirect 없이 데이터만 갱신 (무한 루프 방지)
       if (mounted && !_isNavigating) {
         _fetchMatchFromServer(allowRedirect: false);
+      }
+    });
+
+    // 상대 거절/취소/타임아웃은 match-room 이벤트(onMatchStatusChanged)를 놓칠 수 있으므로
+    // (이 매칭 룸에 미구독 상태일 수 있음) 유저 알림 채널(onNotification)의
+    // MATCH_REJECTED/MATCH_CANCELLED/MATCH_ACCEPT_TIMEOUT도 직접 듣고 수락 화면을 벗어난다.
+    // 서버는 거절 시 상대(대기자)의 매칭 요청을 WAITING으로 되돌리므로 이탈 후 매칭이 계속된다.
+    _notiSub = SocketService.instance.onNotification.listen((data) {
+      final type = data['type'] as String? ?? '';
+      final matchId = data['data']?['matchId'] as String?;
+      if (matchId != widget.matchId) return;
+      const endTypes = {'MATCH_REJECTED', 'MATCH_CANCELLED', 'MATCH_ACCEPT_TIMEOUT'};
+      if (endTypes.contains(type) && mounted && !_isNavigating) {
+        _isNavigating = true;
+        _countdownTimer?.cancel();
+        debugPrint('[Match] 수락 화면 - 알림 $type 수신 → 이탈 matchId=$matchId');
+        AppToast.info('상대방이 매칭을 취소했습니다. 다시 매칭을 찾습니다.');
+        ref.invalidate(matchListProvider(null));
+        context.go(AppRoutes.matchList);
       }
     });
   }
