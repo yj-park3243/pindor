@@ -1,4 +1,4 @@
-import { Drawer, Typography, Avatar, Image, Spin, Empty, Tag } from 'antd';
+import { Drawer, Typography, Avatar, Image, Spin, Empty, Tag, theme } from 'antd';
 import { UserOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { useChatMessages } from '@/hooks/useMatches';
@@ -22,6 +22,7 @@ const MESSAGE_TYPE_LABEL: Record<string, { label: string; color: string }> = {
 };
 
 function MessageBubble({ msg }: { msg: ChatMessage }) {
+  const { token } = theme.useToken();
   const isSystem = msg.messageType === 'SYSTEM';
 
   if (isSystem) {
@@ -58,7 +59,7 @@ function MessageBubble({ msg }: { msg: ChatMessage }) {
         </div>
         <div
           style={{
-            background: '#f5f5f5',
+            background: token.colorFillSecondary,
             borderRadius: '4px 12px 12px 12px',
             padding: '6px 10px',
             display: 'inline-block',

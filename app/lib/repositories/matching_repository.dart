@@ -32,6 +32,27 @@ class MatchingRepository {
     return MatchRequest.fromJson(response['data'] as Map<String, dynamic>);
   }
 
+  /// 자동 추천 매칭 시작
+  Future<Map<String, dynamic>> startAutoMatch(String sportType,
+      {bool isCasual = false}) async {
+    final response = await _api.post('/matches/auto/start', body: {
+      'sportType': sportType,
+      'isCasual': isCasual,
+    });
+    return (response['data'] as Map<String, dynamic>?) ?? {};
+  }
+
+  /// 자동 추천 매칭 진행 상태
+  Future<Map<String, dynamic>> getAutoMatchStatus() async {
+    final response = await _api.get('/matches/auto/status');
+    return (response['data'] as Map<String, dynamic>?) ?? {};
+  }
+
+  /// 자동 추천 매칭 중단
+  Future<void> cancelAutoMatch() async {
+    await _api.post('/matches/auto/cancel');
+  }
+
   /// 내 매칭 요청 목록
   Future<List<MatchRequest>> getMyMatchRequests({String? type, String? status}) async {
     final params = <String, dynamic>{};

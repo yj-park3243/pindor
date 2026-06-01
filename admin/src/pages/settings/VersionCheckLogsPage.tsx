@@ -113,7 +113,7 @@ export function VersionCheckLogsPage() {
       ellipsis: true,
       render: (v: string | null) =>
         v ? (
-          <Text style={{ fontSize: 11, color: '#666' }}>{v}</Text>
+          <Text type="secondary" style={{ fontSize: 11 }}>{v}</Text>
         ) : (
           <Text type="secondary">-</Text>
         ),

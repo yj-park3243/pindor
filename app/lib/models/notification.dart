@@ -134,6 +134,10 @@ class NotificationSettings {
   final bool rankDropAlert;    // 랭킹 하락 알림 받기
   // 매칭 수락 요청 긴급 알람 (강한 진동 + 알람음)
   final bool urgentMatchAlert;
+  // 자동 추천 매칭 — 제안 대기 (기본 OFF, opt-in)
+  final bool autoMatchEnabled;
+  // 요일별 활성 시간대. null이면 항상. 예: {"mon":[["19:00","22:00"]]}
+  final Map<String, dynamic>? autoMatchSchedule;
 
   const NotificationSettings({
     this.chatMessage = true,
@@ -147,6 +151,8 @@ class NotificationSettings {
     this.inactiveNudge = true,
     this.rankDropAlert = true,
     this.urgentMatchAlert = true,
+    this.autoMatchEnabled = false,
+    this.autoMatchSchedule,
   });
 
   factory NotificationSettings.fromJson(Map<String, dynamic> json) {
@@ -162,6 +168,8 @@ class NotificationSettings {
       inactiveNudge: json['inactiveNudge'] as bool? ?? true,
       rankDropAlert: json['rankDropAlert'] as bool? ?? true,
       urgentMatchAlert: json['urgentMatchAlert'] as bool? ?? true,
+      autoMatchEnabled: json['autoMatchEnabled'] as bool? ?? false,
+      autoMatchSchedule: json['autoMatchSchedule'] as Map<String, dynamic>?,
     );
   }
 
@@ -177,6 +185,8 @@ class NotificationSettings {
         'inactiveNudge': inactiveNudge,
         'rankDropAlert': rankDropAlert,
         'urgentMatchAlert': urgentMatchAlert,
+        'autoMatchEnabled': autoMatchEnabled,
+        'autoMatchSchedule': autoMatchSchedule,
       };
 
   NotificationSettings copyWith({
@@ -191,6 +201,9 @@ class NotificationSettings {
     bool? inactiveNudge,
     bool? rankDropAlert,
     bool? urgentMatchAlert,
+    bool? autoMatchEnabled,
+    Map<String, dynamic>? autoMatchSchedule,
+    bool clearSchedule = false,
   }) {
     return NotificationSettings(
       chatMessage: chatMessage ?? this.chatMessage,
@@ -204,6 +217,9 @@ class NotificationSettings {
       inactiveNudge: inactiveNudge ?? this.inactiveNudge,
       rankDropAlert: rankDropAlert ?? this.rankDropAlert,
       urgentMatchAlert: urgentMatchAlert ?? this.urgentMatchAlert,
+      autoMatchEnabled: autoMatchEnabled ?? this.autoMatchEnabled,
+      autoMatchSchedule:
+          clearSchedule ? null : (autoMatchSchedule ?? this.autoMatchSchedule),
     );
   }
 }

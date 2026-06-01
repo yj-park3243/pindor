@@ -9,6 +9,10 @@ body {
   background: #f5f5f5;
 }
 
+body[data-theme='dark'] {
+  background: #141414;
+}
+
 /* 스크롤바 스타일 */
 ::-webkit-scrollbar {
   width: 6px;
@@ -25,9 +29,23 @@ body {
   background: #aaa;
 }
 
+body[data-theme='dark'] ::-webkit-scrollbar-track {
+  background: #1f1f1f;
+}
+body[data-theme='dark'] ::-webkit-scrollbar-thumb {
+  background: #434343;
+}
+body[data-theme='dark'] ::-webkit-scrollbar-thumb:hover {
+  background: #595959;
+}
+
 /* Ant Design 테이블 행 hover */
 .ant-table-tbody > tr:hover > td {
   background: #e6f4ff !important;
+}
+
+body[data-theme='dark'] .ant-table-tbody > tr:hover > td {
+  background: #111d2c !important;
 }
 
 /* Pro 컴포넌트 스타일 재정의 */

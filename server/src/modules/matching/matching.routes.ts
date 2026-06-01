@@ -1,5 +1,6 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { MatchingService } from './matching.service.js';
+import { AutoMatchService } from './auto-match.service.js';
 import {
   createMatchRequestSchema,
   instantMatchSchema,
@@ -22,6 +23,7 @@ export async function matchingRoutes(fastify: FastifyInstance): Promise<void> {
   const notificationService: NotificationService | undefined =
     (global as any).__notificationService;
   const matchingService = new MatchingService(AppDataSource, notificationService);
+  const autoMatchService = new AutoMatchService(AppDataSource, notificationService);
 
   // ─── POST /matches/requests ───
   fastify.post(
@@ -453,6 +455,78 @@ export async function matchingRoutes(fastify: FastifyInstance): Promise<void> {
       reply: FastifyReply,
     ) => {
       const data = await matchingService.forfeitMatch(request.user.userId, request.params.id);
+      return reply.send({ success: true, data });
+    },
+  );
+
+  // ─────────────────────────────────────
+  // 자동 추천 매칭 (Auto-Match)
+  // ─────────────────────────────────────
+
+  // ─── POST /matches/auto/start ───
+  fastify.post(
+    '/matches/auto/start',
+    {
+      onRequest: [fastify.authenticate, requireVerified],
+      schema: {
+        tags: ['Matching'],
+        summary: '자동 추천 매칭 시작 (후보를 순차 타진)',
+        security: [{ bearerAuth: [] }],
+        body: {
+          type: 'object',
+          properties: {
+            sportType: { type: 'string' },
+            pinId: { type: 'string' },
+            isCasual: { type: 'boolean' },
+          },
+          required: ['sportType'],
+        },
+      },
+    },
+    async (
+      request: FastifyRequest<{ Body: { sportType: string; pinId?: string; isCasual?: boolean } }>,
+      reply: FastifyReply,
+    ) => {
+      const { sportType, pinId, isCasual } = request.body;
+      const data = await autoMatchService.startAutoMatch(request.user.userId, {
+        sportType,
+        pinId: pinId ?? '',
+        isCasual,
+      });
+      return reply.status(201).send({ success: true, data });
+    },
+  );
+
+  // ─── POST /matches/auto/cancel ───
+  fastify.post(
+    '/matches/auto/cancel',
+    {
+      onRequest: [fastify.authenticate, requireVerified],
+      schema: {
+        tags: ['Matching'],
+        summary: '자동 추천 매칭 중단',
+        security: [{ bearerAuth: [] }],
+      },
+    },
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      const data = await autoMatchService.cancelAutoMatch(request.user.userId);
+      return reply.send({ success: true, data });
+    },
+  );
+
+  // ─── GET /matches/auto/status ───
+  fastify.get(
+    '/matches/auto/status',
+    {
+      onRequest: [fastify.authenticate, requireVerified],
+      schema: {
+        tags: ['Matching'],
+        summary: '자동 추천 매칭 진행 상태',
+        security: [{ bearerAuth: [] }],
+      },
+    },
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      const data = await autoMatchService.getStatus(request.user.userId);
       return reply.send({ success: true, data });
     },
   );

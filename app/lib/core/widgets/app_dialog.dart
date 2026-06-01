@@ -24,23 +24,53 @@ class AppDialog {
     DialogType type = DialogType.question,
     bool dismissOnTouchOutside = true,
     Color? okColor,
+    Key? okKey,
+    Key? cancelKey,
   }) async {
     var result = false;
-    await AwesomeDialog(
+    // okKey/cancelKey 가 주어지면 Key 를 부여한 커스텀 AnimatedButton 을 직접 주입한다.
+    // (AwesomeDialog 기본 버튼은 Key 를 받지 못해 위젯/E2E 테스트에서 탭 대상을 잡지 못함)
+    late final AwesomeDialog dialog;
+    dialog = AwesomeDialog(
       context: context,
       dialogType: type,
       animType: AnimType.scale,
       title: title,
       desc: desc,
       body: body,
+      btnOk: okKey == null
+          ? null
+          : AnimatedButton(
+              key: okKey,
+              isFixedHeight: false,
+              text: okLabel,
+              color: okColor ?? const Color(0xFF00CA71),
+              pressEvent: () {
+                result = true;
+                dialog.dismiss();
+              },
+            ),
+      btnCancel: cancelKey == null
+          ? null
+          : AnimatedButton(
+              key: cancelKey,
+              isFixedHeight: false,
+              text: cancelLabel,
+              color: Colors.red,
+              pressEvent: () {
+                result = false;
+                dialog.dismiss();
+              },
+            ),
       btnOkText: okLabel,
       btnCancelText: cancelLabel,
       btnOkColor: okColor,
-      btnOkOnPress: () => result = true,
-      btnCancelOnPress: () => result = false,
+      btnOkOnPress: okKey == null ? () => result = true : null,
+      btnCancelOnPress: cancelKey == null ? () => result = false : null,
       dismissOnTouchOutside: dismissOnTouchOutside,
       dismissOnBackKeyPress: true,
-    ).show();
+    );
+    await dialog.show();
     return result;
   }
 

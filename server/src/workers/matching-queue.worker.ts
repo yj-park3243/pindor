@@ -382,6 +382,10 @@ export async function processMatchingQueue(): Promise<boolean> {
     JOIN sports_profiles sp ON sp.id = mr.sports_profile_id
     LEFT JOIN users u ON u.id = mr.requester_id
     WHERE mr.status = 'WAITING'
+      AND COALESCE(mr.is_auto, false) = false
+      -- 제안대기 후보에게 오퍼 진행 중인 요청은 이중 매칭 방지를 위해 제외.
+      -- (거절/타임아웃 시 onOfferDeclined 가 auto_state 를 비워 다시 포함된다)
+      AND (mr.auto_state IS NULL OR mr.auto_state NOT IN ('OFFERING', 'REQUESTER_CONFIRM'))
       AND mr.expires_at > NOW()
       AND (sp.match_request_ban_until IS NULL OR sp.match_request_ban_until <= NOW())
     ORDER BY mr.created_at ASC`,

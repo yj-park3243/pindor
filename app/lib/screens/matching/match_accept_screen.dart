@@ -308,7 +308,9 @@ class _MatchAcceptScreenState extends ConsumerState<MatchAcceptScreen> {
     final confirmed = await AppDialog.confirm(
       context,
       title: '매칭 거절',
-      desc: '거절하면 -5점 패널티가 적용됩니다.\n정말 거절하시겠습니까?',
+      desc: (_match?.autoMatched == true)
+          ? '정말 거절하시겠습니까?'
+          : '거절하면 -5점 패널티가 적용됩니다.\n정말 거절하시겠습니까?',
       okLabel: '거절하기',
       type: DialogType.warning,
       okColor: AppTheme.errorColor,
@@ -322,7 +324,9 @@ class _MatchAcceptScreenState extends ConsumerState<MatchAcceptScreen> {
 
     if (success) {
       _isNavigating = true;
-      _showToast('매칭이 거절되었습니다. (-5점)');
+      _showToast(_match?.autoMatched == true
+          ? '매칭을 거절했습니다.'
+          : '매칭이 거절되었습니다. (-5점)');
       context.go(AppRoutes.matchList);
     } else {
       final error = ref.read(matchAcceptProvider(widget.matchId)).error ?? '';
@@ -678,7 +682,7 @@ class _MatchAcceptScreenState extends ConsumerState<MatchAcceptScreen> {
                                 key: const Key('match_accept_reject_btn'),
                                 onPressed: acceptState.isLoading ? null : _onReject,
                                 style: ElevatedButton.styleFrom(backgroundColor: AppTheme.errorColor, foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-                                child: const Text('거절 (-5점)', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                                child: Text(_match?.autoMatched == true ? '거절' : '거절 (-5점)', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
                               ),
                             ),
                           ),

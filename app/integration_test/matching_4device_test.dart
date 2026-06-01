@@ -48,6 +48,8 @@ void main() {
       var token = '';
       var refresh = '';
       var userId = '';
+      var sportLabel = '';
+      var pinName = '';
 
       await tester.runAsync(() async {
         final dio = Dio(BaseOptions(
@@ -80,6 +82,8 @@ void main() {
               token = r.data['token'] as String;
               refresh = (r.data['refresh'] as String?) ?? '';
               userId = (r.data['userId'] as String?) ?? '';
+              sportLabel = (r.data['sportLabel'] as String?) ?? '';
+              pinName = (r.data['pinName'] as String?) ?? '';
               break;
             }
           } catch (_) {}
@@ -115,6 +119,8 @@ void main() {
         binding,
         role: role,
         coordUrl: coordUrl,
+        targetSportLabel: sportLabel,
+        targetPinName: pinName,
       );
     },
     timeout: const Timeout(Duration(minutes: 55)),

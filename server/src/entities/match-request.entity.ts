@@ -8,7 +8,7 @@ import {
   JoinColumn,
   Index,
 } from 'typeorm';
-import { SportType, RequestType, TimeSlot, MatchRequestStatus } from './enums.js';
+import { SportType, RequestType, TimeSlot, MatchRequestStatus, AutoMatchState } from './enums.js';
 import type { User } from './user.entity.js';
 import type { SportsProfile } from './sports-profile.entity.js';
 import type { Pin } from './pin.entity.js';
@@ -75,6 +75,13 @@ export class MatchRequest {
 
   @Column({ name: 'is_casual', type: 'boolean', default: false })
   isCasual!: boolean;
+
+  // 자동 추천 매칭 요청 여부 + 진행 상태 (일반 요청은 is_auto=false, auto_state=null)
+  @Column({ name: 'is_auto', type: 'boolean', default: false })
+  isAuto!: boolean;
+
+  @Column({ name: 'auto_state', type: 'enum', enum: AutoMatchState, enumName: 'AutoMatchState', nullable: true })
+  autoState!: AutoMatchState | null;
 
   @Column({ name: 'expires_at', type: 'timestamptz' })
   expiresAt!: Date;

@@ -71,6 +71,26 @@ Future<void> runUserAFlowUI(
       reason: '자동 로그인 실패 (홈 화면 미도달)');
   await shot('01_home');
 
+  // ── 1.5 자동 추천 매칭 카드 캡처 (Key 기반) ─────────────────────────
+  if (find.byKey(const Key('autoMatchPromoCard')).evaluate().isNotEmpty) {
+    await shot('01b_auto_promo'); // OFF: 유도 카드
+    final enableBtn = find.byKey(const Key('autoMatchEnableButton'));
+    if (enableBtn.evaluate().isNotEmpty) {
+      await tester.tap(enableBtn.first, warnIfMissed: false);
+      await tester.pumpAndSettle(const Duration(seconds: 2));
+      await shot('01c_auto_enabled'); // ON: 상태칩
+      // 테스트 격리 — 다시 끄기 (이후 일반 매칭 흐름에 영향 없도록)
+      final disableBtn = find.byKey(const Key('autoMatchDisableButton'));
+      if (disableBtn.evaluate().isNotEmpty) {
+        await tester.tap(disableBtn.first, warnIfMissed: false);
+        await tester.pumpAndSettle(const Duration(seconds: 1));
+      }
+    }
+    debugPrint('[UserA] ✓ 자동매칭 카드 캡처');
+  } else {
+    debugPrint('[UserA] ⨯ 자동매칭 카드 미발견');
+  }
+
   // ── 2. 매칭 요청 (API) ──────────────────────────────────────────────
   final pins = await api.getAllPins(token);
   if (pins.isEmpty) throw Exception('[UserA] 핀 데이터 없음');

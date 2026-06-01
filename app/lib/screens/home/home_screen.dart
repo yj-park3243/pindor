@@ -21,6 +21,7 @@ import '../../models/pin.dart';
 import '../../models/post.dart';
 import '../../models/ranking_entry.dart';
 import '../../repositories/matching_repository.dart';
+import '../../repositories/notification_repository.dart';
 import '../../repositories/pin_repository.dart';
 import '../../widgets/common/loading_indicator.dart';
 import '../../widgets/common/native_ad_card.dart';
@@ -33,6 +34,17 @@ final recentCompletedMatchesProvider =
   final repo = ref.read(matchingRepositoryProvider);
   final matches = await repo.getMyMatches(status: 'COMPLETED', limit: 5);
   return matches;
+});
+
+/// 자동 추천 매칭 제안 대기 on/off 상태 프로바이더
+final autoMatchEnabledProvider = FutureProvider.autoDispose<bool>((ref) async {
+  final repo = ref.read(notificationRepositoryProvider);
+  try {
+    final s = await repo.getSettings();
+    return s.autoMatchEnabled;
+  } catch (_) {
+    return false;
+  }
 });
 
 /// 사용자의 홈그라운드 프로바이더.
@@ -114,6 +126,9 @@ class HomeScreen extends ConsumerWidget {
 
               const SizedBox(height: 16),
 
+              // ─── 자동 추천 매칭 유도/상태 카드 ───
+              const _AutoMatchPromoCard(),
+
               // ─── 내 핀 상태 카드 ───
               _MyPinStatusCard(),
 
@@ -139,6 +154,161 @@ class HomeScreen extends ConsumerWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// 자동 추천 매칭 유도/상태 카드.
+/// 제안 대기 OFF → 화려한 유도 카드(원탭 ON). ON → 차분한 상태칩.
+class _AutoMatchPromoCard extends ConsumerWidget {
+  const _AutoMatchPromoCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final asyncEnabled = ref.watch(autoMatchEnabledProvider);
+    return asyncEnabled.when(
+      data: (enabled) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        child: enabled ? _statusChip(context, ref) : _promoCard(context, ref),
+      ),
+      loading: () => const SizedBox.shrink(),
+      error: (_, __) => const SizedBox.shrink(),
+    );
+  }
+
+  // OFF → 화려한 유도 카드
+  Widget _promoCard(BuildContext context, WidgetRef ref) {
+    return Container(
+      key: const Key('autoMatchPromoCard'),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF7C4DFF), Color(0xFF512DA8)],
+        ),
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF7C4DFF).withOpacity(0.3),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: Colors.white.withOpacity(0.25),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: const Text(
+                  'NEW',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 0.5,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              const Icon(Icons.bolt_rounded, color: Colors.white, size: 18),
+            ],
+          ),
+          const SizedBox(height: 12),
+          const Text(
+            '가만히 있어도 매칭이 와요',
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: 18,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(height: 6),
+          const Text(
+            '같은 핀·종목으로 누가 매칭을 신청하면\n수락할지 물어봐요. 당신은 수락만 누르면 끝!',
+            style: TextStyle(color: Colors.white, fontSize: 13, height: 1.4),
+          ),
+          const SizedBox(height: 14),
+          SizedBox(
+            width: double.infinity,
+            height: 46,
+            child: ElevatedButton(
+              key: const Key('autoMatchEnableButton'),
+              onPressed: () async {
+                await context.push(AppRoutes.autoMatchSchedule);
+                ref.invalidate(autoMatchEnabledProvider);
+              },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.white,
+                foregroundColor: const Color(0xFF7C4DFF),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                elevation: 0,
+              ),
+              child: const Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.bolt_rounded, size: 18),
+                  SizedBox(width: 6),
+                  Text(
+                    '매칭 제안 켜기',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ON → 차분한 상태칩
+  Widget _statusChip(BuildContext context, WidgetRef ref) {
+    return Container(
+      key: const Key('autoMatchStatusChip'),
+      decoration: BoxDecoration(
+        color: const Color(0xFF1A1A1A),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFF7C4DFF).withOpacity(0.4)),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      child: Row(
+        children: [
+          const Icon(Icons.bolt_rounded, color: Color(0xFF7C4DFF), size: 20),
+          const SizedBox(width: 10),
+          const Expanded(
+            child: Text(
+              '자동 추천 매칭 켜짐 · 상대를 찾는 중',
+              style: TextStyle(
+                color: AppTheme.textPrimary,
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          // 요일/시간대 설정 진입
+          GestureDetector(
+            key: const Key('autoMatchScheduleButton'),
+            onTap: () async {
+            await context.push(AppRoutes.autoMatchSchedule);
+            ref.invalidate(autoMatchEnabledProvider);
+          },
+            child: const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+              child: Icon(Icons.schedule_rounded, color: Color(0xFF7C4DFF), size: 18),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -745,7 +915,7 @@ class _TodayMatchOrCta extends ConsumerWidget {
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: GestureDetector(
         onTap: () async {
-          // 홈그라운드 + 내 종목으로 바로 친선 매칭 요청 페이지 진입.
+          // 홈그라운드 + 내 종목으로 바로 매칭 요청 페이지 진입 (랭크 전용).
           // 핀 미설정 시에는 지도에서 핀을 먼저 고르도록 보낸다.
           final pin = ref.read(selectedPinProvider);
           if (pin == null) {
@@ -759,7 +929,7 @@ class _TodayMatchOrCta extends ConsumerWidget {
           context.push(
             '/matches/create?pinId=${pin.id}'
             '&pinName=${Uri.encodeComponent(pin.name)}'
-            '&sportType=$sport&casual=true',
+            '&sportType=$sport',
           );
         },
         child: Container(

@@ -19,6 +19,7 @@ import { ReportListPage } from '@/pages/reports/ReportListPage';
 import { RankingPage } from '@/pages/rankings/RankingPage';
 import { NotificationSendPage } from '@/pages/notifications/NotificationSendPage';
 import { StatisticsPage } from '@/pages/statistics/StatisticsPage';
+import { ScreenAnalyticsPage } from '@/pages/screen-analytics/ScreenAnalyticsPage';
 import { AdminAccountPage } from '@/pages/settings/AdminAccountPage';
 import { SystemSettingsPage } from '@/pages/settings/SystemSettingsPage';
 import { VersionCheckLogsPage } from '@/pages/settings/VersionCheckLogsPage';
@@ -119,6 +120,7 @@ export function App() {
 
         {/* 통계 */}
         <Route path={ROUTES.STATISTICS} element={<StatisticsPage />} />
+        <Route path={ROUTES.SCREEN_ANALYTICS} element={<ScreenAnalyticsPage />} />
 
         {/* 팀 관리 */}
         <Route path={ROUTES.TEAMS} element={<TeamListPage />} />

@@ -1,4 +1,4 @@
-import { Tag } from 'antd';
+import { Tag, theme } from 'antd';
 import type { Tier } from '@/types/user';
 import { TIER_CONFIG } from '@/config/constants';
 
@@ -14,6 +14,7 @@ const LIGHT_BG_TIERS: Tier[] = ['PLATINUM'];
 export function TierBadge({ tier, showScore, score }: TierBadgeProps) {
   const config = TIER_CONFIG[tier];
   const isLightBg = LIGHT_BG_TIERS.includes(tier);
+  const { token } = theme.useToken();
 
   return (
     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
@@ -28,7 +29,7 @@ export function TierBadge({ tier, showScore, score }: TierBadgeProps) {
         {config.icon} {config.label}
       </Tag>
       {showScore && score !== undefined && (
-        <span style={{ fontSize: 13, color: '#666' }}>{score.toLocaleString()}점</span>
+        <span style={{ fontSize: 13, color: token.colorTextSecondary }}>{score.toLocaleString()}점</span>
       )}
     </span>
   );

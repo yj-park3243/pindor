@@ -56,5 +56,22 @@ module.exports = {
       restart_delay: 2000,
       autorestart: true,
     },
+    {
+      name: 'match-auto-queue',
+      script: 'src/workers/auto-match.worker.ts',
+      interpreter: './node_modules/.bin/tsx',
+      watch: false,
+      env: {
+        NODE_ENV: 'development',
+        STANDALONE_WORKER: 'true',
+      },
+      error_file: 'logs/auto-queue-error.log',
+      out_file: 'logs/auto-queue-out.log',
+      log_date_format: 'YYYY-MM-DD HH:mm:ss',
+      merge_logs: true,
+      max_restarts: 10,
+      restart_delay: 2000,
+      autorestart: true,
+    },
   ],
 };

@@ -19,24 +19,16 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     _OnboardingPageData(
       icon: Icons.location_on_rounded,
       illustrationIcon: Icons.map_rounded,
-      title: '내 근처에서\n대결 상대를 찾아보세요',
-      subtitle: '위치 기반으로 가까운 곳의 스포츠\n대결 상대를 빠르게 매칭해드립니다.',
+      title: '내 근처에서\n같이 운동할 사람 찾기',
+      subtitle: '위치 기반으로 우리 동네\n스포츠 메이트를 빠르게 연결해요.',
       iconColor: AppTheme.primaryColor,
       bgColor: Color(0xFF2A1A0E),
     ),
     _OnboardingPageData(
-      icon: Icons.people_rounded,
-      illustrationIcon: Icons.sports_kabaddi_rounded,
-      title: '실력에 맞는 상대와\n1:1 매칭',
-      subtitle: 'ELO 점수 기반으로 나와 비슷한\n실력의 상대를 공정하게 연결합니다.',
-      iconColor: Color(0xFFE91E63),
-      bgColor: Color(0xFF2A0D17),
-    ),
-    _OnboardingPageData(
       icon: Icons.emoji_events_rounded,
-      illustrationIcon: Icons.leaderboard_rounded,
-      title: '승리하고\n랭킹을 올려보세요',
-      subtitle: '지역 핀 랭킹에서 실력을 증명하고\n브론즈에서 플래티넘까지 도전하세요.',
+      illustrationIcon: Icons.sports_kabaddi_rounded,
+      title: '실력 맞는 상대와\n겨루고 랭킹 올리기',
+      subtitle: 'ELO 점수로 비슷한 실력끼리 매칭,\n이기면 동네 랭킹이 올라가요.',
       iconColor: AppTheme.goldColor,
       bgColor: Color(0xFF2A2208),
     ),
@@ -61,30 +53,19 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       body: SafeArea(
         child: Column(
           children: [
-            // 건너뛰기 버튼 (우상단)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            // 핀돌 로고 (좌상단)
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   // 핀돌 로고 텍스트 (작게)
-                  const Text(
+                  Text(
                     '핀돌',
                     style: TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.w900,
                       color: AppTheme.primaryColor,
                       letterSpacing: 1,
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: _goToLogin,
-                    style: TextButton.styleFrom(
-                      foregroundColor: AppTheme.textSecondary,
-                    ),
-                    child: const Text(
-                      '건너뛰기',
-                      style: TextStyle(fontSize: 14),
                     ),
                   ),
                 ],
@@ -160,6 +141,25 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                         ),
                       ),
                     ),
+                  ),
+
+                  const SizedBox(height: 4),
+
+                  // 건너뛰기 (마지막 페이지에서는 숨김, 높이는 유지해 레이아웃 점프 방지)
+                  SizedBox(
+                    height: 44,
+                    child: isLastPage
+                        ? null
+                        : TextButton(
+                            onPressed: _goToLogin,
+                            style: TextButton.styleFrom(
+                              foregroundColor: AppTheme.textSecondary,
+                            ),
+                            child: const Text(
+                              '건너뛰기',
+                              style: TextStyle(fontSize: 14),
+                            ),
+                          ),
                   ),
 
                   const SizedBox(height: 8),

@@ -18,6 +18,7 @@ import {
   Descriptions,
   Badge,
   Empty,
+  theme,
 } from 'antd';
 import type { TableColumnsType } from 'antd';
 import {
@@ -65,6 +66,7 @@ const RESOLUTION_OPTIONS: ResolutionOption[] = [
 ];
 
 export function GameReviewPage() {
+  const { token } = theme.useToken();
   const [searchParams] = useSearchParams();
   const { id: paramGameId } = useParams<{ id: string }>();
   // 경로 파라미터(/games/:id) 우선, 없으면 쿼리스트링(?gameId=) 폴백
@@ -269,7 +271,7 @@ export function GameReviewPage() {
         {selectedGame && (
           <div>
             {/* 경기 기본 정보 */}
-            <Card size="small" style={{ marginBottom: 16, background: '#fafafa' }}>
+            <Card size="small" style={{ marginBottom: 16, background: token.colorFillAlter }}>
               <Descriptions column={2} size="small">
                 <Descriptions.Item label="종목">
                   {SPORT_TYPE_CONFIG[selectedGame.sportType as keyof typeof SPORT_TYPE_CONFIG]?.label}

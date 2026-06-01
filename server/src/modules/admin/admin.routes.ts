@@ -292,25 +292,24 @@ export async function adminRoutes(fastify: FastifyInstance): Promise<void> {
   );
 
   // ─── PATCH /admin/pins/:id/activate ───
+  // 비활성화는 /admin/pins/:id/deactivate (admin-pins-ext.routes.ts) 로 분리되어 있음.
+  // 어드민 클라이언트는 body 없이 호출하므로 body 의존성 제거.
   fastify.patch(
     '/admin/pins/:id/activate',
     {
       onRequest: [fastify.authenticate, requireAdmin(AdminRole.ADMIN)],
       schema: {
         tags: ['Admin'],
-        summary: '핀 활성화/비활성화',
+        summary: '핀 활성화',
         security: [{ bearerAuth: [] }],
         params: { type: 'object', properties: { id: { type: 'string', format: 'uuid' } } },
       },
     },
-    async (
-      request: FastifyRequest<{ Params: { id: string }; Body: { active: boolean } }>,
-      reply: FastifyReply,
-    ) => {
-      await adminService.activatePin(request.params.id, request.body.active);
+    async (request: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) => {
+      await adminService.activatePin(request.params.id, true);
       return reply.send({
         success: true,
-        data: { message: `핀이 ${request.body.active ? '활성화' : '비활성화'}되었습니다.` },
+        data: { message: '핀이 활성화되었습니다.' },
       });
     },
   );

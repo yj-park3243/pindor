@@ -26,6 +26,8 @@ Future<void> runRemoteControlFlow(
   IntegrationTestWidgetsFlutterBinding binding, {
   required String role,
   required String coordUrl,
+  String targetSportLabel = '',
+  String targetPinName = '',
 }) async {
   final dio = Dio(BaseOptions(
     connectTimeout: const Duration(seconds: 3),
@@ -34,7 +36,7 @@ Future<void> runRemoteControlFlow(
   ));
 
   final tag = '[RC-$role]';
-  debugPrint('$tag ===== 시작 (coord=$coordUrl) =====');
+  debugPrint('$tag ===== 시작 (coord=$coordUrl) targetSport=$targetSportLabel targetPin=$targetPinName =====');
 
   // ── 저수준 헬퍼 ──────────────────────────────────────────────────────
   // pumpAndSettle 은 홈 화면의 주기적 폴링/애니메이션 때문에 settle 되지 않아
@@ -138,6 +140,29 @@ Future<void> runRemoteControlFlow(
     final ok = await waitForKey('quick_match_create_btn',
         timeout: const Duration(seconds: 15));
     if (!ok) throw StateError('quick_match_create_btn 미등장');
+    // 결정성: 디바이스별 잔존 선호 대신 목표 종목/핀을 명시 선택 (없으면 기본값 유지).
+    // 핀 이름은 상단 헤더(_selectedPin.name)에도 렌더되므로 칩(GestureDetector) 만 정확히 탭.
+    if (targetSportLabel.isNotEmpty) {
+      final sf = find.widgetWithText(GestureDetector, targetSportLabel);
+      if (sf.evaluate().isNotEmpty) {
+        await tester.tap(sf.first, warnIfMissed: false);
+        await settle(d: const Duration(milliseconds: 600));
+        debugPrint('$tag ✓ 종목 선택: $targetSportLabel');
+      } else {
+        debugPrint('$tag ⚠ 종목칩 미발견: $targetSportLabel');
+      }
+    }
+    if (targetPinName.isNotEmpty) {
+      final pf = find.widgetWithText(GestureDetector, targetPinName);
+      if (pf.evaluate().isNotEmpty) {
+        try { await tester.ensureVisible(pf.first); } catch (_) {}
+        await tester.tap(pf.first, warnIfMissed: false);
+        await settle(d: const Duration(milliseconds: 600));
+        debugPrint('$tag ✓ 핀 선택: $targetPinName');
+      } else {
+        debugPrint('$tag ⚠ 핀칩 미발견: $targetPinName');
+      }
+    }
     await tester.tap(find.byKey(const Key('quick_match_create_btn')));
     await settle(d: const Duration(seconds: 2));
     debugPrint('$tag ✓ 매칭 요청 tap');

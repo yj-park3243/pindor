@@ -15,6 +15,7 @@ import {
   Descriptions,
   Image,
   Switch,
+  theme,
 } from 'antd';
 import type { TableColumnsType } from 'antd';
 import {
@@ -39,6 +40,7 @@ const CATEGORY_CONFIG = {
 } as const;
 
 export function PostListPage() {
+  const { token } = theme.useToken();
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState<string | undefined>();
   const [showDeleted, setShowDeleted] = useState(false);
@@ -111,7 +113,7 @@ export function PostListPage() {
       title: '조회/좋아요/댓글',
       key: 'stats',
       render: (_, record) => (
-        <Space style={{ fontSize: 12, color: '#666' }}>
+        <Space style={{ fontSize: 12, color: token.colorTextSecondary }}>
           <span>👁 {record.viewCount}</span>
           <span>❤ {record.likeCount}</span>
           <span>💬 {record.commentCount}</span>
@@ -244,7 +246,7 @@ export function PostListPage() {
             </Descriptions>
             <div
               style={{
-                background: '#fafafa',
+                background: token.colorFillAlter,
                 padding: 16,
                 borderRadius: 8,
                 marginBottom: 16,

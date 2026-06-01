@@ -13,6 +13,7 @@ export { PinActivity } from './pin-activity.entity.js';
 export { MatchRequest } from './match-request.entity.js';
 export { Match } from './match.entity.js';
 export { MatchAcceptance } from './match-acceptance.entity.js';
+export { AutoMatchOffer } from './auto-match-offer.entity.js';
 export { Game } from './game.entity.js';
 export { ResultConfirmation } from './result-confirmation.entity.js';
 export { ChatRoom } from './chat-room.entity.js';
@@ -58,6 +59,7 @@ export { OpenRoomMember } from './open-room-member.entity.js';
 export { OpenRoomChatMessage } from './open-room-chat-message.entity.js';
 export { OpenRoomMute } from './open-room-mute.entity.js';
 export { LandingVisit } from './landing-visit.entity.js';
+export { ScreenViewLog } from './screen-view-log.entity.js';
 export { ServerMetric } from './server-metric.entity.js';
 // WeekdayAlarm(이번주 알람) 앱 전용 — 삭제 금지 (docs/weekday-alarm-integration.md)
 export { AlertCheckin } from './alert-checkin.entity.js';

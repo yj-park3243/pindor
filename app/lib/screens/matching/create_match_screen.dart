@@ -614,6 +614,8 @@ class _CreateMatchScreenState extends ConsumerState<CreateMatchScreen> {
                         ),
                       ),
                     ),
+                    // 친선 매칭 일시 숨김 (랭크 전용) — 버튼만 숨기고 로직은 유지
+                    /*
                     Expanded(
                       child: GestureDetector(
                         onTap: () => setState(() => _isCasual = true),
@@ -654,6 +656,7 @@ class _CreateMatchScreenState extends ConsumerState<CreateMatchScreen> {
                         ),
                       ),
                     ),
+                    */
                   ],
                 ),
               ),

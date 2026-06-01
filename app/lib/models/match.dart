@@ -17,6 +17,7 @@ class Match {
   final DateTime createdAt;
   final List<MatchAcceptance>? acceptances;
   final bool isCasual; // true = 친선 게임, false = 랭크 게임
+  final bool autoMatched; // true = 자동매칭(제안대기) 오퍼 — 후보 거절 시 점수 패널티 없음
   final String? gameResult; // WIN | LOSS | DRAW (완료된 매칭만)
   final String? pinName; // 매칭 핀 지역명
   final int encounterCount; // 상대와의 이전 만남 횟수
@@ -59,6 +60,7 @@ class Match {
     required this.createdAt,
     this.acceptances,
     this.isCasual = false,
+    this.autoMatched = false,
     this.gameResult,
     this.pinName,
     this.encounterCount = 0,
@@ -98,6 +100,7 @@ class Match {
           : DateTime.now(),
       acceptances: _parseAcceptances(json),
       isCasual: json['isCasual'] as bool? ?? false,
+      autoMatched: json['autoMatched'] as bool? ?? false,
       gameResult: json['gameResult'] as String?,
       pinName: json['pinName'] as String?,
       encounterCount: json['encounterCount'] as int? ?? 0,

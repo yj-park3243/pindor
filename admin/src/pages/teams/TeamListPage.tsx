@@ -77,7 +77,7 @@ export function TeamListPage() {
           />
           <div>
             <div style={{ fontWeight: 600, lineHeight: 1.4 }}>{record.name}</div>
-            <div style={{ fontSize: 12, color: '#999' }}>@{record.slug}</div>
+            <div style={{ fontSize: 12, opacity: 0.6 }}>@{record.slug}</div>
           </div>
         </Space>
       ),

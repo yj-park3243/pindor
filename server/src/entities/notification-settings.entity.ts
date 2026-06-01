@@ -52,6 +52,16 @@ export class NotificationSettings {
   @Column({ name: 'open_room', type: 'boolean', default: true })
   openRoom!: boolean;
 
+  // 자동 추천 매칭 — 제안 대기 (기본 OFF, opt-in)
+  // ON 이면 다른 사용자의 자동매칭 후보 풀에 노출되고 제안 푸시를 받는다.
+  @Column({ name: 'auto_match_enabled', type: 'boolean', default: false })
+  autoMatchEnabled!: boolean;
+
+  // 요일별 활성 시간대. null 이면 enabled 인 동안 항상 활성.
+  // 예: { "mon": [["19:00","22:00"]], "sat": [["09:00","12:00"]] }
+  @Column({ name: 'auto_match_schedule', type: 'jsonb', nullable: true })
+  autoMatchSchedule!: Record<string, [string, string][]> | null;
+
   @UpdateDateColumn({ name: 'updated_at', type: 'timestamptz' })
   updatedAt!: Date;
 

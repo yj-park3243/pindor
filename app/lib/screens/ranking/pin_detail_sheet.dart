@@ -163,6 +163,8 @@ class _PinDetailSheetState extends ConsumerState<PinDetailSheet> {
                   },
                 ),
               ),
+              // 친선 매칭 일시 숨김 (랭크 전용) — 버튼만 숨기고 로직은 유지
+              /*
               const SizedBox(width: 10),
               Expanded(
                 child: _MatchCtaCard(
@@ -182,6 +184,7 @@ class _PinDetailSheetState extends ConsumerState<PinDetailSheet> {
                   },
                 ),
               ),
+              */
             ],
           ),
 

@@ -1,5 +1,5 @@
 import { Suspense, useState } from 'react';
-import { Spin } from 'antd';
+import { Spin, theme } from 'antd';
 import { Container, NaverMap, Marker, InfoWindow, Listener, useNavermaps } from 'react-naver-maps';
 import type { Pin } from '@/types/pin';
 import { PIN_LEVEL_CONFIG } from '@/config/constants';
@@ -48,13 +48,14 @@ interface MapViewProps {
 }
 
 function MapFallback({ height }: { height: number | string }) {
+  const { token } = theme.useToken();
   return (
     <div
       style={{
         height,
         width: '100%',
         borderRadius: 8,
-        background: '#f5f5f5',
+        background: token.colorFillSecondary,
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',

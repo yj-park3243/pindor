@@ -104,7 +104,9 @@ export type NotificationType =
   | 'OPEN_ROOM_ENDED'
   | 'OPEN_ROOM_KICKED'
   | 'OPEN_ROOM_UPDATED'
-  | 'OPEN_ROOM_REMIND';
+  | 'OPEN_ROOM_REMIND'
+  | 'AUTO_MATCH_OFFER'
+  | 'AUTO_MATCH_NO_RESULT';
 
 export interface NotificationPayload {
   userId: string;

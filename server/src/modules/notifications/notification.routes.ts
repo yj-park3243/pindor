@@ -15,9 +15,13 @@ import {
   type UpdateNotificationSettingsDto,
 } from './notification.schema.js';
 import { redis } from '../../config/redis.js';
+import { AutoMatchService } from '../matching/auto-match.service.js';
+import { User } from '../../entities/user.entity.js';
+import { AppError, ErrorCode } from '../../shared/errors/app-error.js';
 
 export async function notificationRoutes(fastify: FastifyInstance): Promise<void> {
   const notificationRepo = AppDataSource.getRepository(Notification);
+  const autoMatchService = new AutoMatchService(AppDataSource);
   const notificationSettingsRepo = AppDataSource.getRepository(NotificationSettings);
   const deviceTokenRepo = AppDataSource.getRepository(DeviceToken);
 
@@ -221,6 +225,14 @@ export async function notificationRoutes(fastify: FastifyInstance): Promise<void
       const dto = updateNotificationSettingsSchema.parse(request.body);
       const userId = request.user.userId;
 
+      // 자동매칭 제안 대기는 본인인증 필요 (앱 게이트 우회 방어)
+      if ((dto as any).autoMatchEnabled === true) {
+        const u = await AppDataSource.getRepository(User).findOne({ where: { id: userId } });
+        if (!u?.isVerified) {
+          throw AppError.forbidden(ErrorCode.VERIFICATION_REQUIRED, '본인인증이 필요합니다.');
+        }
+      }
+
       const updateData: Partial<NotificationSettings> = {};
       if (dto.chatMessage !== undefined) updateData.chatMessage = dto.chatMessage;
       if (dto.matchFound !== undefined) updateData.matchFound = dto.matchFound;
@@ -231,6 +243,8 @@ export async function notificationRoutes(fastify: FastifyInstance): Promise<void
       if (dto.inactiveNudge !== undefined) (updateData as any).inactiveNudge = dto.inactiveNudge;
       if (dto.rankDropAlert !== undefined) (updateData as any).rankDropAlert = dto.rankDropAlert;
       if (dto.urgentMatchAlert !== undefined) (updateData as any).urgentMatchAlert = dto.urgentMatchAlert;
+      if ((dto as any).autoMatchEnabled !== undefined) (updateData as any).autoMatchEnabled = (dto as any).autoMatchEnabled;
+      if ((dto as any).autoMatchSchedule !== undefined) (updateData as any).autoMatchSchedule = (dto as any).autoMatchSchedule;
 
       // doNotDisturbStart/End는 time 타입 (HH:MM 문자열) 그대로 저장
       if (dto.doNotDisturbStart !== undefined) {
@@ -252,6 +266,12 @@ export async function notificationRoutes(fastify: FastifyInstance): Promise<void
 
       // 캐시 무효화
       await redis.del(`notif_settings:${userId}`);
+
+      // 제안 대기를 새로 켰으면(false→true) 대기 중인 자동매칭 요청을 재타진
+      const wasAutoEnabled = (existing as any)?.autoMatchEnabled ?? false;
+      if ((dto as any).autoMatchEnabled === true && !wasAutoEnabled) {
+        autoMatchService.onCandidateBecameAvailable(userId).catch(() => {});
+      }
 
       return reply.send({ success: true, data: { message: '알림 설정이 저장되었습니다.' } });
     },

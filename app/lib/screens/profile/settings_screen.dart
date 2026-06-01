@@ -121,6 +121,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               onTap: () =>
                   context.push('/profile/settings/notifications'),
             ),
+            const Divider(height: 1, indent: 56, endIndent: 16),
+            _buildListTile(
+              context,
+              icon: Icons.bolt_outlined,
+              iconColor: const Color(0xFF7C4DFF),
+              title: '매칭 제안 설정',
+              onTap: () => context.push(AppRoutes.autoMatchSchedule),
+            ),
           ]),
 
           // 앱 설정

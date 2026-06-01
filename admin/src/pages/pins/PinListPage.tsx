@@ -14,6 +14,7 @@ import {
   Switch,
   Statistic,
   Modal,
+  theme,
 } from 'antd';
 import type { TableColumnsType } from 'antd';
 import { SearchOutlined, EditOutlined, PlusOutlined, StopOutlined } from '@ant-design/icons';
@@ -26,6 +27,7 @@ import type { Pin, PinLevel } from '@/types/pin';
 const { Title, Text } = Typography;
 
 export function PinListPage() {
+  const { token } = theme.useToken();
   const [search, setSearch] = useState('');
   const [level, setLevel] = useState<PinLevel | undefined>();
   const [isActive, setIsActiveFilter] = useState<boolean | undefined>();
@@ -298,7 +300,7 @@ export function PinListPage() {
                 onPinDragEnd={handlePinDragEnd}
                 onMapClick={handleMapClick}
               />
-              <div style={{ padding: '8px 12px', background: '#fafafa', borderTop: '1px solid #f0f0f0', fontSize: 12, color: '#8c8c8c' }}>
+              <div style={{ padding: '8px 12px', background: token.colorFillAlter, borderTop: `1px solid ${token.colorBorderSecondary}`, fontSize: 12, color: token.colorTextTertiary }}>
                 빈 영역 클릭 — 새 핀 생성 &nbsp;|&nbsp; 마커 드래그 — 위치 변경
               </div>
             </Card>

@@ -1,4 +1,4 @@
-import { Suspense, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { Outlet, useNavigate, useLocation } from 'react-router-dom';
 import {
   Layout,
@@ -10,6 +10,7 @@ import {
   Space,
   Button,
   Spin,
+  theme,
 } from 'antd';
 import {
   DashboardOutlined,
@@ -32,9 +33,13 @@ import {
   AuditOutlined,
   WarningOutlined,
   MobileOutlined,
+  CustomerServiceOutlined,
+  SunOutlined,
+  MoonOutlined,
 } from '@ant-design/icons';
 import type { MenuProps } from 'antd';
 import { useAuthStore } from '@/store/auth.store';
+import { useThemeStore } from '@/store/theme.store';
 import { authApi } from '@/api/auth.api';
 import { ROUTES } from '@/config/routes';
 import { ADMIN_ROLE_CONFIG } from '@/config/constants';
@@ -43,18 +48,16 @@ import { useNoshowPendingCount } from '@/hooks/useMatches';
 const { Header, Sider, Content } = Layout;
 const { Text } = Typography;
 
-// 메뉴 아이템 정의
+// 메뉴 아이템 정의 — 9그룹 구조 (대시보드, 사용자, 매칭/경기, 팀, 컨텐츠, 운영/CS, 공지/알림, 분석, 설정)
 function buildMenuItems(role: string, noshowPendingCount: number): MenuProps['items'] {
   const isModerator = role === 'MODERATOR';
 
-  const noshowLabel = noshowPendingCount > 0
-    ? (
-      <span>
-        노쇼 신고{' '}
-        <Badge count={noshowPendingCount} size="small" style={{ marginLeft: 4 }} />
-      </span>
-    )
-    : '노쇼 신고';
+  const noshowLabel = noshowPendingCount > 0 ? (
+    <span>
+      노쇼 신고{' '}
+      <Badge count={noshowPendingCount} size="small" style={{ marginLeft: 4 }} />
+    </span>
+  ) : '노쇼 신고';
 
   const items: MenuProps['items'] = [
     {
@@ -64,8 +67,8 @@ function buildMenuItems(role: string, noshowPendingCount: number): MenuProps['it
     },
     {
       key: 'users-group',
-      icon: <TeamOutlined />,
-      label: '사용자 관리',
+      icon: <UserOutlined />,
+      label: '사용자',
       children: [
         { key: ROUTES.USERS, icon: <UserOutlined />, label: '사용자 목록' },
         { key: ROUTES.PROFILES, icon: <ProfileOutlined />, label: '스포츠 프로필' },
@@ -79,55 +82,57 @@ function buildMenuItems(role: string, noshowPendingCount: number): MenuProps['it
         { key: ROUTES.MATCH_REQUESTS, icon: <SwapOutlined />, label: '매칭 요청' },
         { key: ROUTES.MATCHES, icon: <SwapOutlined />, label: '매칭 관리' },
         { key: ROUTES.GAMES, icon: <TrophyOutlined />, label: '경기 결과' },
-        { key: ROUTES.GAME_REVIEW, icon: <AlertOutlined />, label: '이의 신청 처리' },
-        { key: ROUTES.NOSHOW_REPORTS, icon: <WarningOutlined />, label: noshowLabel },
+        { key: ROUTES.RANKINGS, icon: <RiseOutlined />, label: '랭킹' },
       ],
     },
     {
       key: 'team-group',
       icon: <TeamOutlined />,
-      label: '팀 관리',
+      label: '팀',
       children: [
         { key: ROUTES.TEAMS, icon: <TeamOutlined />, label: '팀 목록' },
         { key: ROUTES.TEAM_MATCHES, icon: <SwapOutlined />, label: '팀 매칭' },
       ],
     },
     {
-      key: 'community-group',
+      key: 'content-group',
       icon: <PushpinOutlined />,
-      label: '커뮤니티',
+      label: '컨텐츠',
       children: [
         { key: ROUTES.PINS, icon: <PushpinOutlined />, label: '핀 관리' },
         { key: ROUTES.POSTS, icon: <FileTextOutlined />, label: '게시판 관리' },
-        { key: ROUTES.REPORTS, icon: <AlertOutlined />, label: '신고 처리' },
-        { key: ROUTES.DISPUTES, icon: <AuditOutlined />, label: '이의 제기' },
-        { key: ROUTES.INQUIRIES, icon: <AuditOutlined />, label: '문의 관리' },
       ],
     },
     {
-      key: ROUTES.RANKINGS,
-      icon: <RiseOutlined />,
-      label: '랭킹 관리',
+      key: 'ops-group',
+      icon: <CustomerServiceOutlined />,
+      label: '운영/CS',
+      children: [
+        { key: ROUTES.REPORTS, icon: <AlertOutlined />, label: '신고 처리' },
+        { key: ROUTES.GAME_REVIEW, icon: <AuditOutlined />, label: '경기 이의 신청' },
+        { key: ROUTES.DISPUTES, icon: <AuditOutlined />, label: '이의 제기' },
+        { key: ROUTES.NOSHOW_REPORTS, icon: <WarningOutlined />, label: noshowLabel },
+        { key: ROUTES.INQUIRIES, icon: <CustomerServiceOutlined />, label: '문의 관리' },
+      ],
     },
     {
-      key: ROUTES.NOTICES,
+      key: 'notice-group',
       icon: <NotificationOutlined />,
-      label: '공지사항',
+      label: '공지/알림',
+      children: [
+        { key: ROUTES.NOTICES, icon: <NotificationOutlined />, label: '공지사항' },
+        { key: ROUTES.NOTIFICATIONS, icon: <BellOutlined />, label: '푸시 발송' },
+      ],
     },
     {
-      key: ROUTES.NOTIFICATIONS,
-      icon: <BellOutlined />,
-      label: '알림 발송',
-    },
-    {
-      key: ROUTES.STATISTICS,
+      key: 'analytics-group',
       icon: <BarChartOutlined />,
-      label: '통계/분석',
-    },
-    {
-      key: ROUTES.LANDING_STATS,
-      icon: <BarChartOutlined />,
-      label: '랜딩 방문',
+      label: '분석',
+      children: [
+        { key: ROUTES.STATISTICS, icon: <BarChartOutlined />, label: '통계/분석' },
+        { key: ROUTES.SCREEN_ANALYTICS, icon: <BarChartOutlined />, label: '사용자 행동 분석' },
+        { key: ROUTES.LANDING_STATS, icon: <BarChartOutlined />, label: '랜딩 방문' },
+      ],
     },
   ];
 
@@ -154,6 +159,17 @@ export function AdminLayout() {
   const { admin, logout } = useAuthStore();
   const { data: noshowCountData } = useNoshowPendingCount();
   const noshowPendingCount = noshowCountData?.pendingCount ?? 0;
+  const { mode, toggle } = useThemeStore();
+  const isDark = mode === 'dark';
+  const { token } = theme.useToken();
+
+  // body data-theme 동기화 — index.css에서 다크 톤 적용에 사용
+  useEffect(() => {
+    document.body.setAttribute('data-theme', mode);
+    return () => {
+      document.body.removeAttribute('data-theme');
+    };
+  }, [mode]);
 
   const handleLogout = async () => {
     try {
@@ -257,15 +273,18 @@ export function AdminLayout() {
       <Layout style={{ marginLeft: collapsed ? 80 : 240, transition: 'margin 0.2s' }}>
         <Header
           style={{
-            background: '#fff',
+            background: token.colorBgContainer,
             padding: '0 24px',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            boxShadow: '0 1px 4px rgba(0,0,0,0.1)',
+            boxShadow: isDark
+              ? '0 1px 4px rgba(0,0,0,0.4)'
+              : '0 1px 4px rgba(0,0,0,0.1)',
             position: 'sticky',
             top: 0,
             zIndex: 99,
+            borderBottom: `1px solid ${token.colorBorderSecondary}`,
           }}
         >
           <Button
@@ -275,7 +294,15 @@ export function AdminLayout() {
             style={{ fontSize: 16 }}
           />
 
-          <Space size={16}>
+          <Space size={12}>
+            <Button
+              type="text"
+              icon={isDark ? <SunOutlined /> : <MoonOutlined />}
+              onClick={toggle}
+              title={isDark ? '라이트 모드로' : '다크 모드로'}
+              style={{ fontSize: 16 }}
+            />
+
             <Badge count={0} size="small">
               <Button type="text" icon={<BellOutlined />} style={{ fontSize: 18 }} />
             </Badge>
@@ -288,8 +315,8 @@ export function AdminLayout() {
                   style={{ background: '#1890ff' }}
                 />
                 <div style={{ lineHeight: 1.2 }}>
-                  <div style={{ fontSize: 13, fontWeight: 600 }}>{admin?.name}</div>
-                  <div style={{ fontSize: 11, color: '#999' }}>
+                  <div style={{ fontSize: 13, fontWeight: 600, color: token.colorText }}>{admin?.name}</div>
+                  <div style={{ fontSize: 11, color: token.colorTextTertiary }}>
                     {admin?.role ? ADMIN_ROLE_CONFIG[admin.role].label : ''}
                   </div>
                 </div>
@@ -302,7 +329,7 @@ export function AdminLayout() {
           style={{
             padding: 24,
             minHeight: 'calc(100vh - 64px)',
-            background: '#f5f5f5',
+            background: token.colorBgLayout,
           }}
         >
           <Suspense

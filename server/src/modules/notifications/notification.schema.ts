@@ -40,6 +40,9 @@ export const updateNotificationSettingsSchema = z.object({
   rankDropAlert: z.boolean().optional(),
   // 매칭 수락 요청 긴급 알람
   urgentMatchAlert: z.boolean().optional(),
+  // 자동 추천 매칭 — 제안 대기 on/off + 요일별 시간대(jsonb)
+  autoMatchEnabled: z.boolean().optional(),
+  autoMatchSchedule: z.any().optional().nullable(),
 });
 
 export type ListNotificationsQuery = z.infer<typeof listNotificationsQuerySchema>;

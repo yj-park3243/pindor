@@ -25,6 +25,7 @@ export const ROUTES = {
   NOTIFICATIONS: '/notifications',
 
   STATISTICS: '/statistics',
+  SCREEN_ANALYTICS: '/screen-analytics',
 
   SETTINGS_ACCOUNTS: '/settings/accounts',
   SETTINGS_SYSTEM: '/settings/system',

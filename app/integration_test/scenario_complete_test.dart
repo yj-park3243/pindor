@@ -194,6 +194,46 @@ void main() {
       debugPrint('[CP-$role] 앱 기동 완료');
       await _shot(role, '01_app_ready');
 
+      // ── 자동 추천 매칭 카드 캡처 (provider 로딩 대기 후) ──
+      for (var amk = 0; amk < 8; amk++) {
+        if (find.byKey(const Key('autoMatchPromoCard')).evaluate().isNotEmpty) break;
+        try {
+          await _settle(tester, const Duration(seconds: 1));
+        } catch (_) {
+          await tester.pump(const Duration(seconds: 1));
+        }
+      }
+      final amCard = find.byKey(const Key('autoMatchPromoCard'));
+      if (amCard.evaluate().isNotEmpty) {
+        try {
+          await tester.ensureVisible(amCard.first);
+        } catch (_) {}
+        try {
+          await _settle(tester, const Duration(milliseconds: 500));
+        } catch (_) {}
+        await _shot(role, '01b_auto_promo'); // OFF: 유도 카드
+        final amBtn = find.byKey(const Key('autoMatchEnableButton'));
+        if (amBtn.evaluate().isNotEmpty) {
+          await tester.tap(amBtn.first, warnIfMissed: false);
+          try {
+            await _settle(tester, const Duration(seconds: 2));
+          } catch (_) {
+            await tester.pump(const Duration(seconds: 2));
+          }
+          await _shot(role, '01c_auto_enabled'); // ON: 상태칩
+          final amOff = find.byKey(const Key('autoMatchDisableButton'));
+          if (amOff.evaluate().isNotEmpty) {
+            await tester.tap(amOff.first, warnIfMissed: false);
+            try {
+              await _settle(tester, const Duration(seconds: 1));
+            } catch (_) {
+              await tester.pump(const Duration(seconds: 1));
+            }
+          }
+        }
+        debugPrint('[CP-$role] ✓ 자동매칭 카드 캡처');
+      }
+
       // ── phase 3: 수락 → CHAT 진입 ──
       final accepted = await _waitFor(
         tester,

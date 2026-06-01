@@ -1,4 +1,4 @@
-import { Row, Col, Card, Typography, Spin, Alert, Divider } from 'antd';
+import { Row, Col, Card, Typography, Spin, Alert, Divider, theme } from 'antd';
 import {
   UserOutlined,
   SwapOutlined,
@@ -23,10 +23,10 @@ import { StatCard } from '@/components/StatCard';
 
 const { Title, Text } = Typography;
 
-// 모의 히스토그램 데이터 (실제 API 응답으로 대체됨)
 const SCORE_HISTOGRAM_COLORS = ['#CD7F32', '#CD7F32', '#C0C0C0', '#C0C0C0', '#FFD700', '#FFD700', '#E5E4E2'];
 
 export function DashboardPage() {
+  const { token } = theme.useToken();
   const { data: metrics, isLoading, error } = useDashboardMetrics();
 
   if (isLoading) {
@@ -131,7 +131,7 @@ export function DashboardPage() {
             <div style={{ fontSize: 28, fontWeight: 700, color: '#1890ff' }}>
               +{todayData.newSignups}
             </div>
-            <div style={{ color: '#666', fontSize: 13 }}>신규 가입</div>
+            <div style={{ color: token.colorTextSecondary, fontSize: 13 }}>신규 가입</div>
           </Card>
         </Col>
         <Col xs={24} sm={12} lg={6}>
@@ -139,7 +139,7 @@ export function DashboardPage() {
             <div style={{ fontSize: 28, fontWeight: 700, color: '#52c41a' }}>
               {todayData.matchesCreated}
             </div>
-            <div style={{ color: '#666', fontSize: 13 }}>매칭 생성</div>
+            <div style={{ color: token.colorTextSecondary, fontSize: 13 }}>매칭 생성</div>
           </Card>
         </Col>
         <Col xs={24} sm={12} lg={6}>
@@ -147,7 +147,7 @@ export function DashboardPage() {
             <div style={{ fontSize: 28, fontWeight: 700, color: '#fa8c16' }}>
               {todayData.matchesCompleted}
             </div>
-            <div style={{ color: '#666', fontSize: 13 }}>경기 완료</div>
+            <div style={{ color: token.colorTextSecondary, fontSize: 13 }}>경기 완료</div>
           </Card>
         </Col>
         <Col xs={24} sm={12} lg={6}>
@@ -156,12 +156,12 @@ export function DashboardPage() {
               style={{
                 fontSize: 28,
                 fontWeight: 700,
-                color: todayData.reportsReceived > 5 ? '#f5222d' : '#666',
+                color: todayData.reportsReceived > 5 ? '#f5222d' : token.colorText,
               }}
             >
               {todayData.reportsReceived}
             </div>
-            <div style={{ color: '#666', fontSize: 13 }}>신고 접수</div>
+            <div style={{ color: token.colorTextSecondary, fontSize: 13 }}>신고 접수</div>
           </Card>
         </Col>
       </Row>
@@ -236,7 +236,7 @@ export function DashboardPage() {
                   flexDirection: 'column',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  background: '#fafafa',
+                  background: token.colorFillAlter,
                 }}
               >
                 <span

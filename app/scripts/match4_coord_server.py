@@ -104,6 +104,8 @@ class H(http.server.BaseHTTPRequestHandler):
                     "token": q.get("token", ""),
                     "refresh": q.get("refresh", ""),
                     "userId": q.get("userId", ""),
+                    "sportLabel": q.get("sportLabel", ""),
+                    "pinName": q.get("pinName", ""),
                 }
             return self._send({"ok": True})
         return self._send({"error": "not found"}, 404)

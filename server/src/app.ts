@@ -50,6 +50,9 @@ import { errorLogRoutes } from './modules/error-logs/error-log.routes.js';
 import { activityLogRoutes } from './modules/activity-logs/activity-log.routes.js';
 import { adminErrorLogsRoutes } from './modules/admin/admin-error-logs.routes.js';
 import { adminAnalyticsRoutes } from './modules/admin/admin-analytics.routes.js';
+import { adminStatisticsRoutes } from './modules/admin/admin-statistics.routes.js';
+import { adminScreenAnalyticsRoutes } from './modules/admin/admin-screen-analytics.routes.js';
+import { screenViewRoutes } from './modules/analytics/screen-view.routes.js';
 import { adminNoshowRoutes } from './modules/admin/admin-noshow.routes.js';
 import { landingRoutes } from './modules/landing/landing.routes.js';
 
@@ -359,6 +362,9 @@ export async function createApp(): Promise<FastifyInstance> {
   await fastify.register(activityLogRoutes, { prefix: V1_PREFIX });
   await fastify.register(adminErrorLogsRoutes, { prefix: V1_PREFIX });
   await fastify.register(adminAnalyticsRoutes, { prefix: V1_PREFIX });
+  await fastify.register(adminStatisticsRoutes, { prefix: V1_PREFIX });
+  await fastify.register(adminScreenAnalyticsRoutes, { prefix: V1_PREFIX });
+  await fastify.register(screenViewRoutes, { prefix: V1_PREFIX });
   await fastify.register(adminNoshowRoutes, { prefix: V1_PREFIX });
   await fastify.register(openRoomRoutes, { prefix: V1_PREFIX });
   await fastify.register(placesRoutes, { prefix: V1_PREFIX });

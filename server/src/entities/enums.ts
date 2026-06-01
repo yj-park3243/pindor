@@ -219,3 +219,23 @@ export enum GenderConstraint {
   MALE_ONLY = 'MALE_ONLY',
   FEMALE_ONLY = 'FEMALE_ONLY',
 }
+
+// 자동 추천 매칭 — 요청자(A)의 진행 상태
+export enum AutoMatchState {
+  SEARCHING = 'SEARCHING',                 // 후보 타진 중
+  OFFERING = 'OFFERING',                   // 특정 후보에게 제안 후 응답 대기
+  REQUESTER_CONFIRM = 'REQUESTER_CONFIRM', // 후보 수락 → 요청자 최종확인 대기
+  MATCHED = 'MATCHED',                     // 성사
+  EXPIRED = 'EXPIRED',                     // 후보 소진/만료
+}
+
+// 자동 추천 매칭 — 개별 제안(offer) 상태
+export enum AutoMatchOfferStatus {
+  OFFERED = 'OFFERED',         // 후보에게 제안 전송, 응답 대기
+  B_ACCEPTED = 'B_ACCEPTED',   // 후보 수락 → 요청자 확인 대기
+  B_REJECTED = 'B_REJECTED',   // 후보 거절
+  B_TIMEOUT = 'B_TIMEOUT',     // 후보 무응답 타임아웃
+  A_CONFIRMED = 'A_CONFIRMED', // 요청자 최종 수락 → 성사
+  A_REJECTED = 'A_REJECTED',   // 요청자 최종 거절
+  VOIDED = 'VOIDED',           // 후보가 그새 다른 매칭 성사 등으로 무효
+}

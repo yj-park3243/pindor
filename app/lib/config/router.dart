@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/auth_provider.dart';
 import '../widgets/common/app_toast.dart';
+import '../core/analytics/screen_analytics_service.dart';
 import '../screens/auth/splash_screen.dart';
 import '../screens/auth/onboarding_screen.dart';
 import '../screens/auth/login_screen.dart';
@@ -38,6 +39,7 @@ import '../screens/profile/sports_profile_screen.dart';
 import '../screens/profile/notification_list_screen.dart';
 import '../screens/profile/settings_screen.dart';
 import '../screens/profile/notification_settings_screen.dart';
+import '../screens/profile/auto_match_schedule_screen.dart';
 import '../screens/profile/inquiry_screen.dart';
 import '../screens/profile/secret_screen.dart';
 import '../screens/dev/ad_test_screen.dart';
@@ -110,6 +112,7 @@ class AppRoutes {
   static const String notifications = '/profile/notifications';
   static const String settings = '/profile/settings';
   static const String notificationSettings = '/profile/settings/notifications';
+  static const String autoMatchSchedule = '/profile/settings/auto-match-schedule';
   static const String blockedUsers = '/profile/settings/blocked-users';
   static const String inquiry = '/profile/inquiry';
   static const String secret = '/profile/secret';
@@ -154,7 +157,7 @@ final _rootNavigatorKey = AppToast.navigatorKey;
 final routerProvider = Provider<GoRouter>((ref) {
   final notifier = _AuthChangeNotifier(ref);
 
-  return GoRouter(
+  final router = GoRouter(
     navigatorKey: _rootNavigatorKey,
     initialLocation: AppRoutes.splash,
     debugLogDiagnostics: false,
@@ -505,6 +508,10 @@ final routerProvider = Provider<GoRouter>((ref) {
             builder: (context, state) => const NotificationSettingsScreen(),
           ),
           GoRoute(
+            path: 'auto-match-schedule',
+            builder: (context, state) => const AutoMatchScheduleScreen(),
+          ),
+          GoRoute(
             path: 'blocked-users',
             builder: (context, state) => const BlockedUsersScreen(),
           ),
@@ -635,4 +642,12 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
     ],
   );
+
+  // 화면 이동 자동 로깅 — routerDelegate 변경 알림 시 현재 경로 전송
+  router.routerDelegate.addListener(() {
+    final location = router.routerDelegate.currentConfiguration.uri.path;
+    ScreenAnalyticsService.instance.logRoute(location);
+  });
+
+  return router;
 });

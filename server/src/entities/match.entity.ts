@@ -62,6 +62,10 @@ export class Match {
   @Column({ type: 'enum', enum: MatchStatus, enumName: 'MatchStatus', default: MatchStatus.CHAT })
   status!: MatchStatus;
 
+  // 자동 추천 매칭 경로로 생성된 매칭 여부. 거절 시 점수 패널티 스킵에 사용.
+  @Column({ name: 'auto_matched', type: 'boolean', default: false })
+  autoMatched!: boolean;
+
   @Column({ name: 'chat_room_id', type: 'uuid', nullable: true, unique: true })
   chatRoomId!: string | null;
 

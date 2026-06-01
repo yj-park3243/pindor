@@ -57,6 +57,8 @@ const TYPE_TO_SETTING: Record<NotificationType, string> = {
   OPEN_ROOM_KICKED: 'openRoom',
   OPEN_ROOM_UPDATED: 'openRoom',
   OPEN_ROOM_REMIND: 'openRoom',
+  AUTO_MATCH_OFFER: 'matchFound',
+  AUTO_MATCH_NO_RESULT: 'matchFound',
 };
 
 export class NotificationService {
@@ -265,6 +267,14 @@ export class NotificationService {
     }
     if (settings.doNotDisturbEnd !== undefined) {
       updateData.doNotDisturbEnd = (settings.doNotDisturbEnd as string | null);
+    }
+
+    // 자동 추천 매칭 설정
+    if (settings.autoMatchEnabled !== undefined) {
+      updateData.autoMatchEnabled = settings.autoMatchEnabled as boolean;
+    }
+    if (settings.autoMatchSchedule !== undefined) {
+      updateData.autoMatchSchedule = settings.autoMatchSchedule as any;
     }
 
     // upsert: 기존 설정이 있으면 update, 없으면 insert

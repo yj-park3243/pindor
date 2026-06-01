@@ -29,8 +29,9 @@ import {
   NoshowReport,
   MannerRating,
 } from '../../entities/index.js';
-import { MatchRequestStatus, RequestType, ScoreChangeType, MannerRatingSource } from '../../entities/index.js';
+import { MatchRequestStatus, RequestType, ScoreChangeType, MannerRatingSource, AutoMatchOfferStatus } from '../../entities/index.js';
 import { sendAdminAlert, escapeHtml } from '../../shared/services/telegram.service.js';
+import { AutoMatchService } from './auto-match.service.js';
 
 // ─────────────────────────────────────
 // 수락 타임아웃 — 기본 10분. staging E2E 에서만 짧게 (ACCEPT_TIMEOUT_MS env)
@@ -94,6 +95,15 @@ export class MatchingService {
     this.chatRoomRepo = dataSource.getRepository(ChatRoom);
     this.gameRepo = dataSource.getRepository(Game);
     this.messageRepo = dataSource.getRepository(Message);
+  }
+
+  // 자동 추천 매칭 서비스 (lazy singleton — BullMQ 큐 중복 생성 방지)
+  private _autoMatchService?: AutoMatchService;
+  private getAutoMatchService(): AutoMatchService {
+    if (!this._autoMatchService) {
+      this._autoMatchService = new AutoMatchService(this.dataSource);
+    }
+    return this._autoMatchService;
   }
 
   // ─────────────────────────────────────
@@ -385,8 +395,6 @@ export class MatchingService {
     let expiresAt: Date;
     if (dto.requestType === RequestType.INSTANT || (dto.requestType as string) === 'INSTANT') {
       expiresAt = new Date(Date.now() + 2 * 60 * 60 * 1000);
-    } else if ((dto.requestType as string) === 'CASUAL') {
-      expiresAt = new Date(Date.now() + 2 * 60 * 60 * 1000);
     } else if (dto.desiredDate) {
       const endHour = timeSlotEndHour[dto.desiredTimeSlot ?? 'ANY'] ?? 24;
       if (endHour >= 24) {
@@ -543,6 +551,14 @@ export class MatchingService {
       } catch (e) {
         // 이벤트 발행 실패해도 매칭 요청 자체는 정상 반환
         console.warn('[MatchService] triggerMatchingProcess failed:', (e as Error).message);
+      }
+
+      // 제안대기(자동매칭) 켠 후보에게도 이 요청을 1회 오퍼 시도 (best-effort).
+      // "자동매칭 켠 사람"에게 누가 같은 핀·종목으로 매칭 신청하면 제안이 가게 하는 동작.
+      try {
+        await this.getAutoMatchService().offerWaitingRequestToCandidate(requestId);
+      } catch (e) {
+        console.warn('[MatchService] offerWaitingRequestToCandidate failed:', (e as Error).message);
       }
     }
 
@@ -733,6 +749,7 @@ export class MatchingService {
       WHERE mr.pin_id = $1::uuid
         AND mr.sport_type = $2::"SportType"
         AND mr.status = 'WAITING'
+        AND COALESCE(mr.is_auto, false) = false
         AND mr.requester_id != $3::uuid
         AND mr.expires_at > NOW()
         AND sp.current_score >= $4
@@ -1168,6 +1185,7 @@ export class MatchingService {
           requesterNickname: (match.requesterProfile as any).user?.nickname ?? '',
           opponentNickname: (match.opponentProfile as any).user?.nickname ?? '',
           chatRoomId: savedChatRoom.id,
+          autoMatched: (match as any).autoMatched === true,
         } : null;
     });  // end transaction
 
@@ -1210,6 +1228,11 @@ export class MatchingService {
         }
       } catch { /* 활동 기록 실패해도 매칭에 영향 없음 */ }
 
+      // 자동매칭 성사 → offer A_CONFIRMED + 요청 MATCHED 마감
+      if (notifData?.autoMatched) {
+        try { await this.getAutoMatchService().onConfirmed(matchId); } catch { /* 비치명적 */ }
+      }
+
       return { status: 'MATCHED', message: '매칭이 확정되었습니다!', chatRoomId: createdChatRoomId };
     }
 
@@ -1229,6 +1252,17 @@ export class MatchingService {
       matchId,
       data: { matchId, status: 'PENDING_ACCEPT', subStatus: 'WAITING_OPPONENT' },
     });
+
+    // 자동매칭이면 후보(B) 수락 → 요청자(A)에게 최종확인 알림
+    {
+      const mForAuto = await this.matchRepo.findOne({
+        where: { id: matchId },
+        select: { autoMatched: true } as any,
+      });
+      if ((mForAuto as any)?.autoMatched) {
+        try { await this.getAutoMatchService().onCandidateAccepted(matchId); } catch { /* 비치명적 */ }
+      }
+    }
 
     return { status: 'WAITING_OPPONENT', message: '수락 완료. 상대의 응답을 기다리고 있습니다.' };
   }
@@ -1268,6 +1302,45 @@ export class MatchingService {
         opponentProfile: true,
       } as any,
     });
+
+    // ── 자동매칭 거절: 점수 패널티/쿨다운/요청 복구 없이 처리 + 다음 후보 타진 ──
+    if ((matchForReject as any)?.autoMatched) {
+      await this.dataSource.transaction(async (manager) => {
+        await manager.update(MatchAcceptance, acceptance.id, {
+          accepted: false,
+          respondedAt: new Date(),
+        });
+        await manager.update(Match, matchId, {
+          status: 'CANCELLED' as any,
+          cancelledBy: userId,
+        });
+      });
+
+      const isRequester = (matchForReject!.requesterProfile as any)?.userId === userId;
+      const reason = isRequester
+        ? AutoMatchOfferStatus.A_REJECTED
+        : AutoMatchOfferStatus.B_REJECTED;
+      try {
+        await this.getAutoMatchService().onOfferDeclined(matchId, reason);
+      } catch { /* 다음 후보 트리거 실패는 비치명적 */ }
+
+      if (this.notificationService && opponentAcceptance) {
+        await this.notificationService.send({
+          userId: opponentAcceptance.userId,
+          type: 'MATCH_REJECTED',
+          title: '매칭이 취소되었습니다',
+          body: '상대가 자동 매칭을 거절했습니다.',
+          data: { matchId },
+        });
+      }
+
+      await this.emitMatchEvent('MATCH_STATUS_CHANGED', {
+        matchId,
+        data: { matchId, status: 'CANCELLED', reason: 'REJECTED' },
+      });
+
+      return { status: 'CANCELLED', message: '매칭을 거절했습니다.' };
+    }
 
     await this.dataSource.transaction(async (manager) => {
       // 2) 거절 처리
@@ -2598,6 +2671,19 @@ export class MatchingService {
       }
     }
 
+    // [자동매칭 오퍼] 후보(opponent)가 아직 수락하지 않은 auto_matched PENDING_ACCEPT 매치는
+    // 요청자(requester)에게 노출하지 않는다. 후보가 먼저 "상대를 찾았습니다"를 보고 수락하면
+    // onCandidateAccepted 가 요청자에게 알림 → 그때 요청자가 확인한다.
+    // (요청자·후보 둘 다 동시에 수락 화면이 뜨는 것 방지)
+    if (
+      (match as any).autoMatched === true &&
+      (match.status as string) === 'PENDING_ACCEPT' &&
+      isRequester &&
+      (opponentAcceptance == null || opponentAcceptance.accepted == null)
+    ) {
+      return null;
+    }
+
     // 친선(캐주얼) 여부 조회 — 캐주얼이면 상대 나이/성별 노출
     let isCasual = false;
     if (match.matchRequestId) {
@@ -2619,6 +2705,7 @@ export class MatchingService {
       chatRoomId: match.chatRoomId,
       createdAt: match.createdAt,
       isCasual,
+      autoMatched: (match as any).autoMatched === true,
       myAcceptance,
       opponentAcceptance,
       timeRemainingSeconds,
