@@ -223,6 +223,9 @@ class _MainTabScreenState extends ConsumerState<MainTabScreen> with WidgetsBindi
     try {
       ref.read(matchListForceRefreshProvider.notifier).state = true;
       ref.invalidate(matchListProvider(null));
+      // 대기 요청(WAITING) 상태도 재조회 — 끊긴 동안 매칭이 끝났는데 홈에 '매칭 중'/
+      // '상대 찾는 중'으로 남는 것 방지(홈 탭 새로고침과 동일하게 둘 다 갱신).
+      ref.invalidate(matchRequestProvider);
       // matchListProvider가 갱신되면 ref.listen에서 자동 이동 처리됨
     } catch (_) {}
   }
