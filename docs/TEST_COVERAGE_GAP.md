@@ -134,3 +134,63 @@
 - `GameResultStatus.DRAW_AUTO` enum 추가 (entities/enums.ts) + staging DB `ALTER TYPE GameResultStatus ADD VALUE 'DRAW_AUTO'` 적용.
 - 양측 결과 불일치 시 자동 무승부 + ELO 반영 (games.service.ts:resolveClaimedResults) — PRD §2.4 정렬.
 - staging DB 시드: 핀(`몬테로이`) + 본인인증 + sports_profile (`is_placement=false, games_played=10`) — 시나리오 sh 셋업 단계에서 자동 실행.
+
+---
+
+# 8. 기획서 전수 분석 기반 추가 테스트 갭 (2026-06-01)
+
+기획서 30종을 도메인별 멀티에이전트로 정독 → 기존 테스트와 대조 → **미커버 86건 후보 → 중복제거 62건**.
+명세(specRef)에 명시된 동작만 반영. 분포: **P0 22 / P1 33 / P2 7**.
+
+## 8.0 분석 중 확인된 사실 (중요)
+
+- **이미 커버됨 (재작성 불필요)**: `app/run_all_constraints_api.sh`(TC4~8)가 §5.2 같은날짜·§5.4 CONFIRMED미입력·§5.5 활성2개·§5.6c 노쇼밴·§5.6a 거절쿨다운을 이미 검증. `matching_4device`가 거절체인/상대거절이탈/자동매칭순차/2쌍/풀사이클/모드격리/쿨다운 커버.
+- **에러코드 정정**: 매칭 차단은 전부 `MATCH_003 (MATCH_ALREADY_EXISTS)` + 메시지 구분이지, 005/006/007이 아님(005=NOT_PARTICIPANT, 006=CANCEL_TOO_LATE, 007=SCORE_RANGE_INVALID). 테스트는 메시지 키워드로 분기 판별.
+- **🚨 단위 테스트 stale**: `server/tests/matching-algorithm.test.ts`는 워커 함수를 **복사**한 버전이라 `isCompatibleGenderAge`·`getMannerTier`·`mannerCostAdjustment`·`ageOf`가 **빠져 있음**. 즉 성별/나이/매너 cost 로직의 단위 회귀를 못 잡는다. → 워커에서 import 하도록 리팩터 또는 함수 동기화 필요(별도 작업).
+- **이번 패스에 추가됨**: 하드캡 250 경계 단위 시나리오 2건(`matching-test-data.json` #11·#12, 12/12 PASS). 4device `s_auto_lock`·`s_auto_resume`(아래).
+
+## 8.1 P0 즉시 추가 권장 TOP 8
+
+| # | 케이스 | 도메인 | 레이어 | specRef |
+|---|------|--------|--------|---------|
+| 1 | KCP 본인인증 풀흐름(거래등록→콜백→복호화) | 인증 | API | kcp §2.1-2.3,§4 |
+| 2 | CI 중복가입 3종(ACTIVE 병합/WITHDRAWN 복귀/SUSPENDED 밴403) | 인증 | API | kcp §3.1-3.2 |
+| 3 | Firebase 이메일 가입/로그인 | 인증 | API | email-signup §3,§14 |
+| 4 | 미완료 경기 중 신규매칭 차단 | 매칭 | API | PRD §2.2.7 (※run_all_constraints TC6 겹침 검토) |
+| 5 | 같은 날짜/활성 중복 차단(desiredDate) | 매칭 | API | design-matching §5.2-5.4 (※TC4 겹침) |
+| 6 | 노쇼 INSUFFICIENT 7일 자동 REJECTED + ban 해제 | 노쇼 | API | noshow §6-4,§14 |
+| 7 | 활동 보너스(연승·일간첫승·주간목표)+리셋 | 점수 | API/unit | manner-score-plan |
+| 8 | 퍼센타일 티어 + 강등보호(-50) + K계수(80/32/16) | 티어 | API/unit | design-tier §3 |
+
+추가 P0 경계: **KST 23시 당일차단**(§5.1, 시간모킹 필요)·**하드캡 250**(✅단위 추가됨)·**성별/나이 hard constraint**(매너보정으로 극복불가, §3-4).
+
+## 8.2 도메인별 갭 (시나리오 키 = 추가 시 제안 이름)
+
+**인증/본인인증(P0)**: `s_kcp_cert_fullcycle` `s_ci_dup_active` `s_ci_dup_withdrawn` `s_ci_dup_suspended` `s_firebase_signup` `s_firebase_login` `s_kcp_session_ttl`(Redis 30분TTL·일회성) `s_kcp_field_map`(gender 6포맷) `s_verify_gate_match`(미인증 403)
+
+**매칭 알고리즘(P1, 대부분 unit 적합)**: `s_rd_decay_boundary`(29/30/60d) `s_placement_rd_seq`(350→…→100) `s_placement_cost`(0.5배) `s_waitratio_boundary`(보호 0~20%) `s_lossstreak_protect`(3연패 -50) `s_small_pool_filter` `s_recent_opp_24h`(+9999) `s_score_split`(displayScore vs glicko)
+
+**매너/노쇼(P1)**: `s_manner_cost_pairs`(GG-50/NB+50/BB-100/GB+200) `s_manner_dual_source`(USER+NOSHOW_AUTO) `s_manner_voided`(REJECTED 차감) `s_noshow_superadmin`(2회후 SUPER_ADMIN) `s_noshow_ban_recover`(7일) `s_newbie_bad_manner`
+
+**매칭룸 open-rooms(P0~P1)**: `s_room_full_reopen` `s_room_scheduled_close` `s_room_verify_gate` `s_room_kick_rejoin` `s_room_block_filter` `s_room_ratelimit`(3개) `s_chat_ratelimit`(1초5개) `s_room_socket_perm` `s_room_rating_72h` `s_room_patch_open` `s_admin_forceend_skip`
+
+**자동매칭(P1, ★=4device)**: `s_auto_reject_no_penalty`(P0) `s_auto_schedule_filter` `s_auto_daily_cap`(N값 미정) `s_auto_race_invalidate` `s_auto_timeout_next`(2분) `s_auto_casual_range`(±600) `s_auto_casual_cross` `s_auto_bidir_filter` ★`s_auto_concurrency_lock`(✅추가) ★`s_auto_resume`(✅추가) `s_auto_expired` `s_auto_reject_loop`
+
+**핀/푸시/소켓(P1)**: `s_pin_usercount` `s_pin_merge` `s_noti_off_skip` `s_noti_dnd`(22~08시) `s_noti_active_room` `s_fcm_force_reregister` `s_force_logout`(401→refresh실패) `s_socket_lifecycle`
+
+**UI(P1~P2, Flutter widget/integration)**: `ui_pending_banner`(PENDING_ACCEPT 배너) `ui_no_pin`(핀 미설정 폴백) `ui_router_redirect`(setup_step×isVerified 4조합) `ui_auto_promo`(프로모카드)
+
+**P2**: `s_reject_cooldown`(점진감소) `s_admin_kick_reason_silent` `s_concurrent_401`(중복갱신방지) `s_kcp_timeout`(10s→502) `s_post_filter_report` `s_push_campaign`(INACTIVE_2D 등)
+
+## 8.3 작성 전 확정 필요 (명세 미정 → 구현값 고정)
+
+- 자동매칭 **수신 제안 일일 상한 N값** (auto-match §8 "미정")
+- 스케줄 **자정 넘는 시간대** 처리 규칙 (auto-match §9-6)
+- 거절 쿨다운 시간: design-matching §5.6 "T분" vs 본 문서 "15분" 불일치 → **코드값(15분) 기준 통일**
+
+## 8.4 레이어 권장
+
+- **unit**(server/tests/matching-algorithm.test.ts 또는 신규): 알고리즘 경계(하드캡·RD감쇠·매너cost·waitRatio·tier) — 가장 결정적
+- **API**(run_*_api.sh): 상태전이·차단·워커·rate-limit·암호화·인증
+- **4device**(run_match4_scenarios.sh): Redis 락 동시성·앱 라이프사이클 등 실제 다기기 타이밍이 본질인 것만
+- **UI**(Flutter widget): 배너 조건부·폴백·라우터 redirect
