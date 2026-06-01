@@ -42,6 +42,7 @@ class _SportSelectorState extends State<SportSelector> {
       children: [
         // 현재 선택된 종목 (탭하면 펼침/접기)
         GestureDetector(
+          key: const Key('sport_selector_header'),
           onTap: () => setState(() => _expanded = !_expanded),
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),

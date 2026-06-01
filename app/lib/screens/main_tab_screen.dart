@@ -589,6 +589,12 @@ class _MainTabScreenState extends ConsumerState<MainTabScreen> with WidgetsBindi
 
   void _onTabTap(int index) {
     syncSocketConnection(ProviderScope.containerOf(context, listen: false));
+    // 홈(0) 진입 시 매칭 상태 강제 새로고침 — 종료(완료/취소)된 매칭이 홈에
+    // '매칭 중'으로 남아있는 문제 방지(서버 최신 상태 재조회).
+    if (index == 0) {
+      ref.invalidate(matchListProvider(null));
+      ref.invalidate(matchRequestProvider);
+    }
     // 같은 탭 재탭 시 해당 branch의 root로 pop, 다른 탭은 보던 화면 유지
     widget.navigationShell.goBranch(
       index,

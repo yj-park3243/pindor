@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../config/router.dart';
-import '../../config/sports.dart';
 import '../../config/theme.dart';
 import '../../models/pin.dart';
 import '../../providers/pin_provider.dart';
@@ -12,6 +11,7 @@ import '../../providers/matching_provider.dart';
 import '../../screens/profile/profile_screen.dart';
 import '../../repositories/matching_repository.dart';
 import '../../widgets/common/app_toast.dart';
+import '../../widgets/common/sport_selector.dart';
 import '../../core/network/api_client.dart';
 
 /// "오늘 대결 나가고 싶다" 즉시 매칭 화면
@@ -201,39 +201,10 @@ class _QuickMatchScreenState extends ConsumerState<QuickMatchScreen> {
             const Text('종목 선택',
                 style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
             const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: allSports.map((sport) {
-                final isSelected = _selectedSport == sport.value;
-                return GestureDetector(
-                  onTap: () => setState(() => _selectedSport = sport.value),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                    decoration: BoxDecoration(
-                      color: isSelected ? AppTheme.primaryColor : const Color(0xFF2A2A2A),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(sport.icon,
-                            size: 16,
-                            color: isSelected ? Colors.white : AppTheme.textSecondary),
-                        const SizedBox(width: 6),
-                        Text(
-                          sport.label,
-                          style: TextStyle(
-                            fontWeight: FontWeight.w600,
-                            fontSize: 13,
-                            color: isSelected ? Colors.white : AppTheme.textPrimary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              }).toList(),
+            // 공용 종목 선택기(아코디언 펼침) — 다른 화면과 동일 UI
+            SportSelector(
+              selected: _selectedSport,
+              onSelected: (v) => setState(() => _selectedSport = v),
             ),
 
             const SizedBox(height: 24),

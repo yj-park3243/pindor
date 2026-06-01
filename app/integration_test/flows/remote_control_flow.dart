@@ -143,13 +143,27 @@ Future<void> runRemoteControlFlow(
     // 결정성: 디바이스별 잔존 선호 대신 목표 종목/핀을 명시 선택 (없으면 기본값 유지).
     // 핀 이름은 상단 헤더(_selectedPin.name)에도 렌더되므로 칩(GestureDetector) 만 정확히 탭.
     if (targetSportLabel.isNotEmpty) {
-      final sf = find.widgetWithText(GestureDetector, targetSportLabel);
+      // 공용 종목 선택기는 아코디언 — 헤더를 눌러 펼친 뒤 그리드에서 목표 종목 탭
+      final header = find.byKey(const Key('sport_selector_header'));
+      if (header.evaluate().isNotEmpty) {
+        await tester.tap(header.first, warnIfMissed: false);
+        await settle(d: const Duration(milliseconds: 500));
+      }
+      // 헤더에도 선택종목 라벨이 있으므로 그리드 내부 항목만 정확히 탭
+      final gridItem = find.descendant(
+        of: find.byType(GridView),
+        matching: find.widgetWithText(GestureDetector, targetSportLabel),
+      );
+      final sf = gridItem.evaluate().isNotEmpty
+          ? gridItem
+          : find.widgetWithText(GestureDetector, targetSportLabel);
       if (sf.evaluate().isNotEmpty) {
+        try { await tester.ensureVisible(sf.first); } catch (_) {}
         await tester.tap(sf.first, warnIfMissed: false);
         await settle(d: const Duration(milliseconds: 600));
         debugPrint('$tag ✓ 종목 선택: $targetSportLabel');
       } else {
-        debugPrint('$tag ⚠ 종목칩 미발견: $targetSportLabel');
+        debugPrint('$tag ⚠ 종목 미발견: $targetSportLabel');
       }
     }
     if (targetPinName.isNotEmpty) {
@@ -168,13 +182,19 @@ Future<void> runRemoteControlFlow(
     debugPrint('$tag ✓ 매칭 요청 tap');
   }
 
-  Future<void> doAccept(String matchId) async {
+  Future<void> doAccept(String matchId, {int dwellSec = 0}) async {
     // matchId 가 주어지면 자동 네비게이션에 의존하지 않고 직접 수락 화면 진입
     // (자동매칭 제안 AUTO_MATCH_OFFER 처럼 앱이 자동 이동하지 않는 경우 대비)
     if (matchId.isNotEmpty) await navigate('/matches/$matchId/accept');
     final ok = await waitForKey('match_accept_accept_btn',
         timeout: const Duration(seconds: 90));
     if (!ok) throw StateError('match_accept 화면 미등장 (수락 불가)');
+    // 시연용: 수락 전 수락화면을 일정 시간 노출 — 자동매칭에서 '후보 먼저 → 그다음 요청자'
+    // 순서가 시뮬레이터에서 눈으로 보이게 한다(서버 로직은 동일, 수락만 천천히).
+    if (dwellSec > 0) {
+      debugPrint('$tag ⏳ 수락화면 ${dwellSec}s 노출 후 수락');
+      await settle(d: Duration(seconds: dwellSec));
+    }
     await tester.tap(find.byKey(const Key('match_accept_accept_btn')));
     await settle(d: const Duration(seconds: 3));
     debugPrint('$tag ✓ 수락 tap');
@@ -266,7 +286,9 @@ Future<void> runRemoteControlFlow(
         await doRequest();
         break;
       case 'ACCEPT':
-        await doAccept(arg);
+        // 'ACCEPT|<matchId>|<dwellSec>' — dwellSec 만큼 수락화면을 보여준 뒤 수락(시연용)
+        await doAccept(arg,
+            dwellSec: parts.length > 2 ? (int.tryParse(parts[2]) ?? 0) : 0);
         break;
       case 'REJECT':
         await doReject(arg);
