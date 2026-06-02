@@ -402,6 +402,15 @@ export class MatchingService {
       } else {
         expiresAt = new Date(`${dto.desiredDate}T${String(endHour).padStart(2, '0')}:00:00+09:00`);
       }
+      // 만료 최소 보장: 시간대 종료가 임박해도 최소 90분은 대기열에 머무르게 한다.
+      // (예: 오후 슬롯을 14:50에 신청하면 15:00이 아니라 16:20까지 매칭을 시도)
+      // 단, 희망 날짜의 자정은 넘기지 않는다 — 다음날로 넘어가 시간대가 어긋나는 것 방지.
+      const MIN_MATCH_WINDOW_MS = 90 * 60 * 1000;
+      const minExpiry = Date.now() + MIN_MATCH_WINDOW_MS;
+      if (expiresAt.getTime() < minExpiry) {
+        const endOfDesiredDate = new Date(`${dto.desiredDate}T23:59:59+09:00`).getTime();
+        expiresAt = new Date(Math.min(minExpiry, endOfDesiredDate));
+      }
     } else {
       // 날짜 미지정(상관없음) 요청 — 만료 없이 계속 대기열에 유지
       expiresAt = new Date('2099-12-31T23:59:59+09:00');

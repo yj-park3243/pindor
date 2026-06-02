@@ -127,7 +127,10 @@ function expansionFactor(waitRatio: number): number {
 // ─────────────────────────────────────
 
 function getEffectiveRange(req: WaitingRequest): number {
-  const BASE_RANGE = 50;
+  // 즉시 매칭(API, 150)과의 비대칭 완화: 즉시 매칭에서 실패해 큐로 넘어온 요청이
+  // 오히려 더 좁은 범위에 갇히지 않도록 기본 범위를 50→100으로 상향.
+  // 정렬은 cost(점수차×대기할인)로 하므로 가까운 점수끼리 우선 매칭되는 성질은 유지된다.
+  const BASE_RANGE = 100;
   const MAX_RANGE = 350;
   const waitRatio = getWaitRatio(req);
   const range = BASE_RANGE + (MAX_RANGE - BASE_RANGE) * expansionFactor(waitRatio);
@@ -258,7 +261,7 @@ function findOptimalPairs(
         effectiveRange = Math.min(effectiveRange, PLACEMENT_CAP);
       }
 
-      // 소규모 풀(≤4명)이 아닌 경우에만 동적 범위 필터 적용
+      // 소규모 풀(≤6명)이 아닌 경우에만 동적 범위 필터 적용
       if (!smallPool && ratingDiff > effectiveRange) continue;
 
       // 대기 시간 할인: 오래 기다릴수록 cost 감소
@@ -447,8 +450,9 @@ export async function processMatchingQueue(): Promise<boolean> {
     if (available.length < 2) continue;
 
     // 최적 페어 목록 산출 (한 사이클에서 여러 쌍 동시 매칭 가능)
-    // 4명 이하 소규모 풀이면 동적 범위 필터 비활성화 (하드캡 250만 적용)
-    const smallPool = available.length <= 4;
+    // 6명 이하 소규모 풀이면 동적 범위 필터 비활성화 (하드캡 250만 적용)
+    // — 사람이 적은 풀에서 점수차로 매칭이 막히는 것을 줄인다. cost 정렬로 가까운 쌍이 우선된다.
+    const smallPool = available.length <= 6;
     if (smallPool) {
       console.info(
         `[MatchingQueueWorker] Small pool (${available.length} users) for group: ${groupKey} — dynamic range disabled`,

@@ -50,7 +50,7 @@ function expansionFactor(waitRatio: number): number {
 }
 
 function getEffectiveRange(req: WaitingRequest, now: number): number {
-  const BASE_RANGE = 50;
+  const BASE_RANGE = 100;
   const MAX_RANGE = 350;
   const waitRatio = getWaitRatio(req, now);
   const range = BASE_RANGE + (MAX_RANGE - BASE_RANGE) * expansionFactor(waitRatio);
@@ -227,7 +227,7 @@ function runScenario(scenario: TestScenario): TestResult {
   const allMatchedLabels = new Set<string>();
 
   for (const [, groupReqs] of groups) {
-    const smallPool = groupReqs.length <= 4;
+    const smallPool = groupReqs.length <= 6;
     const { pairs, details } = findOptimalPairs(groupReqs, now, smallPool);
 
     for (let k = 0; k < pairs.length; k++) {
