@@ -86,3 +86,5 @@ e2e-tests/run-tests.sh
 test-client/serve.sh
 test-client/test-users.json
 server/tests/*.json
+# 단위 테스트 입력 데이터는 추적 (산출물 results/test-users 는 위 패턴으로 계속 무시)
+!server/tests/matching-test-data.json
