@@ -14,6 +14,12 @@ import { AutoMatchService } from '../modules/matching/auto-match.service.js';
 
 let service: AutoMatchService | null = null;
 
+// 백그라운드 페어링 주기 — 기본 2분 (staging E2E 에서 env로 단축 가능)
+const PAIRING_INTERVAL_MS = parseInt(
+  process.env.AUTO_PAIRING_INTERVAL_MS ?? `${2 * 60 * 1000}`,
+  10,
+);
+
 async function getService(): Promise<AutoMatchService> {
   if (!AppDataSource.isInitialized) {
     await AppDataSource.initialize();
@@ -61,7 +67,21 @@ export function startAutoMatchWorkers() {
     console.error('[AutoMatchWorker] confirm-timeout failed:', job?.id, err?.message),
   );
 
-  console.info('[AutoMatchWorker] started (offer-next, offer-timeout, confirm-timeout)');
+  // 백그라운드 페어링 스케줄러 — setTimeout 재귀로 중첩 실행 방지
+  const runPairingLoop = async () => {
+    try {
+      const svc = await getService();
+      await svc.runPairing();
+    } catch (e) {
+      console.error('[AutoMatchWorker] runPairing failed:', e instanceof Error ? e.message : e);
+    }
+    setTimeout(runPairingLoop, PAIRING_INTERVAL_MS);
+  };
+  setTimeout(runPairingLoop, PAIRING_INTERVAL_MS);
+
+  console.info(
+    `[AutoMatchWorker] started (offer-next, offer-timeout, confirm-timeout, pairing@${PAIRING_INTERVAL_MS}ms)`,
+  );
   return { offerNextWorker, offerTimeoutWorker, confirmTimeoutWorker };
 }
 

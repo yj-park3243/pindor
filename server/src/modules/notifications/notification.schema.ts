@@ -43,6 +43,8 @@ export const updateNotificationSettingsSchema = z.object({
   // 자동 추천 매칭 — 제안 대기 on/off + 요일별 시간대(jsonb)
   autoMatchEnabled: z.boolean().optional(),
   autoMatchSchedule: z.any().optional().nullable(),
+  // 하루에 받을 제안 수 상한 (0 = 무제한)
+  autoMatchDailyLimit: z.number().int().min(0).max(50).optional(),
 });
 
 export type ListNotificationsQuery = z.infer<typeof listNotificationsQuerySchema>;

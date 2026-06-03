@@ -114,12 +114,15 @@ export class MatchingService {
 
   private async cleanupExpiredPendingMatches(): Promise<void> {
     try {
+      // accepted IS NULL 인 미응답 acceptance 만 만료 대상. 이미 수락한(accepted=true)
+      // 쪽이 있는 매치(특히 자동매칭: 후보 수락 후 요청자 확인 대기, 후보 acceptance 는
+      // 2분 만료지만 요청자 확인창은 그보다 김)는 무단 취소하지 않는다.
       await this.dataSource.query(
         `UPDATE matches SET status = 'CANCELLED', cancel_reason = 'expires_at 경과 자동 정리'
          WHERE status = 'PENDING_ACCEPT'
            AND id IN (
              SELECT match_id FROM match_acceptances
-             WHERE expires_at < NOW()
+             WHERE expires_at < NOW() AND accepted IS NULL
            )`,
       );
     } catch (err) {
@@ -226,6 +229,10 @@ export class MatchingService {
           gamesPlayed: spRows[0].games_played,
           wins: spRows[0].wins,
           losses: spRows[0].losses,
+          // tryAutoMatch 의 점수범위 정책(RD multiplier · 배치단계 PLACEMENT_CAP)에 쓰임.
+          // 매핑 누락 시 항상 rd=350(HARD_CAP 250)·placement=false 로 동작해 정책이 무력화된다.
+          glickoRd: spRows[0].glicko_rd,
+          isPlacement: spRows[0].is_placement,
         })
       : null;
 
@@ -1123,8 +1130,21 @@ export class MatchingService {
     let createdChatRoomId: string | undefined;
     let notifData: any = null;
     let bothAccepted = false;
+    let matchInvalid = false;
 
     await this.dataSource.transaction(async (manager) => {
+      // Match 상태 가드 — 취소/cleanup/만료로 종결(CANCELLED/CHAT 등)된 매치의
+      // 지각 수락(부활→오성사)을 차단한다. PENDING_ACCEPT 일 때만 진행.
+      const lockedMatch = await manager
+        .createQueryBuilder(Match, 'm')
+        .setLock('pessimistic_write')
+        .where('m.id = :matchId', { matchId })
+        .getOne();
+      if (!lockedMatch || (lockedMatch.status as any) !== 'PENDING_ACCEPT') {
+        matchInvalid = true;
+        return;
+      }
+
       // SELECT FOR UPDATE로 양측 acceptance 락
       const lockedAcceptances = await manager
         .createQueryBuilder(MatchAcceptance, 'ma')
@@ -1197,6 +1217,13 @@ export class MatchingService {
           autoMatched: (match as any).autoMatched === true,
         } : null;
     });  // end transaction
+
+    if (matchInvalid) {
+      throw AppError.badRequest(
+        ErrorCode.MATCH_ALREADY_RESPONDED,
+        '이미 종료된 매칭입니다.',
+      );
+    }
 
     if (bothAccepted) {
       // 양측 수락 완료 → CHAT 상태 실시간 전달 (트랜잭션 커밋 후)
@@ -1314,7 +1341,27 @@ export class MatchingService {
 
     // ── 자동매칭 거절: 점수 패널티/쿨다운/요청 복구 없이 처리 + 다음 후보 타진 ──
     if ((matchForReject as any)?.autoMatched) {
+      let staleAuto = false;
       await this.dataSource.transaction(async (manager) => {
+        // Match·내 acceptance 락 + 상태 재확인 (수락↔거절 동시/더블탭 lost-update·CHAT 유령취소 방지)
+        const lockedMatch = await manager
+          .createQueryBuilder(Match, 'm')
+          .setLock('pessimistic_write')
+          .where('m.id = :matchId', { matchId })
+          .getOne();
+        if (!lockedMatch || (lockedMatch.status as any) !== 'PENDING_ACCEPT') {
+          staleAuto = true;
+          return;
+        }
+        const myAcc = await manager
+          .createQueryBuilder(MatchAcceptance, 'ma')
+          .setLock('pessimistic_write')
+          .where('ma.id = :id', { id: acceptance.id })
+          .getOne();
+        if (!myAcc || myAcc.accepted !== null) {
+          staleAuto = true;
+          return;
+        }
         await manager.update(MatchAcceptance, acceptance.id, {
           accepted: false,
           respondedAt: new Date(),
@@ -1324,6 +1371,9 @@ export class MatchingService {
           cancelledBy: userId,
         });
       });
+      if (staleAuto) {
+        throw AppError.badRequest(ErrorCode.MATCH_ALREADY_RESPONDED, '이미 종료된 매칭입니다.');
+      }
 
       const isRequester = (matchForReject!.requesterProfile as any)?.userId === userId;
       const reason = isRequester
@@ -1351,7 +1401,28 @@ export class MatchingService {
       return { status: 'CANCELLED', message: '매칭을 거절했습니다.' };
     }
 
+    let staleReject = false;
     await this.dataSource.transaction(async (manager) => {
+      // Match·내 acceptance 락 + 상태 재확인 (수락↔거절 동시/더블탭 lost-update·CHAT 유령취소 방지)
+      const lockedMatch = await manager
+        .createQueryBuilder(Match, 'm')
+        .setLock('pessimistic_write')
+        .where('m.id = :matchId', { matchId })
+        .getOne();
+      if (!lockedMatch || (lockedMatch.status as any) !== 'PENDING_ACCEPT') {
+        staleReject = true;
+        return;
+      }
+      const myAccLocked = await manager
+        .createQueryBuilder(MatchAcceptance, 'ma')
+        .setLock('pessimistic_write')
+        .where('ma.id = :id', { id: acceptance.id })
+        .getOne();
+      if (!myAccLocked || myAccLocked.accepted !== null) {
+        staleReject = true;
+        return;
+      }
+
       // 2) 거절 처리
       await manager.update(MatchAcceptance, acceptance.id, {
         accepted: false,
@@ -1504,6 +1575,10 @@ export class MatchingService {
         // (위 4)번 코드에서 이미 WAITING으로 변경됨 — acceptorMatchRequest 별도 처리 불필요)
       }
     });
+
+    if (staleReject) {
+      throw AppError.badRequest(ErrorCode.MATCH_ALREADY_RESPONDED, '이미 종료된 매칭입니다.');
+    }
 
     // 8) 양측 알림
     if (this.notificationService && opponentAcceptance) {

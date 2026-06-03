@@ -3,7 +3,21 @@ import { AppDataSource } from '../config/database.js';
 import { redis, bullmqRedis } from '../config/redis.js';
 import type { MatchExpiryJobData } from '../shared/types/index.js';
 import { MatchRequest } from '../entities/index.js';
-import { MatchRequestStatus } from '../entities/index.js';
+import { MatchRequestStatus, AutoMatchState } from '../entities/index.js';
+import { AutoMatchService } from '../modules/matching/auto-match.service.js';
+
+// 진행중 자동매칭 좀비(타임아웃 잡 유실) 폴백 정리용 — lazy 싱글턴
+let _autoMatchService: AutoMatchService | null = null;
+function getAutoMatchService(): AutoMatchService {
+  if (!_autoMatchService) _autoMatchService = new AutoMatchService(AppDataSource);
+  return _autoMatchService;
+}
+
+// 진행중 자동요청을 정상 타임아웃 잡이 먼저 처리하도록 보장하는 유예 시간
+const AUTO_INFLIGHT_GRACE_MS = parseInt(
+  process.env.AUTO_INFLIGHT_GRACE_MS ?? `${5 * 60 * 1000}`,
+  10,
+);
 
 // ─────────────────────────────────────
 // 매칭 요청 만료 처리 Worker
@@ -30,6 +44,27 @@ export const matchExpiryWorker = new Worker<MatchExpiryJobData>(
       console.info(
         `[MatchExpiryWorker] Request already processed (${request.status}): ${matchRequestId}`,
       );
+      return;
+    }
+
+    // 진행 중인 자동매칭 제안(OFFERING/REQUESTER_CONFIRM): grace 내면 offer/confirm 타임아웃
+    // 잡이 처리하므로 가로채지 않는다(가로채면 onConfirmed 가드로 성사 차단). grace 초과면
+    // 타임아웃 잡 유실 좀비로 보고 expireRequest 로 Match/offer/acceptance 동반 종결(폴백).
+    if (
+      request.isAuto &&
+      (request.autoState === AutoMatchState.OFFERING ||
+        request.autoState === AutoMatchState.REQUESTER_CONFIRM)
+    ) {
+      if (Date.now() < new Date(request.expiresAt).getTime() + AUTO_INFLIGHT_GRACE_MS) {
+        console.info(
+          `[MatchExpiryWorker] Skip in-progress auto request within grace (${request.autoState}): ${matchRequestId}`,
+        );
+        return;
+      }
+      console.info(
+        `[MatchExpiryWorker] Grace-expired in-progress auto request → expireRequest: ${matchRequestId}`,
+      );
+      await getAutoMatchService().expireRequest(matchRequestId);
       return;
     }
 
@@ -67,6 +102,11 @@ export async function processExpiredMatchRequests(): Promise<void> {
     .createQueryBuilder('mr')
     .where('mr.status = :status', { status: MatchRequestStatus.WAITING })
     .andWhere('mr.expires_at <= NOW()')
+    // 진행 중인 자동매칭 제안은 offer/confirm 타임아웃이 담당 — 일반 만료 배치에서 제외하되,
+    // grace(5분) 초과한 좀비(타임아웃 잡 유실)는 폴백 정리하도록 포함시킨다.
+    .andWhere(
+      "(COALESCE(mr.is_auto, false) = false OR mr.auto_state IS NULL OR mr.auto_state NOT IN ('OFFERING', 'REQUESTER_CONFIRM') OR mr.expires_at < NOW() - INTERVAL '5 minutes')",
+    )
     .orderBy('mr.expires_at', 'ASC')
     .take(100)
     .getMany();

@@ -138,6 +138,8 @@ class NotificationSettings {
   final bool autoMatchEnabled;
   // 요일별 활성 시간대. null이면 항상. 예: {"mon":[["19:00","22:00"]]}
   final Map<String, dynamic>? autoMatchSchedule;
+  // 하루에 받을 제안 수 (0 = 무제한)
+  final int autoMatchDailyLimit;
 
   const NotificationSettings({
     this.chatMessage = true,
@@ -153,6 +155,7 @@ class NotificationSettings {
     this.urgentMatchAlert = true,
     this.autoMatchEnabled = false,
     this.autoMatchSchedule,
+    this.autoMatchDailyLimit = 3,
   });
 
   factory NotificationSettings.fromJson(Map<String, dynamic> json) {
@@ -170,6 +173,7 @@ class NotificationSettings {
       urgentMatchAlert: json['urgentMatchAlert'] as bool? ?? true,
       autoMatchEnabled: json['autoMatchEnabled'] as bool? ?? false,
       autoMatchSchedule: json['autoMatchSchedule'] as Map<String, dynamic>?,
+      autoMatchDailyLimit: (json['autoMatchDailyLimit'] as num?)?.toInt() ?? 3,
     );
   }
 
@@ -187,6 +191,7 @@ class NotificationSettings {
         'urgentMatchAlert': urgentMatchAlert,
         'autoMatchEnabled': autoMatchEnabled,
         'autoMatchSchedule': autoMatchSchedule,
+        'autoMatchDailyLimit': autoMatchDailyLimit,
       };
 
   NotificationSettings copyWith({
@@ -203,6 +208,7 @@ class NotificationSettings {
     bool? urgentMatchAlert,
     bool? autoMatchEnabled,
     Map<String, dynamic>? autoMatchSchedule,
+    int? autoMatchDailyLimit,
     bool clearSchedule = false,
   }) {
     return NotificationSettings(
@@ -220,6 +226,7 @@ class NotificationSettings {
       autoMatchEnabled: autoMatchEnabled ?? this.autoMatchEnabled,
       autoMatchSchedule:
           clearSchedule ? null : (autoMatchSchedule ?? this.autoMatchSchedule),
+      autoMatchDailyLimit: autoMatchDailyLimit ?? this.autoMatchDailyLimit,
     );
   }
 }

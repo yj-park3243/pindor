@@ -62,6 +62,10 @@ export class NotificationSettings {
   @Column({ name: 'auto_match_schedule', type: 'jsonb', nullable: true })
   autoMatchSchedule!: Record<string, [string, string][]> | null;
 
+  // 하루에 받을 자동매칭 제안 수 상한 (KST 자정 리셋). 0 이면 무제한.
+  @Column({ name: 'auto_match_daily_limit', type: 'int', default: 3 })
+  autoMatchDailyLimit!: number;
+
   @UpdateDateColumn({ name: 'updated_at', type: 'timestamptz' })
   updatedAt!: Date;
 

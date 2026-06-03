@@ -362,9 +362,19 @@ async function handleAcceptTimeout(
   const acceptedAcceptances = acceptances.filter((a: any) => a.accepted === true);
   const hasPenalty = expiredPendingAcceptances.length > 0 && acceptedAcceptances.length > 0;
 
+  let alreadyResolved = false;
   await AppDataSource.transaction(async (manager) => {
-    // 매칭을 CANCELLED 처리
-    await manager.update(Match, matchId, { status: 'CANCELLED' as any });
+    // PENDING_ACCEPT 일 때만 CANCEL(조건부). affected===0이면 그 사이 양측수락으로 CHAT 성사된(또는
+    // 이미 취소된) 매치 → 패널티·요청복구·알림을 모두 건너뛴다(성사 매치 강제취소·오패널티 방지).
+    const res = await manager.update(
+      Match,
+      { id: matchId, status: 'PENDING_ACCEPT' as any },
+      { status: 'CANCELLED' as any },
+    );
+    if ((res.affected ?? 0) === 0) {
+      alreadyResolved = true;
+      return;
+    }
 
     for (const acc of expiredPendingAcceptances) {
       // MatchAcceptance 레코드에 만료 기록
@@ -517,6 +527,8 @@ async function handleAcceptTimeout(
       );
     }
   });
+
+  if (alreadyResolved) return; // 이미 성사(CHAT)/취소된 매치 — 취소 알림 발행 안 함
 
   // 타임아웃 취소 → CANCELLED 상태 실시간 전달
   try {

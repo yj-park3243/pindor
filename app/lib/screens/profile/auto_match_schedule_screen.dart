@@ -32,6 +32,7 @@ class _AutoMatchScheduleScreenState extends ConsumerState<AutoMatchScheduleScree
   final Map<String, TimeOfDay> _end = {
     for (final d in _days) d[0]: const TimeOfDay(hour: 22, minute: 0)
   };
+  int _dailyLimit = 3; // 0 = 무제한
   NotificationSettings? _base;
 
   @override
@@ -56,6 +57,7 @@ class _AutoMatchScheduleScreenState extends ConsumerState<AutoMatchScheduleScree
       final s = await ref.read(notificationRepositoryProvider).getSettings();
       _base = s;
       _enabled = s.autoMatchEnabled;
+      _dailyLimit = s.autoMatchDailyLimit;
       final sch = s.autoMatchSchedule;
       if (sch != null) {
         _always = false;
@@ -96,6 +98,7 @@ class _AutoMatchScheduleScreenState extends ConsumerState<AutoMatchScheduleScree
     final next = _base!.copyWith(
       autoMatchEnabled: _enabled,
       autoMatchSchedule: schedule,
+      autoMatchDailyLimit: _dailyLimit,
       clearSchedule: schedule == null,
     );
     _base = next;
@@ -221,6 +224,22 @@ class _AutoMatchScheduleScreenState extends ConsumerState<AutoMatchScheduleScree
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
+                        const Padding(
+                          padding: EdgeInsets.only(top: 4, bottom: 8),
+                          child: Text('하루 받을 제안 수',
+                              style: TextStyle(
+                                  color: AppTheme.textSecondary, fontSize: 13, fontWeight: FontWeight.w700)),
+                        ),
+                        Wrap(
+                          spacing: 8,
+                          children: const [
+                            [3, '3회'],
+                            [5, '5회'],
+                            [10, '10회'],
+                            [0, '무제한'],
+                          ].map((o) => _limitChip(o[0] as int, o[1] as String)).toList(),
+                        ),
+                        const Divider(color: Color(0xFF1F1F1F), height: 24),
                         CheckboxListTile(
                           value: _always,
                           onChanged: (v) {
@@ -298,6 +317,28 @@ class _AutoMatchScheduleScreenState extends ConsumerState<AutoMatchScheduleScree
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _limitChip(int value, String label) {
+    final selected = _dailyLimit == value;
+    return ChoiceChip(
+      label: Text(label),
+      selected: selected,
+      onSelected: (_) {
+        setState(() => _dailyLimit = value);
+        _persist();
+      },
+      selectedColor: _accent,
+      backgroundColor: const Color(0xFF1A1A1A),
+      labelStyle: TextStyle(
+        color: selected ? Colors.white : AppTheme.textSecondary,
+        fontWeight: FontWeight.w600,
+      ),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(8),
+        side: BorderSide(color: selected ? _accent : const Color(0xFF2A2A2A)),
       ),
     );
   }

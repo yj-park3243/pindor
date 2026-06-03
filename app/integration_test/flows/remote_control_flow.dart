@@ -18,6 +18,7 @@ import 'package:integration_test/integration_test.dart';
 ///   RESULT_WIN    결과 입력 → WIN 선택 → 제출
 ///   RESULT_LOSS   결과 입력 → LOSS 선택 → 제출
 ///   HOME          홈으로 복귀 (시나리오 사이 리셋)
+///   NAV|<path>    임의 GoRouter 경로로 이동 (설정/상세/채팅 등 정밀 캡처용)
 ///   SHOT          (label 스크린샷만)
 ///   WAIT          무동작
 ///   DONE          루프 종료
@@ -111,12 +112,16 @@ Future<void> runRemoteControlFlow(
   Future<void> navigate(String path, {bool replace = false}) async {
     await idle(const Duration(milliseconds: 300));
     BuildContext? ctx;
-    for (final finder in [find.byType(Scaffold), find.byType(Navigator)]) {
-      final els = finder.evaluate();
-      if (els.isNotEmpty) {
-        ctx = els.first;
-        break;
+    // 화면 전환 중에는 Scaffold/Navigator 가 잠시 트리에서 빠질 수 있어 재시도.
+    for (var attempt = 0; attempt < 12 && ctx == null; attempt++) {
+      for (final finder in [find.byType(Scaffold), find.byType(Navigator)]) {
+        final els = finder.evaluate();
+        if (els.isNotEmpty) {
+          ctx = els.first;
+          break;
+        }
       }
+      if (ctx == null) await idle(const Duration(milliseconds: 400));
     }
     if (ctx == null) {
       debugPrint('$tag ⨯ navigate($path): 컨텍스트 없음');
@@ -307,6 +312,16 @@ Future<void> runRemoteControlFlow(
         break;
       case 'HOME':
         await navigate('/home', replace: true);
+        break;
+      case 'NAV':
+        // 'NAV|<path>|<dwellSec>|<mode>' — 기본 go(replace): 스택을 안 쌓아 연속 이동에도
+        // 컨텍스트가 안 깨진다. mode='push' 는 go 가 안 먹히는 ShellRoute 밖 라우트(설정/채팅)용.
+        // dwellSec 만큼 더 기다린 뒤 캡처해 데이터 로딩 완료 화면을 찍는다.
+        await navigate(arg, replace: !(parts.length > 3 && parts[3] == 'push'));
+        if (parts.length > 2) {
+          final d = int.tryParse(parts[2]) ?? 0;
+          if (d > 0) await idle(Duration(seconds: d));
+        }
         break;
       case 'SHOT':
       case 'WAIT':

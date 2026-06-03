@@ -2,7 +2,8 @@
 # 서버를 staging(api-staging.pins.kr / 3.35.197.155)에 배포 — deploy.sh 의 staging 버전.
 set -e
 KEY="$HOME/WebProject2/match/spots-key.pem"
-HOST="ec2-user@3.35.197.155"
+# staging EC2 는 재시작마다 IP 가 바뀌므로 DNS(Route53, scripts/staging.sh 가 갱신)로 접속.
+HOST="${STAGING_EC2:-ec2-user@api-staging.pins.kr}"
 LOCAL_DIR="$(cd "$(dirname "$0")" && pwd)"
 
 echo ">>> staging rsync..."

@@ -524,8 +524,8 @@ export async function processMatchingQueue(): Promise<boolean> {
           // ChatRoom의 matchId 업데이트
           await manager.update(ChatRoom, savedChatRoom.id, { matchId: savedMatch.id });
 
-          // MatchAcceptance 2개 생성 (expiresAt: 10분 후)
-          const acceptExpiresAt = new Date(Date.now() + 10 * 60 * 1000);
+          // MatchAcceptance 2개 생성 (expiresAt: ACCEPT_TIMEOUT_MS — accept-timeout 잡과 통일)
+          const acceptExpiresAt = new Date(Date.now() + ACCEPT_TIMEOUT_MS);
           await manager.save(MatchAcceptance, [
             manager.create(MatchAcceptance, {
               matchId: savedMatch.id,
@@ -651,6 +651,27 @@ export async function processMatchingQueue(): Promise<boolean> {
           } catch (_) {
             /* 알림 실패는 무시 */
           }
+
+          // 수락 타임아웃 잡 등록 — 한쪽 미응답 시 match-accept-timeout 워커가 정리(MATCHED 고착 스턱 방지).
+          // 자동/즉시 매칭 createMatch 와 동일하게 워커 매치에도 등록한다(누락 시 cleanup 폴백).
+          try {
+            await acceptTimeoutQueue.add(
+              'accept-timeout',
+              {
+                matchId: createdMatchId,
+                requesterUserId: pairA.requesterId,
+                opponentUserId: pairB.requesterId,
+                requesterRequestId: pairA.id,
+                opponentRequestId: pairB.id,
+              },
+              { delay: ACCEPT_TIMEOUT_MS, jobId: `accept-timeout-${createdMatchId}` },
+            );
+          } catch (e) {
+            console.warn(
+              '[MatchingQueueWorker] accept-timeout 잡 등록 실패:',
+              e instanceof Error ? e.message : e,
+            );
+          }
         }
       } catch (err) {
         // 하나의 페어 매칭 실패가 전체 사이클을 중단시키지 않도록 에러 처리
@@ -675,6 +696,11 @@ import IORedis from 'ioredis';
 const redisConnection = new IORedis(process.env.REDIS_URL || 'redis://localhost:6379', {
   maxRetriesPerRequest: null,
 });
+
+// 워커가 만든 매치의 수락 타임아웃 잡 등록용 — match-accept-timeout 워커(server.ts에서 실행)가 처리.
+// import 대신 큐만 직접 생성해 워커 side-effect(이 프로세스에 중복 worker 생성)를 피한다.
+const ACCEPT_TIMEOUT_MS = parseInt(process.env.ACCEPT_TIMEOUT_MS ?? `${10 * 60 * 1000}`, 10);
+const acceptTimeoutQueue = new Queue('match-accept-timeout', { connection: redisConnection });
 
 // 매칭 요청 시 즉시 처리할 큐
 export const matchingQueue = new Queue('matching-process', {

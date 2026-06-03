@@ -40,6 +40,10 @@ const AUTO_REQUEST_TTL_MS = parseInt(
   process.env.AUTO_REQUEST_TTL_MS ?? `${2 * 60 * 60 * 1000}`,
   10,
 );
+// 같은 두 사람을 다시 페어링하기까지의 쿨다운 — 기본 7일
+const PAIR_COOLDOWN_DAYS = parseInt(process.env.AUTO_PAIR_COOLDOWN_DAYS ?? '7', 10);
+// notification_settings.auto_match_daily_limit 의 기본값(컬럼 default 와 일치)
+const DEFAULT_DAILY_LIMIT = 3;
 
 // notification_settings.auto_match_schedule jsonb 의 요일 키 (0=일)
 const WEEKDAY_KEYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const;
@@ -66,6 +70,17 @@ interface CandidateRow {
   nickname: string;
   gender: string | null;
   birthDate: string | null;
+  autoMatchSchedule: Record<string, [string, string][]> | null;
+}
+
+// 백그라운드 페어링 대기자 (제안받기 ON 사용자의 종목 프로필 1건)
+interface PairWaiter {
+  sportsProfileId: string;
+  userId: string;
+  currentScore: number;
+  pinId: string;
+  sportType: string;
+  nickname: string;
   autoMatchSchedule: Record<string, [string, string][]> | null;
 }
 
@@ -119,9 +134,19 @@ export class AutoMatchService {
     this.matchAcceptanceRepo = dataSource.getRepository(MatchAcceptance);
     this.offerRepo = dataSource.getRepository(AutoMatchOffer);
 
-    this.offerNextQueue = new Queue('auto-match-offer-next', { connection: bullmqRedis });
-    this.offerTimeoutQueue = new Queue('auto-match-offer-timeout', { connection: bullmqRedis });
-    this.confirmTimeoutQueue = new Queue('auto-match-confirm-timeout', { connection: bullmqRedis });
+    // 잡 핸들러 일시 오류(DB 등)로 잡이 fail→유실되어 진행중 요청이 영구 좀비가 되는 것을 방어.
+    const queueOpts = {
+      connection: bullmqRedis,
+      defaultJobOptions: {
+        attempts: 3,
+        backoff: { type: 'exponential' as const, delay: 30000 },
+        removeOnComplete: 100,
+        removeOnFail: 50,
+      },
+    };
+    this.offerNextQueue = new Queue('auto-match-offer-next', queueOpts);
+    this.offerTimeoutQueue = new Queue('auto-match-offer-timeout', queueOpts);
+    this.confirmTimeoutQueue = new Queue('auto-match-confirm-timeout', queueOpts);
   }
 
   // ─────────────────────────────────────
@@ -204,6 +229,8 @@ export class AutoMatchService {
     });
     if (!request) return { cancelled: false };
 
+    // 진행 중인 Match/offer/acceptance 동반 종결 (취소한 매칭의 부활 방지)
+    await this.voidInFlightMatch(request.id);
     await this.matchRequestRepo.update(request.id, {
       status: MatchRequestStatus.CANCELLED,
       autoState: AutoMatchState.EXPIRED,
@@ -233,6 +260,225 @@ export class AutoMatchService {
       state: request.autoState,
       declinedCount: declined,
     };
+  }
+
+  // ─────────────────────────────────────
+  // 백그라운드 페어링 스케줄러 (주기 실행 — auto-match.worker 가 호출)
+  //
+  // 제안받기(auto_match_enabled) 를 켠 대기자들을 핀·종목별로 모아 점수가 가까운 순으로
+  // 페어를 만들고, 점수가 낮은 쪽(X)에게 먼저 제안한다. X 가 수락하면 onCandidateAccepted
+  // 가 다른 쪽(Y)에게 최종확인을 요청하고, Y 까지 수락하면 성사된다(기존 createOffer 흐름 재사용).
+  // 선호조건(성별/나이/점수폭)은 적용하지 않는다. 7일 내 페어였던 쌍·24시간 내 대전·차단은 제외.
+  // ─────────────────────────────────────
+  async runPairing(): Promise<void> {
+    // 동시 실행 직렬화 — 잡 중첩/다중 워커 시 둘 다 같은 대기자를 '활성 없음'으로 읽어
+    // 같은 유저가 2개 PENDING_ACCEPT 매치에 중복 페어링되는 TOCTOU 를 막는다.
+    // 전용 QueryRunner(단일 커넥션)로 advisory lock 을 잡고 본체 동안 보유한다.
+    const PAIRING_LOCK_KEY = 845921;
+    const runner = this.dataSource.createQueryRunner();
+    await runner.connect();
+    let locked = false;
+    try {
+      const r = await runner.query(`SELECT pg_try_advisory_lock($1) AS locked`, [PAIRING_LOCK_KEY]);
+      locked = r[0]?.locked === true;
+      if (!locked) {
+        console.info('[AutoMatch] runPairing skipped — 다른 페어링 사이클 진행 중');
+        return;
+      }
+      await this._runPairing();
+    } finally {
+      if (locked) await runner.query(`SELECT pg_advisory_unlock($1)`, [PAIRING_LOCK_KEY]);
+      await runner.release();
+    }
+  }
+
+  private async _runPairing(): Promise<void> {
+    const waiters = await this.dataSource.query<PairWaiter[]>(
+      `SELECT
+        sp.id AS "sportsProfileId",
+        sp.user_id AS "userId",
+        COALESCE(sp.current_score, 1000) AS "currentScore",
+        u.favorite_pin_id AS "pinId",
+        sp.sport_type AS "sportType",
+        u.nickname,
+        ns.auto_match_schedule AS "autoMatchSchedule"
+      FROM notification_settings ns
+      JOIN users u ON u.id = ns.user_id
+      JOIN sports_profiles sp ON sp.user_id = u.id AND sp.is_active = true
+      WHERE ns.auto_match_enabled = true
+        AND u.status = 'ACTIVE'
+        AND u.favorite_pin_id IS NOT NULL
+        AND NOT EXISTS (
+          SELECT 1 FROM matches m
+          WHERE (m.requester_profile_id = sp.id OR m.opponent_profile_id = sp.id)
+            AND m.status IN ('PENDING_ACCEPT', 'CHAT', 'CONFIRMED')
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM match_requests mr
+          WHERE mr.requester_id = u.id AND mr.is_auto = true
+            AND mr.status = 'WAITING'
+        )
+        AND (
+          ns.auto_match_daily_limit = 0
+          OR (
+            SELECT COUNT(*) FROM auto_match_offers o
+            WHERE o.candidate_profile_id = sp.id
+              AND o.offered_at >= (date_trunc('day', (NOW() AT TIME ZONE 'Asia/Seoul')) AT TIME ZONE 'Asia/Seoul')
+          ) < ns.auto_match_daily_limit
+        )
+      ORDER BY u.favorite_pin_id, sp.sport_type, COALESCE(sp.current_score, 1000)`,
+    );
+
+    if (waiters.length < 2) return;
+
+    const now = new Date();
+    const profileIds = waiters.map((w) => w.sportsProfileId);
+    const userIds = [...new Set(waiters.map((w) => w.userId))];
+    const { blockedUserPairs, excludedProfilePairs } = await this.loadExcludedPairs(
+      userIds,
+      profileIds,
+    );
+
+    // 핀·종목별 그룹핑
+    const groups = new Map<string, PairWaiter[]>();
+    for (const w of waiters) {
+      const key = `${w.pinId}::${w.sportType}`;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key)!.push(w);
+    }
+
+    const usedProfiles = new Set<string>();
+    // 한 유저가 여러 종목 프로필로 한 사이클에 동시 페어(동시 2 PENDING_ACCEPT)되는 것 방지
+    const usedUsers = new Set<string>();
+    // 점수차 단계 확장: 가까운 쌍(250)부터 묶고, 남은 대기자는 넓은 범위(600→무제한)로 성사시킨다.
+    // 매 페어링 사이클마다 적용되어 가까운 상대가 있으면 우선되고, 없으면 넓혀서라도 매칭(미페어 방지).
+    const RANGE_STEPS = [250, 600, Number.POSITIVE_INFINITY] as const;
+    for (const [, list] of groups) {
+      // 활성 시간대 통과한 대기자만, 점수 오름차순
+      const avail = list
+        .filter((w) => this.isWithinSchedule(w.autoMatchSchedule, now))
+        .sort((a, b) => a.currentScore - b.currentScore);
+
+      for (const cap of RANGE_STEPS) {
+        for (let i = 0; i < avail.length; i++) {
+          const x = avail[i];
+          if (usedProfiles.has(x.sportsProfileId) || usedUsers.has(x.userId)) continue;
+          for (let j = i + 1; j < avail.length; j++) {
+            const y = avail[j];
+            if (usedProfiles.has(y.sportsProfileId) || usedUsers.has(y.userId)) continue;
+            if (x.userId === y.userId) continue;
+            // 점수 오름차순이라 gap 은 단조증가 → cap 초과면 이후 j 도 초과, break
+            if (y.currentScore - x.currentScore > cap) break;
+            if (blockedUserPairs.has(this.pairKey(x.userId, y.userId))) continue;
+            if (excludedProfilePairs.has(this.pairKey(x.sportsProfileId, y.sportsProfileId))) continue;
+
+            // 페어 성립 — 점수 낮은 x 에게 먼저 제안, y 가 최종확인
+            usedProfiles.add(x.sportsProfileId);
+            usedProfiles.add(y.sportsProfileId);
+            usedUsers.add(x.userId);
+            usedUsers.add(y.userId);
+            try {
+              await this.createPairOffer(x, y);
+            } catch (err) {
+              console.error(
+                '[AutoMatch] createPairOffer failed:',
+                err instanceof Error ? err.message : err,
+              );
+              // 실패 시 사용 해제하지 않음 — 다음 사이클에서 재시도(같은 쌍은 쿨다운 아님)
+            }
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  // 차단(userId 쌍) / 7일내 페어·24시간내 대전(profileId 쌍) 을 미리 모아 둔다.
+  private async loadExcludedPairs(
+    userIds: string[],
+    profileIds: string[],
+  ): Promise<{ blockedUserPairs: Set<string>; excludedProfilePairs: Set<string> }> {
+    const blockedUserPairs = new Set<string>();
+    const excludedProfilePairs = new Set<string>();
+    if (profileIds.length < 2) return { blockedUserPairs, excludedProfilePairs };
+
+    const blocks = await this.dataSource.query<Array<{ a: string; b: string }>>(
+      `SELECT blocker_id AS a, blocked_id AS b FROM user_blocks
+       WHERE blocker_id = ANY($1::uuid[]) AND blocked_id = ANY($1::uuid[])`,
+      [userIds],
+    );
+    for (const b of blocks) blockedUserPairs.add(this.pairKey(b.a, b.b));
+
+    const cooldowns = await this.dataSource.query<Array<{ p1: string; p2: string }>>(
+      `SELECT mr.sports_profile_id AS p1, o.candidate_profile_id AS p2
+       FROM auto_match_offers o
+       JOIN match_requests mr ON mr.id = o.request_id
+       WHERE o.offered_at > NOW() - make_interval(days => $2)
+         AND mr.sports_profile_id = ANY($1::uuid[])
+         AND o.candidate_profile_id = ANY($1::uuid[])`,
+      [profileIds, PAIR_COOLDOWN_DAYS],
+    );
+    for (const c of cooldowns) excludedProfilePairs.add(this.pairKey(c.p1, c.p2));
+
+    const recents = await this.dataSource.query<Array<{ p1: string; p2: string }>>(
+      `SELECT requester_profile_id AS p1, opponent_profile_id AS p2
+       FROM matches
+       WHERE created_at > NOW() - INTERVAL '24 hours'
+         AND status IN ('CHAT', 'CONFIRMED', 'COMPLETED')
+         AND requester_profile_id = ANY($1::uuid[])
+         AND opponent_profile_id = ANY($1::uuid[])`,
+      [profileIds],
+    );
+    for (const r of recents) excludedProfilePairs.add(this.pairKey(r.p1, r.p2));
+
+    return { blockedUserPairs, excludedProfilePairs };
+  }
+
+  private pairKey(a: string, b: string): string {
+    return a < b ? `${a}::${b}` : `${b}::${a}`;
+  }
+
+  // 페어 (first=먼저 제안받음, second=최종확인) → second 명의 1회성 요청 생성 후 first 에게 제안.
+  // createOffer 는 candidate(first) 에게만 푸시하므로 "first 먼저 → second 확인" 순서가 된다.
+  private async createPairOffer(first: PairWaiter, second: PairWaiter): Promise<void> {
+    const ttlMs = AUTO_OFFER_TIMEOUT_MS + AUTO_CONFIRM_TIMEOUT_MS + 60 * 1000;
+    const request = await this.matchRequestRepo.save(
+      this.matchRequestRepo.create({
+        requesterId: second.userId,
+        sportsProfileId: second.sportsProfileId,
+        pinId: second.pinId,
+        sportType: second.sportType as any,
+        minOpponentScore: 0,
+        maxOpponentScore: 99999,
+        genderPreference: 'ANY',
+        status: MatchRequestStatus.WAITING,
+        isCasual: false,
+        isAuto: true,
+        autoState: AutoMatchState.OFFERING,
+        expiresAt: new Date(Date.now() + ttlMs),
+      }),
+    );
+    try {
+      await this.createOffer(request, {
+        sportsProfileId: first.sportsProfileId,
+        userId: first.userId,
+        currentScore: first.currentScore,
+        nickname: first.nickname,
+        gender: null,
+        birthDate: null,
+        autoMatchSchedule: null,
+      });
+    } catch (err) {
+      // createOffer(Match/offer/푸시/타임아웃잡) 실패 시 second 요청이 OFFERING 좀비로
+      // 페어링 풀을 막지 않도록 즉시 종료. 두 사람은 다음 사이클에서 다시 시도된다.
+      await this.matchRequestRepo
+        .update(request.id, {
+          status: MatchRequestStatus.EXPIRED,
+          autoState: AutoMatchState.EXPIRED,
+        })
+        .catch(() => {});
+      throw err;
+    }
   }
 
   // ─────────────────────────────────────
@@ -464,12 +710,20 @@ export class AutoMatchService {
     schedule: Record<string, [string, string][]> | null,
     now: Date,
   ): boolean {
-    if (!schedule) return true;
-    const dayKey = WEEKDAY_KEYS[now.getDay()];
+    // null 또는 빈 맵({})은 '항상 활성'으로 처리한다.
+    // (앱이 _always=false인데 선택 요일 0개면 {}를 저장 → 영구 제외되던 버그 방어)
+    if (!schedule || Object.keys(schedule).length === 0) return true;
+    // 서버 프로세스 TZ가 UTC여도 KST 기준 요일·시각으로 판정한다(요일/시각 추출 전용).
+    // 일일한도 SQL(AT TIME ZONE 'Asia/Seoul')과 기준을 일치시킨다.
+    const kst = new Date(now.toLocaleString('en-US', { timeZone: 'Asia/Seoul' }));
+    const dayKey = WEEKDAY_KEYS[kst.getDay()];
     const ranges = schedule[dayKey];
-    if (!ranges || ranges.length === 0) return false;
-    const cur = now.getHours() * 60 + now.getMinutes();
-    for (const [start, end] of ranges) {
+    // 오염된 jsonb(비배열 ranges/엔트리)가 throw 로 그룹 페어링을 중단시키지 않도록 방어
+    if (!Array.isArray(ranges) || ranges.length === 0) return false;
+    const cur = kst.getHours() * 60 + kst.getMinutes();
+    for (const r of ranges) {
+      if (!Array.isArray(r) || r.length < 2) continue;
+      const [start, end] = r;
       const s = this.parseHM(start);
       const e = this.parseHM(end);
       if (s === null || e === null) continue;
@@ -484,9 +738,13 @@ export class AutoMatchService {
   }
 
   private parseHM(hm: string): number | null {
+    if (typeof hm !== 'string') return null;
     const m = /^(\d{1,2}):(\d{2})$/.exec(hm);
     if (!m) return null;
-    return parseInt(m[1], 10) * 60 + parseInt(m[2], 10);
+    const h = parseInt(m[1], 10);
+    const min = parseInt(m[2], 10);
+    if (h > 23 || min > 59) return null; // 25:00, 19:99 등 비정상 값 무력화
+    return h * 60 + min;
   }
 
   // ─────────────────────────────────────
@@ -657,13 +915,13 @@ export class AutoMatchService {
       return;
     }
 
-    // 다시 탐색 상태로 → 다음 후보 타진 (자동매칭)
-    await this.matchRequestRepo.update(request.id, { autoState: AutoMatchState.SEARCHING });
-    await this.offerNextQueue.add(
-      'offer-next',
-      { requestId: request.id },
-      { jobId: `auto-offer-${request.id}-${Date.now()}` },
-    );
+    // 백그라운드 페어(자동매칭)는 1회성 — 거절/타임아웃 시 다음 후보를 찾지 않고 종료한다.
+    // 두 사람은 다음 페어링 사이클에서 다시 대기 풀에 들어가며, 방금 거절한 쌍은
+    // auto_match_offers 기록으로 7일간(PAIR_COOLDOWN_DAYS) 다시 묶이지 않는다.
+    await this.matchRequestRepo.update(request.id, {
+      status: MatchRequestStatus.EXPIRED,
+      autoState: AutoMatchState.EXPIRED,
+    });
   }
 
   // ─────────────────────────────────────
@@ -673,8 +931,13 @@ export class AutoMatchService {
     const offer = await this.offerRepo.findOne({ where: { matchId } });
     if (!offer || offer.status !== AutoMatchOfferStatus.OFFERED) return; // 이미 응답함
 
-    // Match 취소 + B acceptance 무효
-    await this.matchRepo.update(matchId, { status: 'CANCELLED' as any });
+    // Match 취소(PENDING_ACCEPT 일 때만). affected=0 이면 이미 성사(CHAT)/취소 →
+    // onOfferDeclined 로 offer/request 를 덮지 않는다(불일치 방지).
+    const res = await this.matchRepo.update(
+      { id: matchId, status: 'PENDING_ACCEPT' as any },
+      { status: 'CANCELLED' as any },
+    );
+    if ((res.affected ?? 0) === 0) return;
     await this.onOfferDeclined(matchId, AutoMatchOfferStatus.B_TIMEOUT);
   }
 
@@ -688,8 +951,13 @@ export class AutoMatchService {
     const match = await this.matchRepo.findOne({ where: { id: matchId } });
     if (!match || (match.status as any) !== 'PENDING_ACCEPT') return; // 이미 CHAT(성사)/취소
 
-    // 요청자 미확인 → 취소하고 후보 해제, A_REJECTED 로 다음 후보/워커 복귀
-    await this.matchRepo.update(matchId, { status: 'CANCELLED' as any });
+    // 요청자 미확인 → 취소(PENDING_ACCEPT 조건부). affected=0 이면 A 가 막 최종수락해 CHAT 성사된
+    // 레이스 → onOfferDeclined·취소알림 모두 skip(Match=CHAT인데 offer=A_REJECTED 불일치 방지).
+    const res = await this.matchRepo.update(
+      { id: matchId, status: 'PENDING_ACCEPT' as any },
+      { status: 'CANCELLED' as any },
+    );
+    if ((res.affected ?? 0) === 0) return;
     await this.onOfferDeclined(matchId, AutoMatchOfferStatus.A_REJECTED);
 
     // 수락했던 후보(B)에게 취소 알림 — 수락 대기 화면에서 벗어나게
@@ -705,6 +973,45 @@ export class AutoMatchService {
         data: { matchId, deepLink: '/home' },
       });
     }
+    // 미확인한 요청자(A)에게도 만료 안내 — 앱 재진입 전까지 인지 못 하던 문제 보완
+    const reqForNotify = await this.matchRequestRepo.findOne({ where: { id: offer.requestId } });
+    if (reqForNotify && this.notificationService) {
+      await this.notificationService.send({
+        userId: reqForNotify.requesterId,
+        type: 'MATCH_CANCELLED',
+        title: '매칭이 취소되었어요',
+        body: '확인 시간이 지나 매칭이 취소되었습니다. 다시 시도해 주세요.',
+        data: { deepLink: '/home' },
+      });
+    }
+  }
+
+  // 진행 중인 offer(OFFERED/B_ACCEPTED)와 그 Match(PENDING_ACCEPT)를 함께 종결한다.
+  // 취소/만료 시 살아있는 Match 가 B 수락→A 확인으로 부활(오성사)하거나 B 가 헛걸음하는 것을 막는다.
+  private async voidInFlightMatch(requestId: string): Promise<void> {
+    const offer = await this.offerRepo.findOne({ where: { requestId } });
+    if (!offer || !offer.matchId) return;
+    if (
+      offer.status !== AutoMatchOfferStatus.OFFERED &&
+      offer.status !== AutoMatchOfferStatus.B_ACCEPTED
+    ) {
+      return;
+    }
+    const res = await this.matchRepo.update(
+      { id: offer.matchId, status: 'PENDING_ACCEPT' as any },
+      { status: 'CANCELLED' as any },
+    );
+    // Match 가 PENDING_ACCEPT 였을 때만 acceptance/offer 종결 — 이미 성사(CHAT)된 매치의
+    // acceptance 를 false 로 덮지 않는다(Match 조건부와 비대칭 제거).
+    if ((res.affected ?? 0) === 0) return;
+    await this.matchAcceptanceRepo.update(
+      { matchId: offer.matchId },
+      { accepted: false, respondedAt: new Date() } as any,
+    );
+    await this.offerRepo.update(offer.id, {
+      status: AutoMatchOfferStatus.A_REJECTED,
+      respondedAt: new Date(),
+    });
   }
 
   // ─────────────────────────────────────
@@ -714,6 +1021,8 @@ export class AutoMatchService {
     const request = await this.matchRequestRepo.findOne({ where: { id: requestId } });
     if (!request || request.status !== MatchRequestStatus.WAITING) return;
 
+    // 진행 중인 Match/offer/acceptance 동반 종결
+    await this.voidInFlightMatch(requestId);
     await this.matchRequestRepo.update(requestId, {
       status: MatchRequestStatus.CANCELLED,
       autoState: AutoMatchState.EXPIRED,
