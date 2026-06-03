@@ -204,15 +204,17 @@ export function calculateTierByRank(
 ): Tier {
   if (totalPlayers === 0 || rank <= 0) return Tier.IRON;
 
-  const percentile = (rank / totalPlayers) * 100;
+  // 정수 비교로 부동소수 경계 오차 제거 — (rank/total)*100 이 7.0000000000000001 처럼 되어
+  // 정확히 경계 퍼센타일(예: 7등/100명=상위 7%)이 한 단계 아래로 밀리는 것을 방지한다.
+  const scaled = rank * 100;
 
-  if (percentile <= 3) return Tier.GRANDMASTER;   // 상위 3%
-  if (percentile <= 7) return Tier.MASTER;         // 상위 7%
-  if (percentile <= 15) return Tier.PLATINUM;      // 상위 15%
-  if (percentile <= 30) return Tier.GOLD;          // 상위 30%
-  if (percentile <= 55) return Tier.SILVER;        // 상위 55%
-  if (percentile <= 80) return Tier.BRONZE;        // 상위 80%
-  return Tier.IRON;                                // 나머지
+  if (scaled <= totalPlayers * 3) return Tier.GRANDMASTER;   // 상위 3%
+  if (scaled <= totalPlayers * 7) return Tier.MASTER;        // 상위 7%
+  if (scaled <= totalPlayers * 15) return Tier.PLATINUM;     // 상위 15%
+  if (scaled <= totalPlayers * 30) return Tier.GOLD;         // 상위 30%
+  if (scaled <= totalPlayers * 55) return Tier.SILVER;       // 상위 55%
+  if (scaled <= totalPlayers * 80) return Tier.BRONZE;       // 상위 80%
+  return Tier.IRON;                                          // 나머지
 }
 
 /**
