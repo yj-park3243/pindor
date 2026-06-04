@@ -1,0 +1,47 @@
+group 'com.fsn.cauly.cauly_flutter_sdk'
+
+rootProject.allprojects {
+    repositories {
+        google()
+        mavenCentral()
+        // Cauly SDK Repository (S3)
+        maven {
+            url "s3://repo.cauly.net/releases"
+            credentials(AwsCredentials) {
+                accessKey project.findProperty("CAULY_AWS_ACCESS_KEY") ?: System.getenv("CAULY_AWS_ACCESS_KEY") ?: ""
+                secretKey project.findProperty("CAULY_AWS_SECRET_KEY") ?: System.getenv("CAULY_AWS_SECRET_KEY") ?: ""
+            }
+        }
+    }
+}
+
+apply plugin: 'com.android.library'
+
+android {
+    namespace 'com.fsn.cauly.cauly_flutter_sdk'
+    compileSdkVersion 34
+
+    // AGP 8부터 라이브러리 BuildConfig 자동 생성이 기본 비활성 — CaulyAdsViewFactory가 BuildConfig.DEBUG 사용
+    buildFeatures {
+        buildConfig true
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
+    }
+
+    defaultConfig {
+        minSdkVersion 21
+        versionCode 30524
+        versionName "3.5.26"
+    }
+}
+
+dependencies{
+    // Google play service 디펜던시 for GAID.
+    implementation 'com.google.android.gms:play-services-ads-identifier:17.0.0'
+    // Google play service 디펜던시 for App Set ID.
+    implementation 'com.google.android.gms:play-services-appset:16.0.0'
+    implementation 'com.fsn.cauly:cauly-sdk:3.5.30'
+}

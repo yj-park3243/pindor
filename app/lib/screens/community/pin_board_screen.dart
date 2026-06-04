@@ -13,7 +13,7 @@ import '../../providers/community_provider.dart';
 import '../../providers/sport_preference_provider.dart';
 import '../../widgets/common/loading_indicator.dart';
 import '../../widgets/common/error_view.dart';
-import '../../widgets/common/native_ad_card.dart';
+import '../../widgets/common/ad_slot.dart';
 import '../../widgets/common/tier_badge.dart';
 
 
@@ -271,7 +271,7 @@ class _PinBoardScreenState extends ConsumerState<PinBoardScreen> {
           }
 
           if (isAdSlot) {
-            return const NativeAdCard(
+            return const AdSlot(
               padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             );
           }

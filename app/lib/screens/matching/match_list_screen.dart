@@ -15,7 +15,7 @@ import '../../repositories/matching_repository.dart';
 import '../../widgets/common/loading_indicator.dart';
 import '../../widgets/common/error_view.dart';
 import '../../widgets/common/app_toast.dart';
-import '../../widgets/common/native_ad_card.dart';
+import '../../widgets/common/ad_slot.dart';
 import '../../widgets/common/safe_bottom_sheet.dart';
 import '../../core/network/api_client.dart';
 import '../../core/widgets/app_dialog.dart';
@@ -335,7 +335,7 @@ class _MatchListScreenState extends ConsumerState<MatchListScreen> {
                   case _MatchSlotKind.waiting:
                     return _WaitingRequestCard(request: slot.request!);
                   case _MatchSlotKind.ad:
-                    return const NativeAdCard(
+                    return const AdSlot(
                       highlightAdLabel: true,
                       padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                     );

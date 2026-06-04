@@ -24,7 +24,7 @@ import '../../repositories/matching_repository.dart';
 import '../../repositories/notification_repository.dart';
 import '../../repositories/pin_repository.dart';
 import '../../widgets/common/loading_indicator.dart';
-import '../../widgets/common/native_ad_card.dart';
+import '../../widgets/common/ad_slot.dart';
 import '../../widgets/common/user_avatar.dart';
 import 'package:timeago/timeago.dart' as timeago;
 
@@ -140,7 +140,7 @@ class HomeScreen extends ConsumerWidget {
               const SizedBox(height: 22),
 
               // ─── 네이티브 광고 (작은 사이즈) ───
-              const NativeAdCard(compact: true),
+              const AdSlot(compact: true),
 
               // ─── 최근 전적 ───
               _RecentMatchHistory(),

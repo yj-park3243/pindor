@@ -13,15 +13,91 @@ import {
   Switch,
   Space,
   Tag,
+  Select,
+  Input,
 } from 'antd';
 import { SaveOutlined } from '@ant-design/icons';
+import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { message } from 'antd';
 import { settingsApi } from '@/api/settings.api';
 import type { SystemSettings } from '@/api/settings.api';
 import { appVersionsApi } from '@/api/app-versions.api';
+import type { AppVersion, AdConfig } from '@/api/app-versions.api';
 
 const { Title, Text } = Typography;
+
+/** 광고 노출 순서 프리셋 — order 배열을 사용자 친화적 선택지로 매핑 */
+const AD_ORDER_PRESETS: Record<string, { label: string; order: string[] }> = {
+  cauly_first: { label: 'Cauly 우선 → AdMob 폴백', order: ['cauly', 'admob'] },
+  admob_first: { label: 'AdMob 우선 → Cauly 폴백', order: ['admob', 'cauly'] },
+  cauly_only: { label: 'Cauly만', order: ['cauly'] },
+  admob_only: { label: 'AdMob만', order: ['admob'] },
+};
+
+function presetKeyFromOrder(order: string[] | undefined): string {
+  const joined = (order ?? []).join(',');
+  if (joined === 'cauly,admob') return 'cauly_first';
+  if (joined === 'admob,cauly') return 'admob_first';
+  if (joined === 'cauly') return 'cauly_only';
+  return 'admob_only';
+}
+
+/** 플랫폼·버전별 광고 네트워크(순서 + 키) 편집기 */
+function AdConfigEditor({
+  version,
+  onSave,
+  saving,
+}: {
+  version: AppVersion;
+  onSave: (cfg: AdConfig) => void;
+  saving: boolean;
+}) {
+  const cfg = version.adConfig;
+  const [preset, setPreset] = useState(presetKeyFromOrder(cfg?.order));
+  const [caulyCode, setCaulyCode] = useState(cfg?.cauly?.code ?? '');
+  const [admobNativeId, setAdmobNativeId] = useState(cfg?.admob?.nativeId ?? '');
+
+  const handleSave = () => {
+    const next: AdConfig = { order: AD_ORDER_PRESETS[preset].order };
+    if (caulyCode.trim()) next.cauly = { code: caulyCode.trim() };
+    if (admobNativeId.trim()) next.admob = { nativeId: admobNativeId.trim() };
+    onSave(next);
+  };
+
+  return (
+    <>
+      <Divider style={{ margin: '12px 0' }} />
+      <Space direction="vertical" size={8} style={{ width: '100%' }}>
+        <Text type="secondary">광고 네트워크 우선순위</Text>
+        <Select
+          value={preset}
+          onChange={setPreset}
+          style={{ width: '100%' }}
+          options={Object.entries(AD_ORDER_PRESETS).map(([k, v]) => ({
+            value: k,
+            label: v.label,
+          }))}
+        />
+        <Input
+          addonBefore="Cauly 코드"
+          value={caulyCode}
+          onChange={(e) => setCaulyCode(e.target.value)}
+          placeholder={version.platform === 'IOS' ? 'd8NrBoPi' : 'Qqe2fxy7'}
+        />
+        <Input
+          addonBefore="AdMob ID"
+          value={admobNativeId}
+          onChange={(e) => setAdmobNativeId(e.target.value)}
+          placeholder="ca-app-pub-..."
+        />
+        <Button type="primary" size="small" loading={saving} onClick={handleSave}>
+          광고 설정 저장
+        </Button>
+      </Space>
+    </>
+  );
+}
 
 export function SystemSettingsPage() {
   const queryClient = useQueryClient();
@@ -66,6 +142,16 @@ export function SystemSettingsPage() {
       queryClient.invalidateQueries({ queryKey: ['app-versions'] });
     },
     onError: () => message.error('광고 설정 저장에 실패했습니다.'),
+  });
+
+  const adConfigMutation = useMutation({
+    mutationFn: ({ id, adConfig }: { id: string; adConfig: AdConfig }) =>
+      appVersionsApi.update(id, { adConfig }),
+    onSuccess: () => {
+      message.success('광고 네트워크 설정이 저장되었습니다.');
+      queryClient.invalidateQueries({ queryKey: ['app-versions'] });
+    },
+    onError: () => message.error('광고 네트워크 설정 저장에 실패했습니다.'),
   });
 
   if (isLoading) {
@@ -344,6 +430,13 @@ export function SystemSettingsPage() {
                             </Space>
                           </Col>
                         </Row>
+                        <AdConfigEditor
+                          version={v}
+                          saving={adConfigMutation.isPending}
+                          onSave={(cfg) =>
+                            adConfigMutation.mutate({ id: v.id, adConfig: cfg })
+                          }
+                        />
                       </Card>
                     ))}
                   </Space>

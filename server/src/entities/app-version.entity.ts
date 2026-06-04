@@ -6,6 +6,14 @@ import {
   UpdateDateColumn,
 } from 'typeorm';
 
+/** 광고 네트워크 원격 설정 (app_versions.ad_config) */
+export interface AdConfig {
+  /** 노출 우선순위. 예: ["cauly", "admob"] — 앞에서부터 시도, 실패 시 다음으로 폴백 */
+  order: string[];
+  cauly?: { code: string };
+  admob?: { nativeId: string };
+}
+
 @Entity('app_versions')
 export class AppVersion {
   @PrimaryGeneratedColumn('uuid')
@@ -37,6 +45,9 @@ export class AppVersion {
 
   @Column({ name: 'require_phone_verification', type: 'boolean', default: true })
   requirePhoneVerification!: boolean; // 핸드폰(KCP) 본인인증 강제 여부 (원격 토글)
+
+  @Column({ name: 'ad_config', type: 'jsonb', nullable: true })
+  adConfig!: AdConfig | null; // 광고 네트워크 우선순위 + 키 (원격 제어). null이면 앱 기본 동작
 
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt!: Date;

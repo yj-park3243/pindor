@@ -36,7 +36,15 @@ class NativeAdCard extends StatefulWidget {
     this.highlightAdLabel = false,
     this.padding = const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
     this.compact = false,
+    this.adUnitId,
+    this.onFailed,
   });
+
+  /// 서버 adConfig.admobNativeId (없으면 하드코딩 기본 ID).
+  final String? adUnitId;
+
+  /// 로드 실패 시 호출 — [AdSlot] 의 waterfall 폴백에 사용.
+  final VoidCallback? onFailed;
 
   @override
   State<NativeAdCard> createState() => _NativeAdCardState();
@@ -58,7 +66,7 @@ class _NativeAdCardState extends State<NativeAdCard> {
 
   void _loadAd() {
     _ad = NativeAd(
-      adUnitId: AdUnitIds.nativeAdUnitId,
+      adUnitId: widget.adUnitId ?? AdUnitIds.nativeAdUnitId,
       request: const AdRequest(),
       listener: NativeAdListener(
         onAdLoaded: (_) {
@@ -67,6 +75,7 @@ class _NativeAdCardState extends State<NativeAdCard> {
         onAdFailedToLoad: (ad, error) {
           ad.dispose();
           if (mounted) setState(() => _failed = true);
+          widget.onFailed?.call();
         },
       ),
       nativeTemplateStyle: NativeTemplateStyle(

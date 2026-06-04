@@ -5,6 +5,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../network/api_client.dart';
+import '../../models/ad_config.dart';
 import '../utils/location_utils.dart';
 import '../widgets/app_dialog.dart';
 import '../../widgets/common/app_toast.dart';
@@ -22,6 +23,9 @@ class VersionCheckService {
   /// 서버에서 받은 광고 표시 여부 (원격 토글)
   /// default false — 서버 응답 받기 전엔 광고 미표시
   static bool showAd = false;
+
+  /// 서버에서 받은 광고 네트워크 설정 (우선순위 + 키). null이면 앱 기본 동작.
+  static AdConfig? adConfig;
 
   /// 서버에서 받은 핸드폰(KCP) 본인인증 강제 여부 (원격 토글, platform별)
   /// default true — 서버 응답 받기 전엔 안전하게 인증 강제
@@ -116,6 +120,8 @@ class VersionCheckService {
       final updateMessage = data['updateMessage'] as String?;
       final storeUrl = data['storeUrl'] as String?;
       showAd = data['showAd'] as bool? ?? false;
+      final adConfigJson = data['adConfig'] as Map<String, dynamic>?;
+      adConfig = adConfigJson != null ? AdConfig.fromJson(adConfigJson) : null;
       lastMinVersion = minVersion;
       lastLatestVersion = latestVersion;
       lastForceUpdate = forceUpdate;

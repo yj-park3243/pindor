@@ -1,5 +1,13 @@
 import apiClient from '@/config/api';
 
+/** 광고 네트워크 원격 설정 (app_versions.ad_config) */
+export interface AdConfig {
+  /** 노출 우선순위. 예: ['cauly', 'admob'] — 앞에서부터 시도, 실패 시 다음으로 폴백 */
+  order: string[];
+  cauly?: { code: string };
+  admob?: { nativeId: string };
+}
+
 export interface AppVersion {
   id: string;
   platform: string; // IOS, ANDROID
@@ -10,6 +18,7 @@ export interface AppVersion {
   updateMessage: string | null;
   storeUrl: string | null;
   showAd: boolean;
+  adConfig: AdConfig | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -22,6 +31,7 @@ export interface PatchAppVersion {
   updateMessage?: string | null;
   storeUrl?: string | null;
   showAd?: boolean;
+  adConfig?: AdConfig | null;
 }
 
 export const appVersionsApi = {

@@ -8,18 +8,34 @@
 
 /* Begin PBXBuildFile section */
 		01E17BC77610F67822EA3705 /* Pods_RunnerTests.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = E6224E0D474F5FACD9BF4180 /* Pods_RunnerTests.framework */; };
+		139026C8E52FF3ECCFEDA901 /* CFNetwork.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 0B58397194822F919FAC6710 /* CFNetwork.framework */; };
 		1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */ = {isa = PBXBuildFile; fileRef = 1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */; };
 		22736DEF6B0F976363F2F90E /* Pods_Runner.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 5225686FAD8EF390991D0D60 /* Pods_Runner.framework */; };
 		2449075F11A06B199BAD7F94 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = DECCAEF1AAA40F3269DC5F7B /* Foundation.framework */; };
+		280266706148E81810337E9E /* EventKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 1D2A074412EAEAE503264B57 /* EventKit.framework */; };
+		312B24D8F27B8CAA97AFB209 /* QuartzCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 82E5F03BCF2434E13E2D382E /* QuartzCore.framework */; };
 		331C808B294A63AB00263BE5 /* RunnerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 331C807B294A618700263BE5 /* RunnerTests.swift */; };
 		3B3967161E833CAA004F5970 /* AppFrameworkInfo.plist in Resources */ = {isa = PBXBuildFile; fileRef = 3B3967151E833CAA004F5970 /* AppFrameworkInfo.plist */; };
+		3B7DD2AFFD8806B39422AEF8 /* FLNativeView.m in Sources */ = {isa = PBXBuildFile; fileRef = 5B1177EB64EAA069481C9AD0 /* FLNativeView.m */; };
+		6A2038930A7D92F4CEA04042 /* CoreMedia.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C38AB2B1DDB6B1795C38DA9F /* CoreMedia.framework */; };
 		74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74858FAE1ED2DC5600515810 /* AppDelegate.swift */; };
+		7F0C1DB52CEC03AB3CC8AE41 /* MessageUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6AA2E4875D5D164CF9B136CA /* MessageUI.framework */; };
+		9022DFB6892E7CE125E9E348 /* AppTrackingTransparency.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 032BE39682EF2F87FFA7A937 /* AppTrackingTransparency.framework */; };
+		96518E21E8E057008B29F3B8 /* libCauly-universal.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 718492B72D92E0D616E5B6EB /* libCauly-universal.a */; };
 		97C146FC1CF9000F007C117D /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FA1CF9000F007C117D /* Main.storyboard */; };
 		97C146FE1CF9000F007C117D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FD1CF9000F007C117D /* Assets.xcassets */; };
 		97C147011CF9000F007C117D /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FF1CF9000F007C117D /* LaunchScreen.storyboard */; };
 		98030B7CFD5EB43802038E84 /* Pods_Runner_RunnerUITests.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 8C0016B0C3DFB4F21E015A2B /* Pods_Runner_RunnerUITests.framework */; };
 		9C9F74ED62D8E5332EA2B519 /* RunnerUITests.m in Sources */ = {isa = PBXBuildFile; fileRef = FAFBCD07589E8DEC1BD37FF2 /* RunnerUITests.m */; };
+		B64AF4CA36122D76A726A9C5 /* MediaPlayer.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 5061CFCBEFC1D86C0C2A5FBE /* MediaPlayer.framework */; };
+		BD2BBE4A4A114BB7AD424F31 /* StoreKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6CD591595C13D709A82908AF /* StoreKit.framework */; };
+		C0397E135EEF4F335881CA66 /* CoreGraphics.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = BFC00A6E4B27688CB9DBE4EE /* CoreGraphics.framework */; };
+		C8064C8E3557F80816E04172 /* AVKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 61B9D2A29E868A9C5A1EA4D2 /* AVKit.framework */; };
+		DBE9A1B3D20F291A969CA264 /* SystemConfiguration.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = FA4DFAD9B72ADF516175AB65 /* SystemConfiguration.framework */; };
+		DFD115141299ED074C727C91 /* AdSupport.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B22AC08B7212B6C5DBB85539 /* AdSupport.framework */; };
 		E5844D1FC4DA6FB7F503348C /* GoogleService-Info.plist in Resources */ = {isa = PBXBuildFile; fileRef = A43D3ECEF74670DECAB212F0 /* GoogleService-Info.plist */; };
+		E5DAD9A4AE627A7A008DAF7A /* AVFoundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2B1F0707AB0B4A0F86FD678E /* AVFoundation.framework */; };
+		FDD36A08B3588489564D6130 /* WebKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 05C3968B0B6BB62AD17377E8 /* WebKit.framework */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -46,9 +62,14 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		032BE39682EF2F87FFA7A937 /* AppTrackingTransparency.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AppTrackingTransparency.framework; path = System/Library/Frameworks/AppTrackingTransparency.framework; sourceTree = SDKROOT; };
+		05C3968B0B6BB62AD17377E8 /* WebKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WebKit.framework; path = System/Library/Frameworks/WebKit.framework; sourceTree = SDKROOT; };
+		0B58397194822F919FAC6710 /* CFNetwork.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CFNetwork.framework; path = System/Library/Frameworks/CFNetwork.framework; sourceTree = SDKROOT; };
 		1498D2321E8E86230040F4C2 /* GeneratedPluginRegistrant.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = GeneratedPluginRegistrant.h; sourceTree = "<group>"; };
 		1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = GeneratedPluginRegistrant.m; sourceTree = "<group>"; };
 		18533C29C9F172677C111F3F /* Pods-Runner.profile.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Runner.profile.xcconfig"; path = "Target Support Files/Pods-Runner/Pods-Runner.profile.xcconfig"; sourceTree = "<group>"; };
+		1D2A074412EAEAE503264B57 /* EventKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = EventKit.framework; path = System/Library/Frameworks/EventKit.framework; sourceTree = SDKROOT; };
+		2B1F0707AB0B4A0F86FD678E /* AVFoundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AVFoundation.framework; path = System/Library/Frameworks/AVFoundation.framework; sourceTree = SDKROOT; };
 		331C807B294A618700263BE5 /* RunnerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunnerTests.swift; sourceTree = "<group>"; };
 		331C8081294A63A400263BE5 /* RunnerTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = RunnerTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		3B3967151E833CAA004F5970 /* AppFrameworkInfo.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; name = AppFrameworkInfo.plist; path = Flutter/AppFrameworkInfo.plist; sourceTree = "<group>"; };
@@ -56,12 +77,19 @@
 		3E7747B3120E6C8D244D8D57 /* Pods-Runner.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Runner.debug.xcconfig"; path = "Target Support Files/Pods-Runner/Pods-Runner.debug.xcconfig"; sourceTree = "<group>"; };
 		45FE7ED15FE3C33D7EB698E5 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		4CB03394BD108EAB29B8D530 /* Pods-Runner-RunnerUITests.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Runner-RunnerUITests.release.xcconfig"; path = "Target Support Files/Pods-Runner-RunnerUITests/Pods-Runner-RunnerUITests.release.xcconfig"; sourceTree = "<group>"; };
+		5061CFCBEFC1D86C0C2A5FBE /* MediaPlayer.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = MediaPlayer.framework; path = System/Library/Frameworks/MediaPlayer.framework; sourceTree = SDKROOT; };
 		5225686FAD8EF390991D0D60 /* Pods_Runner.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_Runner.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 		560BC6102F813944002B6D6B /* Runner.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Runner.entitlements; sourceTree = "<group>"; };
+		5B1177EB64EAA069481C9AD0 /* FLNativeView.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = FLNativeView.m; sourceTree = "<group>"; };
 		5D5CC580571B81933E160F0B /* Pods-RunnerTests.profile.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-RunnerTests.profile.xcconfig"; path = "Target Support Files/Pods-RunnerTests/Pods-RunnerTests.profile.xcconfig"; sourceTree = "<group>"; };
+		61B9D2A29E868A9C5A1EA4D2 /* AVKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AVKit.framework; path = System/Library/Frameworks/AVKit.framework; sourceTree = SDKROOT; };
+		6AA2E4875D5D164CF9B136CA /* MessageUI.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = MessageUI.framework; path = System/Library/Frameworks/MessageUI.framework; sourceTree = SDKROOT; };
+		6CD591595C13D709A82908AF /* StoreKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = StoreKit.framework; path = System/Library/Frameworks/StoreKit.framework; sourceTree = SDKROOT; };
+		718492B72D92E0D616E5B6EB /* libCauly-universal.a */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = archive.ar; name = "libCauly-universal.a"; path = "CaulyLib/libCauly-universal.a"; sourceTree = "<group>"; };
 		74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "Runner-Bridging-Header.h"; sourceTree = "<group>"; };
 		74858FAE1ED2DC5600515810 /* AppDelegate.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		7AFA3C8E1D35360C0083082E /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = Release.xcconfig; path = Flutter/Release.xcconfig; sourceTree = "<group>"; };
+		82E5F03BCF2434E13E2D382E /* QuartzCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = QuartzCore.framework; path = System/Library/Frameworks/QuartzCore.framework; sourceTree = SDKROOT; };
 		8C0016B0C3DFB4F21E015A2B /* Pods_Runner_RunnerUITests.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_Runner_RunnerUITests.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 		9480413C0789028D5646159D /* Pods-RunnerTests.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-RunnerTests.debug.xcconfig"; path = "Target Support Files/Pods-RunnerTests/Pods-RunnerTests.debug.xcconfig"; sourceTree = "<group>"; };
 		9740EEB21CF90195004384FC /* Debug.xcconfig */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.xcconfig; name = Debug.xcconfig; path = Flutter/Debug.xcconfig; sourceTree = "<group>"; };
@@ -74,10 +102,15 @@
 		99A13DDBBB38569461FC472E /* Pods-Runner-RunnerUITests.profile.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Runner-RunnerUITests.profile.xcconfig"; path = "Target Support Files/Pods-Runner-RunnerUITests/Pods-Runner-RunnerUITests.profile.xcconfig"; sourceTree = "<group>"; };
 		9CE4947279467DA05B963C9F /* RunnerUITests */ = {isa = PBXFileReference; includeInIndex = 0; path = RunnerUITests; sourceTree = BUILT_PRODUCTS_DIR; };
 		A43D3ECEF74670DECAB212F0 /* GoogleService-Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; name = "GoogleService-Info.plist"; path = "Runner/GoogleService-Info.plist"; sourceTree = "<group>"; };
+		A652C18FD686AB6EB72F418F /* FLNativeView.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; path = FLNativeView.h; sourceTree = "<group>"; };
+		B22AC08B7212B6C5DBB85539 /* AdSupport.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AdSupport.framework; path = System/Library/Frameworks/AdSupport.framework; sourceTree = SDKROOT; };
+		BFC00A6E4B27688CB9DBE4EE /* CoreGraphics.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreGraphics.framework; path = System/Library/Frameworks/CoreGraphics.framework; sourceTree = SDKROOT; };
+		C38AB2B1DDB6B1795C38DA9F /* CoreMedia.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreMedia.framework; path = System/Library/Frameworks/CoreMedia.framework; sourceTree = SDKROOT; };
 		C3E19388B37EF2AC131FF653 /* Pods-Runner.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Runner.release.xcconfig"; path = "Target Support Files/Pods-Runner/Pods-Runner.release.xcconfig"; sourceTree = "<group>"; };
 		CD3FE54321DFBFA2B26B09EC /* Pods-RunnerTests.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-RunnerTests.release.xcconfig"; path = "Target Support Files/Pods-RunnerTests/Pods-RunnerTests.release.xcconfig"; sourceTree = "<group>"; };
 		DECCAEF1AAA40F3269DC5F7B /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS18.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
 		E6224E0D474F5FACD9BF4180 /* Pods_RunnerTests.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_RunnerTests.framework; sourceTree = BUILT_PRODUCTS_DIR; };
+		FA4DFAD9B72ADF516175AB65 /* SystemConfiguration.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SystemConfiguration.framework; path = System/Library/Frameworks/SystemConfiguration.framework; sourceTree = SDKROOT; };
 		FAFBCD07589E8DEC1BD37FF2 /* RunnerUITests.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = RunnerUITests.m; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -96,6 +129,21 @@
 			buildActionMask = 2147483647;
 			files = (
 				22736DEF6B0F976363F2F90E /* Pods_Runner.framework in Frameworks */,
+				96518E21E8E057008B29F3B8 /* libCauly-universal.a in Frameworks */,
+				C8064C8E3557F80816E04172 /* AVKit.framework in Frameworks */,
+				E5DAD9A4AE627A7A008DAF7A /* AVFoundation.framework in Frameworks */,
+				B64AF4CA36122D76A726A9C5 /* MediaPlayer.framework in Frameworks */,
+				7F0C1DB52CEC03AB3CC8AE41 /* MessageUI.framework in Frameworks */,
+				280266706148E81810337E9E /* EventKit.framework in Frameworks */,
+				DFD115141299ED074C727C91 /* AdSupport.framework in Frameworks */,
+				9022DFB6892E7CE125E9E348 /* AppTrackingTransparency.framework in Frameworks */,
+				DBE9A1B3D20F291A969CA264 /* SystemConfiguration.framework in Frameworks */,
+				312B24D8F27B8CAA97AFB209 /* QuartzCore.framework in Frameworks */,
+				C0397E135EEF4F335881CA66 /* CoreGraphics.framework in Frameworks */,
+				6A2038930A7D92F4CEA04042 /* CoreMedia.framework in Frameworks */,
+				BD2BBE4A4A114BB7AD424F31 /* StoreKit.framework in Frameworks */,
+				FDD36A08B3588489564D6130 /* WebKit.framework in Frameworks */,
+				139026C8E52FF3ECCFEDA901 /* CFNetwork.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -117,6 +165,20 @@
 				5225686FAD8EF390991D0D60 /* Pods_Runner.framework */,
 				8C0016B0C3DFB4F21E015A2B /* Pods_Runner_RunnerUITests.framework */,
 				E6224E0D474F5FACD9BF4180 /* Pods_RunnerTests.framework */,
+				61B9D2A29E868A9C5A1EA4D2 /* AVKit.framework */,
+				2B1F0707AB0B4A0F86FD678E /* AVFoundation.framework */,
+				5061CFCBEFC1D86C0C2A5FBE /* MediaPlayer.framework */,
+				6AA2E4875D5D164CF9B136CA /* MessageUI.framework */,
+				1D2A074412EAEAE503264B57 /* EventKit.framework */,
+				B22AC08B7212B6C5DBB85539 /* AdSupport.framework */,
+				032BE39682EF2F87FFA7A937 /* AppTrackingTransparency.framework */,
+				FA4DFAD9B72ADF516175AB65 /* SystemConfiguration.framework */,
+				82E5F03BCF2434E13E2D382E /* QuartzCore.framework */,
+				BFC00A6E4B27688CB9DBE4EE /* CoreGraphics.framework */,
+				C38AB2B1DDB6B1795C38DA9F /* CoreMedia.framework */,
+				6CD591595C13D709A82908AF /* StoreKit.framework */,
+				05C3968B0B6BB62AD17377E8 /* WebKit.framework */,
+				0B58397194822F919FAC6710 /* CFNetwork.framework */,
 			);
 			name = Frameworks;
 			sourceTree = "<group>";
@@ -202,6 +264,9 @@
 				1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */,
 				74858FAE1ED2DC5600515810 /* AppDelegate.swift */,
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
+				A652C18FD686AB6EB72F418F /* FLNativeView.h */,
+				5B1177EB64EAA069481C9AD0 /* FLNativeView.m */,
+				718492B72D92E0D616E5B6EB /* libCauly-universal.a */,
 			);
 			path = Runner;
 			sourceTree = "<group>";
@@ -531,6 +596,7 @@
 			files = (
 				74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */,
 				1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */,
+				3B7DD2AFFD8806B39422AEF8 /* FLNativeView.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -634,10 +700,18 @@
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
 				DEVELOPMENT_TEAM = 62YWN6BZ3U;
 				ENABLE_BITCODE = NO;
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/Runner/CaulyLib",
+				);
 				INFOPLIST_FILE = Runner/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
+				);
+				LIBRARY_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/Runner/CaulyLib",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = kr.pins;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -840,10 +914,18 @@
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
 				DEVELOPMENT_TEAM = 62YWN6BZ3U;
 				ENABLE_BITCODE = NO;
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/Runner/CaulyLib",
+				);
 				INFOPLIST_FILE = Runner/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
+				);
+				LIBRARY_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/Runner/CaulyLib",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = kr.pins;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -864,10 +946,18 @@
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
 				DEVELOPMENT_TEAM = 62YWN6BZ3U;
 				ENABLE_BITCODE = NO;
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/Runner/CaulyLib",
+				);
 				INFOPLIST_FILE = Runner/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
+				);
+				LIBRARY_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/Runner/CaulyLib",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = kr.pins;
 				PRODUCT_NAME = "$(TARGET_NAME)";

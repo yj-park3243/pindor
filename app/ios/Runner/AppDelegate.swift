@@ -34,6 +34,35 @@ import UserNotifications
                     result(FlutterMethodNotImplemented)
                 }
             }
+
+            // Cauly 광고 설정 채널 — Flutter 의 CaulyBannerCard 가 initialize 호출
+            let caulyChannel = FlutterMethodChannel(
+                name: "samples.flutter.dev/caulyIos",
+                binaryMessenger: controller.binaryMessenger
+            )
+            caulyChannel.setMethodCallHandler { (call, result) in
+                if call.method == "initialize" {
+                    let args = call.arguments as? [String: Any]
+                    let code = (args?["code"] as? String) ?? ""
+                    if let setting = CaulyAdSetting.global() {
+                        setting.appCode = code
+                        setting.adSize = CaulyAdSize_IPhone
+                        setting.reloadTime = CaulyReloadTime_30
+                        setting.animType = CaulyAnimNone
+                        setting.useDynamicReloadTime = (args?["useDynamicReload"] as? Bool) ?? true
+                        setting.closeOnLanding = (args?["closeLanding"] as? Bool) ?? true
+                    }
+                    result("ok")
+                } else {
+                    result(FlutterMethodNotImplemented)
+                }
+            }
+        }
+
+        // Cauly 배너 PlatformView ("bannerViewType") 등록
+        if let registrar = self.registrar(forPlugin: "CaulyBannerPlugin"),
+           let factory = FLNativeViewFactory(messenger: registrar.messenger()) {
+            registrar.register(factory, withId: "bannerViewType")
         }
 
         return super.application(application, didFinishLaunchingWithOptions: launchOptions)

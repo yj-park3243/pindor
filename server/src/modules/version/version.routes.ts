@@ -2,6 +2,7 @@ import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import http from 'node:http';
 import { AppDataSource } from '../../config/database.js';
 import { AppVersion, AppVersionCheckLog, User } from '../../entities/index.js';
+import type { AdConfig } from '../../entities/app-version.entity.js';
 import { AdminRole } from '../../entities/index.js';
 import { requireAdmin } from '../admin/admin.middleware.js';
 import { AppError, ErrorCode } from '../../shared/errors/app-error.js';
@@ -215,6 +216,7 @@ type PatchVersionBody = {
   updateMessage?: string | null;
   storeUrl?: string | null;
   showAd?: boolean;
+  adConfig?: AdConfig | null;
 };
 
 export async function versionRoutes(fastify: FastifyInstance): Promise<void> {
@@ -305,6 +307,7 @@ export async function versionRoutes(fastify: FastifyInstance): Promise<void> {
           storeUrl: versionInfo.storeUrl,
           showAd: versionInfo.showAd,
           requirePhoneVerification: versionInfo.requirePhoneVerification,
+          adConfig: versionInfo.adConfig,
         },
       });
     },
@@ -418,6 +421,10 @@ export async function versionRoutes(fastify: FastifyInstance): Promise<void> {
 
       if (body.showAd !== undefined) {
         updates.showAd = body.showAd;
+      }
+
+      if (body.adConfig !== undefined) {
+        updates.adConfig = body.adConfig;
       }
 
       if (Object.keys(updates).length === 0) {

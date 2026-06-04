@@ -15,9 +15,9 @@ import { NotificationService } from '../modules/notifications/notification.servi
 
 let service: AutoMatchService | null = null;
 
-// 백그라운드 페어링 주기 — 기본 2분 (staging E2E 에서 env로 단축 가능)
+// 백그라운드 페어링 주기 — 기본 10분 (staging E2E 에서 env로 단축 가능)
 const PAIRING_INTERVAL_MS = parseInt(
-  process.env.AUTO_PAIRING_INTERVAL_MS ?? `${2 * 60 * 1000}`,
+  process.env.AUTO_PAIRING_INTERVAL_MS ?? `${10 * 60 * 1000}`,
   10,
 );
 

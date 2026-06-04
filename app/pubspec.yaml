@@ -80,6 +80,10 @@ dependencies:
 
   # 광고 (AdMob)
   google_mobile_ads: ^5.1.0
+  # 광고 (Cauly) — 로컬 플러그인 (third_party/cauly_flutter_sdk)
+  cauly_flutter_sdk:
+    path: third_party/cauly_flutter_sdk
+  visibility_detector: ^0.3.3
   flutter_time_picker_spinner: ^2.0.0
 
 dev_dependencies:

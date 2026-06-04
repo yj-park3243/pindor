@@ -13,7 +13,7 @@ import '../../providers/community_provider.dart';
 import '../../providers/auth_provider.dart';
 import '../../widgets/common/loading_indicator.dart';
 import '../../widgets/common/error_view.dart';
-import '../../widgets/common/native_ad_card.dart';
+import '../../widgets/common/ad_slot.dart';
 
 import '../../widgets/report/report_bottom_sheet.dart';
 import '../../repositories/block_repository.dart';
@@ -214,7 +214,7 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
                     const SizedBox(height: 24),
 
                     // 게시글 본문 ↔ 댓글 사이 네이티브 광고
-                    const NativeAdCard(
+                    const AdSlot(
                       padding: EdgeInsets.symmetric(horizontal: 0, vertical: 8),
                     ),
 

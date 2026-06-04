@@ -150,11 +150,22 @@ export class AutoMatchService {
   // 선호조건(성별/나이/점수폭)은 적용하지 않는다. 7일 내 페어였던 쌍·24시간 내 대전·차단은 제외.
   // ─────────────────────────────────────
   async runPairing(): Promise<void> {
-    // 운영시간(KST 09~22시)에만 페어링한다 — 새벽에 매칭돼도 사용자가 못 보므로.
-    const kstHour = (new Date().getUTCHours() + 9) % 24;
-    if (kstHour < 9 || kstHour >= 22) {
-      console.info(`[AutoMatch] runPairing skipped — 운영시간 외 (KST ${kstHour}시)`);
-      return;
+    // 운영시간(KST 09~22시)에만 페어링 — 새벽 매칭 알림 못 받는 문제.
+    // staging E2E 는 AUTO_PAIRING_IGNORE_SCHEDULE=true 로 시간 가드를 우회한다.
+    if (process.env.AUTO_PAIRING_IGNORE_SCHEDULE !== 'true') {
+      const kstHour = (new Date().getUTCHours() + 9) % 24;
+      if (kstHour < 9 || kstHour >= 22) {
+        console.info(`[AutoMatch] runPairing skipped — 운영시간 외 (KST ${kstHour}시)`);
+        return;
+      }
+      // 매칭 제안 빈도 조절 — 매 사이클이 아니라 0~130 중 7/11/19 일 때만 페어(≈2.3%).
+      // 제안이 너무 자주 가지 않도록 확률 게이트를 둔다(staging 은 IGNORE 로 항상 통과).
+      const dice = Math.floor(Math.random() * 131);
+      if (dice !== 7 && dice !== 11 && dice !== 19) {
+        console.info(`[AutoMatch] runPairing skipped — 확률 미당첨 (dice=${dice})`);
+        return;
+      }
+      console.info(`[AutoMatch] runPairing 당첨 (dice=${dice}) — 페어링 진행`);
     }
     // 동시 실행 직렬화 — 잡 중첩/다중 워커 시 둘 다 같은 대기자를 '활성 없음'으로 읽어
     // 같은 유저가 2개 PENDING_ACCEPT 매치에 중복 페어링되는 TOCTOU 를 막는다.
