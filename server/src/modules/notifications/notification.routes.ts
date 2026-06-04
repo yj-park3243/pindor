@@ -18,6 +18,7 @@ import { redis } from '../../config/redis.js';
 import { AutoMatchService } from '../matching/auto-match.service.js';
 import { User } from '../../entities/user.entity.js';
 import { AppError, ErrorCode } from '../../shared/errors/app-error.js';
+import { sendAdminAlert, escapeHtml } from '../../shared/services/telegram.service.js';
 
 export async function notificationRoutes(fastify: FastifyInstance): Promise<void> {
   const notificationRepo = AppDataSource.getRepository(Notification);
@@ -229,9 +230,10 @@ export async function notificationRoutes(fastify: FastifyInstance): Promise<void
       const userId = request.user.userId;
 
       // 자동매칭 제안 대기는 본인인증 필요 (앱 게이트 우회 방어)
+      let candidateUser: User | null = null;
       if ((dto as any).autoMatchEnabled === true) {
-        const u = await AppDataSource.getRepository(User).findOne({ where: { id: userId } });
-        if (!u?.isVerified) {
+        candidateUser = await AppDataSource.getRepository(User).findOne({ where: { id: userId } });
+        if (!candidateUser?.isVerified) {
           throw AppError.forbidden(ErrorCode.VERIFICATION_REQUIRED, '본인인증이 필요합니다.');
         }
       }
@@ -275,6 +277,12 @@ export async function notificationRoutes(fastify: FastifyInstance): Promise<void
       const wasAutoEnabled = (existing as any)?.autoMatchEnabled ?? false;
       if ((dto as any).autoMatchEnabled === true && !wasAutoEnabled) {
         autoMatchService.onCandidateBecameAvailable(userId).catch(() => {});
+        // 관리자 알림: 자동매칭을 새로 켠 사용자 (fail-silent)
+        void sendAdminAlert(
+          `🔔 <b>자동매칭 ON</b>\n` +
+            `닉네임: ${escapeHtml(candidateUser?.nickname ?? '(알 수 없음)')}\n` +
+            `userId: <code>${escapeHtml(userId)}</code>`,
+        );
       }
 
       return reply.send({ success: true, data: { message: '알림 설정이 저장되었습니다.' } });

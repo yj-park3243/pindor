@@ -287,18 +287,21 @@ class _MatchAcceptScreenState extends ConsumerState<MatchAcceptScreen> {
     } else {
       final error = ref.read(matchAcceptProvider(widget.matchId)).error ?? '';
       debugPrint('[Match] 수락 실패 — matchId=${widget.matchId} error=$error');
-      // 이미 응답한 매칭 — 상세 화면에 머무를 이유가 없으므로 목록으로 이동
-      if (error.contains('MATCH_011') || error.contains('이미 응답한 매칭')) {
-        if (_isNavigating) return;
-        _isNavigating = true;
-        _redirectedMatchIds.add(widget.matchId);
-        ref.invalidate(matchListProvider(null));
-        ref.invalidate(matchDetailProvider(widget.matchId));
-        debugPrint('[MatchAccept] _onAccept MATCH_011 → go matchList');
-        context.go(AppRoutes.matchList);
-        return;
+      // 수락 실패는 어떤 사유든(이미 응답/취소/만료/서버 에러) 이 화면에 머물 이유가 없다.
+      // PopScope로 뒤로가기가 막혀 있어 여기서 내보내지 않으면 화면에 갇힌다 → 무조건 목록으로 탈출.
+      if (_isNavigating) return;
+      _isNavigating = true;
+      _redirectedMatchIds.add(widget.matchId);
+      ref.invalidate(matchListProvider(null));
+      ref.invalidate(matchDetailProvider(widget.matchId));
+      // 이미 응답/취소된 매칭은 조용히, 그 외(서버 에러 등)는 사유 안내
+      final isAlreadyResponded =
+          error.contains('MATCH_011') || error.contains('이미 응답한 매칭');
+      if (!isAlreadyResponded) {
+        _showToast('매칭 수락에 실패했습니다. 다시 매칭을 찾습니다.');
       }
-      _showToast('오류: $error');
+      debugPrint('[MatchAccept] _onAccept 실패 → go matchList (error=$error)');
+      context.go(AppRoutes.matchList);
     }
   }
 
@@ -330,8 +333,21 @@ class _MatchAcceptScreenState extends ConsumerState<MatchAcceptScreen> {
       context.go(AppRoutes.matchList);
     } else {
       final error = ref.read(matchAcceptProvider(widget.matchId)).error ?? '';
-      // 쿨다운 에러 메시지 처리 (서버에서 내려오는 형태 그대로 표시)
-      _showToast(error.isNotEmpty ? error : '거절 처리 중 오류가 발생했습니다.');
+      // 거절 쿨다운(MATCH_009)은 잠시 후 다시 시도 가능한 정상 케이스 — 화면 유지하고 안내만
+      final isCooldown =
+          error.contains('MATCH_009') || error.contains('거절 쿨다운');
+      if (isCooldown) {
+        _showToast(error.isNotEmpty ? error : '거절 쿨다운 중입니다. 잠시 후 다시 시도해 주세요.');
+        return;
+      }
+      // 그 외(서버 에러·이미 취소/만료된 매칭 등)는 화면에 갇히지 않게 목록으로 내보낸다
+      if (_isNavigating) return;
+      _isNavigating = true;
+      _redirectedMatchIds.add(widget.matchId);
+      ref.invalidate(matchListProvider(null));
+      ref.invalidate(matchDetailProvider(widget.matchId));
+      _showToast(error.isNotEmpty ? error : '거절 처리 중 오류가 발생했습니다. 매칭 목록으로 이동합니다.');
+      context.go(AppRoutes.matchList);
     }
   }
 

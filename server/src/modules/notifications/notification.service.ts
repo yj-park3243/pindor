@@ -66,7 +66,7 @@ export class NotificationService {
   private notificationSettingsRepo = AppDataSource.getRepository(NotificationSettings);
 
   constructor(
-    private io: SocketServer,
+    private io: SocketServer | null,
     private redis: Redis,
     private pushQueue: Queue,
   ) {}
@@ -109,14 +109,17 @@ export class NotificationService {
       }
     }
 
-    // 3) Socket.io 실시간 전송 (앱 포그라운드)
-    this.io.to(`user:${payload.userId}`).emit('notification', {
-      type: payload.type,
-      title: payload.title,
-      body: payload.body,
-      data: payload.data,
-      createdAt: new Date().toISOString(),
-    });
+    // 3) Socket.io 실시간 전송 (앱 포그라운드) — 워커 프로세스는 io 가 없을 수 있음(io=null).
+    // 그 경우 소켓은 건너뛰고 FCM/DB 알림만 발송한다(앱은 폴링으로 fallback).
+    if (this.io) {
+      this.io.to(`user:${payload.userId}`).emit('notification', {
+        type: payload.type,
+        title: payload.title,
+        body: payload.body,
+        data: payload.data,
+        createdAt: new Date().toISOString(),
+      });
+    }
 
     // 4) FCM 푸시 (BullMQ 비동기 처리)
     await this.pushQueue.add(

@@ -207,10 +207,13 @@ class _MainTabScreenState extends ConsumerState<MainTabScreen> with WidgetsBindi
   ///  4) FCM 푸시 (백그라운드 포함)
   void _startPendingMatchPolling() {
     _pendingMatchPoller?.cancel();
-    _pendingMatchPoller = Timer.periodic(const Duration(minutes: 5), (_) async {
+    _pendingMatchPoller = Timer.periodic(const Duration(seconds: 60), (_) async {
       if (!SocketService.instance.isConnected) {
         await _ensureSocketConnected();
       }
+      // 소켓 알림을 놓쳤어도(다른 탭/페이지에 있어도) 1분마다 매칭 상태를 재조회해
+      // PENDING_ACCEPT 면 수락 화면으로 이동시킨다.
+      await _checkPendingMatchAndNavigate();
     });
   }
 
@@ -279,10 +282,12 @@ class _MainTabScreenState extends ConsumerState<MainTabScreen> with WidgetsBindi
             return;
           }
 
-          // 매칭 성사 알림 — 수락 화면으로 직접 이동
-          if (type == 'MATCH_PENDING_ACCEPT') {
+          // 매칭 성사/자동매칭 오퍼 알림 — 수락 화면으로 직접 이동
+          // AUTO_MATCH_OFFER: 자동매칭 후보(B)에게 오는 오퍼 (서버 createOffer).
+          // MATCH_PENDING_ACCEPT: B 수락 후 요청자(A)에게 오는 최종확인. 둘 다 accept 화면으로.
+          if (type == 'MATCH_PENDING_ACCEPT' || type == 'AUTO_MATCH_OFFER') {
             final matchId = data['data']?['matchId'] as String?;
-            debugPrint('[Match] MATCH_PENDING_ACCEPT 수신 — matchId=$matchId');
+            debugPrint('[Match] $type 수신 — matchId=$matchId');
             ref.invalidate(matchListProvider(null));
             ref.invalidate(matchRequestProvider);
             ref.read(notificationListProvider.notifier).addNotification(data);

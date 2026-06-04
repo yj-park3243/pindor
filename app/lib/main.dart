@@ -33,6 +33,7 @@ import 'providers/active_match_provider.dart';
 import 'core/offline/offline_queue_service.dart';
 import 'core/version/version_check_service.dart';
 import 'widgets/common/app_toast.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 /// FCM 백그라운드 메시지 핸들러 (최상위 함수여야 함)
 /// 앱이 백그라운드 또는 종료 상태일 때 FCM 메시지 수신 처리
@@ -54,6 +55,26 @@ Future<void> main() async {
   await runZonedGuarded(
     () async {
       WidgetsFlutterBinding.ensureInitialized();
+
+      // E2E: TEST_MODE + 주입 토큰(dart-define)이 있으면 SecureStorage 에 저장해 자동 로그인.
+      // ⚠️ bool/String.fromEnvironment 는 const 컨텍스트에서만 dart-define 값을 읽는다
+      //    (non-const 호출은 항상 defaultValue). 그래서 반드시 const 변수로 받아야 한다.
+      // (운영 빌드는 TEST_MODE 미전달 → false → 완전 무시)
+      const e2eOn = bool.fromEnvironment('TEST_MODE', defaultValue: false);
+      const e2eToken = String.fromEnvironment('TEST_ACCESS_TOKEN');
+      if (e2eOn && e2eToken.isNotEmpty) {
+        const storage = FlutterSecureStorage(
+          aOptions: AndroidOptions(encryptedSharedPreferences: true),
+          iOptions: IOSOptions(accessibility: KeychainAccessibility.first_unlock_this_device),
+        );
+        await storage.deleteAll(); // 이전 라운드 잔존 토큰(예: staging) 제거 후 주입
+        await storage.write(key: 'access_token', value: e2eToken);
+        const e2eRefresh = String.fromEnvironment('TEST_REFRESH_TOKEN');
+        if (e2eRefresh.isNotEmpty) await storage.write(key: 'refresh_token', value: e2eRefresh);
+        const e2eUserId = String.fromEnvironment('TEST_USER_ID');
+        if (e2eUserId.isNotEmpty) await storage.write(key: 'user_id', value: e2eUserId);
+        debugPrint('[E2E토큰주입] len=${e2eToken.length}');
+      }
 
       // 상태바 스타일 설정 (투명 배경, 어두운 아이콘)
       SystemChrome.setSystemUIOverlayStyle(
@@ -104,16 +125,11 @@ Future<void> main() async {
         return true; // true 반환 시 기본 에러 처리 스킵
       };
 
-      // 네이버 지도 SDK 초기화
-      // E2E 테스트(TEST_MODE)에선 스킵 — NaverMap iOS SDK 가 위치 권한 다이얼로그를
-      // 띄워 시뮬레이터 화면을 가리고 테스트를 막는다. 테스트 경로엔 지도가 없다.
-      const isE2E = bool.fromEnvironment('TEST_MODE', defaultValue: false);
-      if (!isE2E) {
-        await FlutterNaverMap().init(
-          clientId: '539desbv96',
-          onAuthFailed: (ex) => debugPrint('NaverMap auth failed: $ex'),
-        );
-      }
+      // 네이버 지도 SDK 초기화 (지도 화면이 떠야 하므로 E2E 에서도 init)
+      await FlutterNaverMap().init(
+        clientId: '539desbv96',
+        onAuthFailed: (ex) => debugPrint('NaverMap auth failed: $ex'),
+      );
 
       // 카카오 SDK 초기화 — Native App Key.
       // (네이티브 키는 클라이언트 공개 키라 앱 번들에 포함돼도 정상 운용. JS 키와 별개)

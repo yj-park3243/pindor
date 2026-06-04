@@ -189,12 +189,12 @@ export async function adminPinsExtRoutes(fastify: FastifyInstance): Promise<void
     async (
       request: FastifyRequest<{
         Params: { id: string };
-        Body: { name?: string; level?: string; isActive?: boolean };
+        Body: { name?: string; level?: string; isActive?: boolean; center?: { lat: number; lng: number } };
       }>,
       reply: FastifyReply,
     ) => {
       const { id } = request.params;
-      const { name, level, isActive } = request.body ?? {};
+      const { name, level, isActive, center } = request.body ?? {};
 
       const pinRepo = AppDataSource.getRepository(Pin);
       const pin = await pinRepo.findOne({ where: { id } });
@@ -208,14 +208,32 @@ export async function adminPinsExtRoutes(fastify: FastifyInstance): Promise<void
       if (level !== undefined) updates.level = level as any;
       if (isActive !== undefined) updates.isActive = isActive;
 
-      if (Object.keys(updates).length === 0) {
+      const hasCenter = center !== undefined;
+      if (hasCenter && (typeof center.lat !== 'number' || typeof center.lng !== 'number')) {
+        return reply.status(400).send({
+          success: false,
+          error: { code: 'VALIDATION_ERROR', message: 'center.lat, center.lng는 숫자여야 합니다.' },
+        });
+      }
+
+      if (Object.keys(updates).length === 0 && !hasCenter) {
         return reply.status(400).send({
           success: false,
           error: { code: 'VALIDATION_ERROR', message: '수정할 필드를 하나 이상 제공해야 합니다.' },
         });
       }
 
-      await pinRepo.update(id, updates);
+      if (Object.keys(updates).length > 0) {
+        await pinRepo.update(id, updates);
+      }
+
+      // 위치(center)는 geography 컬럼이라 TypeORM update 로 처리 불가 → raw SQL 로 별도 업데이트
+      if (hasCenter) {
+        await AppDataSource.query(
+          `UPDATE pins SET center = ST_SetSRID(ST_MakePoint($1, $2), 4326)::geography WHERE id = $3`,
+          [center.lng, center.lat, id],
+        );
+      }
 
       // geography 컬럼 직렬화 문제 회피를 위해 raw query로 최신 상태 반환
       const updated = await AppDataSource.query(

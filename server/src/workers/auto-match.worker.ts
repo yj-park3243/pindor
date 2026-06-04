@@ -1,9 +1,10 @@
 import 'reflect-metadata';
 import 'dotenv/config';
-import { Worker } from 'bullmq';
+import { Worker, Queue } from 'bullmq';
 import { AppDataSource } from '../config/database.js';
-import { bullmqRedis } from '../config/redis.js';
+import { bullmqRedis, getRedis } from '../config/redis.js';
 import { AutoMatchService } from '../modules/matching/auto-match.service.js';
+import { NotificationService } from '../modules/notifications/notification.service.js';
 
 // ─────────────────────────────────────
 // 자동 추천 매칭 워커
@@ -25,7 +26,13 @@ async function getService(): Promise<AutoMatchService> {
     await AppDataSource.initialize();
     console.info('[AutoMatchWorker] AppDataSource initialized');
   }
-  if (!service) service = new AutoMatchService(AppDataSource);
+  if (!service) {
+    // 워커 프로세스엔 io(소켓 서버)가 없어 io=null 로 주입 — FCM 푸시 + DB 알림은 정상 발송된다.
+    // (소켓 즉시 알림은 io 가 없어 생략되고, 앱은 main_tab 폴링으로 fallback)
+    const pushQueue = new Queue('send-push', { connection: bullmqRedis });
+    const notificationService = new NotificationService(null, getRedis(), pushQueue);
+    service = new AutoMatchService(AppDataSource, notificationService);
+  }
   return service;
 }
 
