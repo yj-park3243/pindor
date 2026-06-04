@@ -842,6 +842,30 @@ async function main() {
       const b1 = (await activeOffers([ab.profileId, bb.profileId])).length === 0;
       record('24. 쿨다운 7일 경계 — 8일 전=재페어 / 6일 전=제외', a1 && b1, `(a)재페어=${a1}, (b)제외=${b1}`);
     }
+
+    // ── Case 25: onCandidateAccepted → 요청자 acceptance 만료가 CONFIRM 기준으로 재설정 ──
+    //    (오퍼 생성 시 OFFER+CONFIRM 합으로 박힌 값을, 후보 수락 시 "지금부터 CONFIRM" 으로 교정)
+    await cleanup();
+    {
+      const w = [await createWaiter(1000, 0, pinId), await createWaiter(1050, 1, pinId)];
+      const pids = w.map((x) => x.profileId);
+      await svc.runPairing();
+      const [offer] = await activeOffers(pids);
+      const reqUid = await userIdOfProfile(offer.secondProfileId); // 요청자(최종확인)
+      const secsLeft = async () =>
+        (await AppDataSource.query(
+          `SELECT EXTRACT(EPOCH FROM (expires_at - NOW()))::int AS s
+           FROM match_acceptances WHERE match_id = $1::uuid AND user_id = $2::uuid`,
+          [offer.matchId, reqUid],
+        ))[0].s as number;
+      const before = await secsLeft();               // 오퍼생성: OFFER+CONFIRM 합
+      await simulateFirstAccept(offer.matchId, offer.firstProfileId); // 후보 수락 → onCandidateAccepted
+      const after = await secsLeft();                // 재설정: 지금부터 CONFIRM
+      const CONFIRM_S = parseInt(process.env.AUTO_CONFIRM_TIMEOUT_MS ?? '600000', 10) / 1000;
+      const pass = before > after && Math.abs(after - CONFIRM_S) <= 30;
+      record('25. onCandidateAccepted — 요청자 만료 CONFIRM 기준 재설정(합산값 결함 수리)',
+        pass, `before=${before}s after=${after}s (기대 after≈${CONFIRM_S}s)`);
+    }
   } finally {
     await cleanup();
     if (pinId) await AppDataSource.query(`DELETE FROM pins WHERE slug = $1`, [PIN_SLUG]);

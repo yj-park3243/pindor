@@ -9,7 +9,6 @@ import '../../providers/pin_provider.dart';
 import '../../providers/sport_preference_provider.dart';
 import '../../providers/matching_provider.dart';
 import '../../screens/profile/profile_screen.dart';
-import '../../repositories/matching_repository.dart';
 import '../../widgets/common/app_toast.dart';
 import '../../widgets/common/sport_selector.dart';
 import '../../core/network/api_client.dart';
@@ -52,20 +51,28 @@ class _QuickMatchScreenState extends ConsumerState<QuickMatchScreen> {
 
     setState(() => _isLoading = true);
     try {
-      final repo = ref.read(matchingRepositoryProvider);
-      await repo.createInstantMatch({
+      // notifier 경유: provider 선갱신 + WAITING 소켓 입장 (예약 매칭과 동작 일치)
+      final request = await ref.read(matchRequestProvider.notifier).createInstantMatch({
         'sportType': _selectedSport,
         'pinId': _selectedPin!.id,
         'availableUntil': _availableUntil.toUtc().toIso8601String(),
       });
 
       if (mounted) {
-        // 화면 pop 직후에도 안전하도록 ProviderContainer 로 전달
-        unawaited(syncSocketConnection(
-          ProviderScope.containerOf(context, listen: false),
-        ));
-        AppToast.success('즉시 매칭 요청이 등록되었습니다!');
-        context.go(AppRoutes.matchList);
+        // 즉시 매칭 성사 → accept 화면 직행 (빈 목록으로 보내지 않음)
+        if (request.status == 'MATCHED' &&
+            request.matchedMatchId != null &&
+            request.matchedMatchId!.isNotEmpty) {
+          AppToast.success('매칭 상대를 찾았습니다!');
+          context.go('/matches/${request.matchedMatchId}/accept');
+        } else {
+          // 대기 등록 → 화면 pop 직후에도 안전하도록 ProviderContainer 로 전달
+          unawaited(syncSocketConnection(
+            ProviderScope.containerOf(context, listen: false),
+          ));
+          AppToast.success('즉시 매칭 요청이 등록되었습니다!');
+          context.go(AppRoutes.matchList);
+        }
       }
     } catch (e) {
       if (mounted) {

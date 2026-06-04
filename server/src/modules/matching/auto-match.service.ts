@@ -849,6 +849,18 @@ export class AutoMatchService {
     );
 
     const request = await this.matchRequestRepo.findOne({ where: { id: offer.requestId } });
+
+    // A 최종확인 단계 진입 → A 의 acceptance 만료를 "지금부터 AUTO_CONFIRM_TIMEOUT_MS" 로 재설정.
+    // 오퍼 생성 시 aExpiresAt 을 OFFER+CONFIRM 합으로 박아두는데(773행), B 수락 후에도 갱신하지
+    // 않으면 A 수락화면 카운트다운(myAcceptance.expiresAt 기반)이 합산값으로 길게 표시되어
+    // 실제 confirm-timeout 잡 마감(B 수락 시점 + CONFIRM)과 어긋난다. 표시·실제 마감을 일치시킨다.
+    if (request) {
+      await this.matchAcceptanceRepo.update(
+        { matchId, userId: request.requesterId },
+        { expiresAt: new Date(Date.now() + AUTO_CONFIRM_TIMEOUT_MS) },
+      );
+    }
+
     const candidate = await this.sportsProfileRepo.findOne({
       where: { id: offer.candidateProfileId },
       relations: { user: true } as any,

@@ -279,6 +279,23 @@ class MatchRequestNotifier
     return request;
   }
 
+  /// 즉시 매칭("오늘 대결") — createRequest 와 동일하게 provider 갱신/소켓 입장을 거쳐
+  /// 도착 화면(나의 매치)이 WAITING 요청을 즉시 반영하도록 한다(퀵매치 직후 빈 화면 방지).
+  Future<MatchRequest> createInstantMatch(
+      Map<String, dynamic> requestData) async {
+    final repo = ref.read(matchingRepositoryProvider);
+    final request = await repo.createInstantMatch(requestData);
+    debugPrint('[Match] createInstantMatch 완료 — id=${request.id} status=${request.status}');
+    ref.invalidateSelf();
+
+    if (request.status == 'WAITING') {
+      await ensureSocketConnected();
+      SocketService.instance.joinMatchRequest(request.id);
+    }
+
+    return request;
+  }
+
   Future<void> cancelRequest(String requestId) async {
     debugPrint('[Match] cancelRequest 시작 — requestId=$requestId');
     // 매칭 요청 취소 전 소켓 룸에서 퇴장
