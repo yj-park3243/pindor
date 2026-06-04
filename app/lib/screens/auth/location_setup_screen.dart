@@ -15,6 +15,7 @@ import '../profile/profile_screen.dart' show selectedPinProvider;
 // Pin 모델 자체에 centerLatitude/Longitude 필드 사용
 import '../../widgets/common/app_toast.dart';
 import '../../core/network/api_client.dart';
+import '../../core/analytics/screen_analytics_service.dart';
 
 /// 3단계: 홈그라운드 선택 화면
 class LocationSetupScreen extends ConsumerStatefulWidget {
@@ -44,6 +45,7 @@ class _LocationSetupScreenState extends ConsumerState<LocationSetupScreen> {
   final _searchFocusNode = FocusNode();
   String _searchQuery = '';
   bool _searchFocused = false;
+  bool _completed = false; // 홈그라운드 설정 완료 여부 (미완료 이탈 분석용)
 
   @override
   void initState() {
@@ -60,6 +62,10 @@ class _LocationSetupScreenState extends ConsumerState<LocationSetupScreen> {
     _searchFocusNode.dispose();
     // native view 사라진 뒤 stale controller 호출 방지 (MissingPluginException)
     _mapController = null;
+    // 홈그라운드 설정을 완료하지 않고 화면을 벗어남 → 이탈 이벤트(왜 미설정자가 많은지 분석용)
+    if (!_completed) {
+      ScreenAnalyticsService.instance.logEvent('setup_location_abandoned', route: '/setup/location');
+    }
     super.dispose();
   }
 
@@ -189,6 +195,10 @@ class _LocationSetupScreenState extends ConsumerState<LocationSetupScreen> {
 
       // 유저 정보 새로 고침 (sportsProfiles 포함)
       await ref.read(authStateProvider.notifier).refreshUser();
+
+      // 홈그라운드 설정 완료 — 진입(setup_location) 대비 완료율 분석용
+      _completed = true;
+      ScreenAnalyticsService.instance.logEvent('setup_location_done', route: '/setup/location');
 
       if (mounted) context.go(AppRoutes.home);
     } catch (e) {

@@ -202,4 +202,66 @@ export async function adminScreenAnalyticsRoutes(fastify: FastifyInstance): Prom
       });
     },
   );
+
+  // ─── GET /admin/analytics/homeground-funnel?days=7|30|90 ─────────────────────
+  // 홈그라운드(favorite_pin) 설정 화면: 진입(setup_location) → 완료(setup_location_done) /
+  // 이탈(setup_location_abandoned) 깔때기 + 현재 미설정(favorite_pin IS NULL) 유저 비율.
+  // "왜 홈그라운드 미설정자가 많은가" 를 진입 후 이탈률로 진단.
+  fastify.get<{ Querystring: { days?: string } }>(
+    '/admin/analytics/homeground-funnel',
+    {
+      onRequest: [fastify.authenticate, requireAdmin(AdminRole.MODERATOR)],
+      schema: {
+        tags: ['Admin'],
+        summary: '홈그라운드 설정 진입/완료/이탈 깔때기',
+        security: [{ bearerAuth: [] }],
+        querystring: {
+          type: 'object',
+          properties: { days: { type: 'string', enum: ['7', '30', '90'] } },
+        },
+      },
+    },
+    async (request: FastifyRequest<{ Querystring: { days?: string } }>, reply: FastifyReply) => {
+      const daysParam = Number(request.query.days ?? 30);
+      const days = ALLOWED_DAYS.has(daysParam) ? daysParam : 30;
+      const startDate = kstStartDate(days);
+
+      const rows = await AppDataSource.query<{ screen_name: string; pv: string; uv: string }[]>(
+        `SELECT screen_name, COUNT(*) AS pv, COUNT(DISTINCT user_id) AS uv
+         FROM screen_view_logs
+         WHERE (created_at AT TIME ZONE 'Asia/Seoul')::date >= $1::date
+           AND screen_name IN ('setup_location', 'setup_location_done', 'setup_location_abandoned')
+         GROUP BY screen_name`,
+        [startDate],
+      );
+      const get = (n: string) => {
+        const r = rows.find((x) => x.screen_name === n);
+        return { pv: r ? parseInt(r.pv, 10) : 0, uv: r ? parseInt(r.uv, 10) : 0 };
+      };
+      const enter = get('setup_location');
+      const done = get('setup_location_done');
+      const abandoned = get('setup_location_abandoned');
+
+      // 현재 홈그라운드 미설정 유저 (ACTIVE 기준)
+      const userRows = await AppDataSource.query<{ total: string; no_pin: string }[]>(
+        `SELECT COUNT(*) AS total,
+                COUNT(*) FILTER (WHERE favorite_pin_id IS NULL) AS no_pin
+         FROM users WHERE status = 'ACTIVE'`,
+      );
+      const total = parseInt(userRows[0]?.total ?? '0', 10);
+      const noPin = parseInt(userRows[0]?.no_pin ?? '0', 10);
+      const rate = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 1000) / 1000 : 0);
+
+      return reply.send({
+        success: true,
+        data: {
+          periodDays: days,
+          funnel: { enter, done, abandoned },
+          completionRate: rate(done.uv, enter.uv), // 진입 대비 설정 완료율
+          abandonRate: rate(abandoned.uv, enter.uv), // 진입 대비 이탈률
+          currentNoPinUsers: { total, noPin, ratio: rate(noPin, total) }, // 현재 미설정 유저 비율
+        },
+      });
+    },
+  );
 }

@@ -43,12 +43,12 @@ class ScreenAnalyticsService {
 
     // 정확 매치
     const exact = <String, String>{
-      '/splash': 'splash',
+      '/': 'splash',
       '/onboarding': 'onboarding',
       '/login': 'login',
-      '/email-login': 'email_login',
-      '/email-signup': 'email_signup',
-      '/email-password-reset': 'email_password_reset',
+      '/auth/email/login': 'email_login',
+      '/auth/email/signup': 'email_signup',
+      '/auth/email/reset': 'email_password_reset',
       '/phone-verification': 'phone_verification',
       '/setup/profile': 'setup_profile',
       '/setup/font-size': 'setup_font_size',
@@ -68,6 +68,7 @@ class ScreenAnalyticsService {
       '/profile/notifications': 'notification_list',
       '/profile/settings': 'settings',
       '/profile/settings/notifications': 'notification_settings',
+      '/profile/settings/auto-match-schedule': 'auto_match_schedule',
       '/profile/settings/blocked-users': 'blocked_users',
       '/profile/inquiry': 'inquiry',
       '/profile/secret': 'secret',
@@ -130,6 +131,27 @@ class ScreenAnalyticsService {
           'screen': screen,
           'route': routePath,
           if (referrer != null) 'referrer': referrer,
+          'sessionId': _sessionId,
+          'platform': _platform,
+          if (_appVersion != null) 'appVersion': _appVersion,
+        },
+      );
+    } catch (_) {
+      // fire-and-forget — 실패 무시
+    }
+  }
+
+  /// 라우트 전이가 아닌 명시적 화면 이벤트(완료/이탈 등)를 기록한다. fire-and-forget.
+  /// 예) 홈그라운드 설정 완료 'setup_location_done' / 미설정 이탈 'setup_location_abandoned'.
+  /// screen_view_logs 에 별도 screen_name 으로 적재되어 진입(setup_location) 대비 깔때기 분석에 쓰인다.
+  Future<void> logEvent(String screenName, {String route = ''}) async {
+    await _ensureMeta();
+    try {
+      await ApiClient.instance.post(
+        '/screen-views',
+        body: {
+          'screen': screenName,
+          'route': route.isEmpty ? screenName : route,
           'sessionId': _sessionId,
           'platform': _platform,
           if (_appVersion != null) 'appVersion': _appVersion,
