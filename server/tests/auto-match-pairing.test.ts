@@ -84,6 +84,7 @@ async function cleanup(): Promise<void> {
   }
   await AppDataSource.query(`DELETE FROM match_requests WHERE requester_id = ANY($1::uuid[])`, [ids]);
   await AppDataSource.query(`DELETE FROM notification_settings WHERE user_id = ANY($1::uuid[])`, [ids]);
+  await AppDataSource.query(`DELETE FROM user_blocks WHERE blocker_id = ANY($1::uuid[]) OR blocked_id = ANY($1::uuid[])`, [ids]);
   await AppDataSource.query(`DELETE FROM sports_profiles WHERE user_id = ANY($1::uuid[])`, [ids]);
   await AppDataSource.query(`DELETE FROM users WHERE id = ANY($1::uuid[])`, [ids]);
 }
@@ -166,6 +167,23 @@ async function seedOffer(
      VALUES ($1::uuid, $2::uuid, $3, ${offeredAtSql})`,
     [req[0].id, candidateProfileId, status],
   );
+}
+
+// 일반 매칭 요청(is_auto=false WAITING) 시드 — 능동 자동매칭(일반요청→제안대기 후보 오퍼) 검증용.
+async function seedRegularRequest(w: Waiter): Promise<string> {
+  // 실코드(createMatchRequest)와 동일하게 ±600 범위 — (min+max)/2 가 정수가 되도록.
+  const lo = Math.max(100, w.rating - 600);
+  const hi = w.rating + 600;
+  const r = await AppDataSource.query(
+    `INSERT INTO match_requests
+       (requester_id, sports_profile_id, pin_id, sport_type, request_type,
+        min_opponent_score, max_opponent_score, gender_preference, status, is_casual, is_auto, expires_at)
+     SELECT $1::uuid, $2::uuid, favorite_pin_id, 'GOLF', 'SCHEDULED',
+        $3, $4, 'ANY', 'WAITING', false, false, NOW() + INTERVAL '90 minutes'
+     FROM users WHERE id = $1::uuid RETURNING id`,
+    [w.userId, w.profileId, lo, hi],
+  );
+  return r[0].id;
 }
 
 // 현재 PENDING_ACCEPT(autoMatched) 매치들의 페어 [opponent(먼저제안), requester(확인)] 반환
@@ -865,6 +883,98 @@ async function main() {
       const pass = before > after && Math.abs(after - CONFIRM_S) <= 30;
       record('25. onCandidateAccepted — 요청자 만료 CONFIRM 기준 재설정(합산값 결함 수리)',
         pass, `before=${before}s after=${after}s (기대 after≈${CONFIRM_S}s)`);
+    }
+
+    // ── Case 26: handleConfirmTimeout 실코드 — B_ACCEPTED→타임아웃→Match CANCELLED+offer A_REJECTED+요청 EXPIRED ──
+    await cleanup();
+    {
+      const w = [await createWaiter(1000, 0, pinId), await createWaiter(1050, 1, pinId)];
+      const pids = w.map((x) => x.profileId);
+      await svc.runPairing();
+      const [offer] = await activeOffers(pids);
+      await simulateFirstAccept(offer.matchId, offer.firstProfileId); // 후보 수락 → B_ACCEPTED
+      const os1 = await offerStatus(offer.matchId);
+      await svc.handleConfirmTimeout(offer.matchId); // 요청자 미확인 타임아웃
+      const os2 = await offerStatus(offer.matchId);
+      const mst = (await AppDataSource.query(`SELECT status FROM matches WHERE id=$1::uuid`, [offer.matchId]))[0]?.status;
+      const rs = await requestStateByMatch(offer.matchId);
+      const pass = os1 === 'B_ACCEPTED' && os2 === 'A_REJECTED' && mst === 'CANCELLED' && rs?.status === 'EXPIRED';
+      record('26. handleConfirmTimeout — B_ACCEPTED→타임아웃 Match CANCELLED+offer A_REJECTED+요청 EXPIRED',
+        pass, `os ${os1}→${os2}, match=${mst}, req=${rs?.status}`);
+    }
+
+    // ── Case 27: loadExcludedPairs 차단 — user_blocks 양방향 차단쌍은 페어링 제외 ──
+    await cleanup();
+    {
+      const w = [await createWaiter(1000, 0, pinId), await createWaiter(1050, 1, pinId)];
+      const pids = w.map((x) => x.profileId);
+      await AppDataSource.query(`INSERT INTO user_blocks (blocker_id, blocked_id) VALUES ($1::uuid, $2::uuid)`,
+        [w[0].userId, w[1].userId]);
+      await svc.runPairing();
+      const n = (await activeOffers(pids)).length;
+      record('27. loadExcludedPairs 차단 — 차단쌍 페어링 제외', n === 0, `페어=${n} (기대 0)`);
+    }
+
+    // ── Case 28: loadExcludedPairs 24h 대전 이력 — 24h 내 COMPLETED 대전쌍은 재페어 제외 ──
+    await cleanup();
+    {
+      const w = [await createWaiter(1000, 0, pinId), await createWaiter(1050, 1, pinId)];
+      const pids = w.map((x) => x.profileId);
+      // 24h 내 COMPLETED(활성 아님이라 풀엔 포함되지만, 24h 대전 이력으로 페어 제외돼야 함)
+      await AppDataSource.query(
+        `INSERT INTO matches (requester_profile_id, opponent_profile_id, sport_type, status, created_at)
+         VALUES ($1::uuid, $2::uuid, 'GOLF', 'COMPLETED', NOW() - INTERVAL '1 hour')`,
+        [w[0].profileId, w[1].profileId]);
+      await svc.runPairing();
+      const n = (await activeOffers(pids)).length;
+      record('28. loadExcludedPairs 24h 대전 — 24h내 대전쌍 재페어 제외', n === 0, `페어=${n} (기대 0)`);
+    }
+
+    // ── Case 29: 대기자 풀 제외 — 활성 PENDING_ACCEPT 매치 보유 프로필은 페어 풀에서 빠짐 ──
+    await cleanup();
+    {
+      const dummy = await createWaiter(900, 90, pinId, { enabled: false });
+      const w = [await createWaiter(1000, 0, pinId), await createWaiter(1050, 1, pinId), await createWaiter(1100, 2, pinId)];
+      // w[0] 에게 활성 PENDING_ACCEPT 매치(더미와) → w[0] 은 풀 제외 → w[1]+w[2] 페어
+      await AppDataSource.query(
+        `INSERT INTO matches (requester_profile_id, opponent_profile_id, sport_type, status)
+         VALUES ($1::uuid, $2::uuid, 'GOLF', 'PENDING_ACCEPT')`,
+        [w[0].profileId, dummy.profileId]);
+      await svc.runPairing();
+      const w0n = (await activeOffers([w[0].profileId])).length;
+      const pairN = (await activeOffers([w[1].profileId, w[2].profileId])).length;
+      record('29. 대기자 풀 제외 — 활성 매치 보유자 제외 / 나머지 페어',
+        w0n === 0 && pairN === 1, `w0새페어=${w0n}, w1·w2페어=${pairN}`);
+    }
+
+    // ── Case 30: offerWaitingRequestToCandidate — 일반 매칭 요청을 제안대기 후보에게 1회 오퍼(능동 실경로) ──
+    await cleanup();
+    {
+      const r = await createWaiter(1000, 0, pinId, { enabled: false }); // 일반 요청자
+      const c = await createWaiter(1050, 1, pinId, { enabled: true });  // 제안대기 ON 후보
+      const reqId = await seedRegularRequest(r);
+      await svc.offerWaitingRequestToCandidate(reqId);
+      const offers = await activeOffers([r.profileId, c.profileId]);
+      const pass = offers.length === 1
+        && offers[0].firstProfileId === c.profileId   // 후보(먼저 제안)
+        && offers[0].secondProfileId === r.profileId; // 요청자(확인)
+      record('30. offerWaitingRequestToCandidate — 일반요청→제안대기 후보 오퍼(후보 먼저)',
+        pass, `페어=${offers.length}`);
+    }
+
+    // ── Case 31: onCandidateBecameAvailable — 후보가 제안대기 켜면 대기 중 일반요청 재타진 ──
+    await cleanup();
+    {
+      const r = await createWaiter(1000, 0, pinId, { enabled: false }); // 일반 요청자
+      const c = await createWaiter(1050, 1, pinId, { enabled: false }); // 후보 처음엔 OFF
+      const reqId = await seedRegularRequest(r);
+      await svc.offerWaitingRequestToCandidate(reqId);          // 후보 OFF → 오퍼 안 됨
+      const before = (await activeOffers([r.profileId, c.profileId])).length;
+      await AppDataSource.query(`UPDATE notification_settings SET auto_match_enabled = true WHERE user_id = $1::uuid`, [c.userId]);
+      await svc.onCandidateBecameAvailable(c.userId);           // 제안대기 ON → r 재타진
+      const after = (await activeOffers([r.profileId, c.profileId])).length;
+      record('31. onCandidateBecameAvailable — 후보 제안대기 ON 시 대기 일반요청 재타진',
+        before === 0 && after === 1, `before=${before} after=${after}`);
     }
   } finally {
     await cleanup();

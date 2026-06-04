@@ -32,14 +32,6 @@ const AUTO_CONFIRM_TIMEOUT_MS = parseInt(
 );
 // 후보 1명이 하루에 받을 수 있는 자동매칭 제안 상한 (무한 타진 방지)
 const AUTO_OFFER_DAILY_CAP = parseInt(process.env.AUTO_OFFER_DAILY_CAP ?? '10', 10);
-// 친선/일반 점수 허용 범위
-const RANKED_SCORE_RANGE = 150;
-const CASUAL_SCORE_RANGE = 600;
-// 자동매칭 요청 유효 기간 — 기본 2시간
-const AUTO_REQUEST_TTL_MS = parseInt(
-  process.env.AUTO_REQUEST_TTL_MS ?? `${2 * 60 * 60 * 1000}`,
-  10,
-);
 // 같은 두 사람을 다시 페어링하기까지의 쿨다운 — 기본 7일
 const PAIR_COOLDOWN_DAYS = parseInt(process.env.AUTO_PAIR_COOLDOWN_DAYS ?? '7', 10);
 // notification_settings.auto_match_daily_limit 의 기본값(컬럼 default 와 일치)
@@ -57,11 +49,6 @@ function calculateAge(birthDate: Date): number {
   return age;
 }
 
-interface StartAutoMatchDto {
-  sportType: string;
-  pinId: string;
-  isCasual?: boolean;
-}
 
 interface CandidateRow {
   sportsProfileId: string;
@@ -87,16 +74,20 @@ interface PairWaiter {
 /**
  * 자동 추천 매칭 서비스.
  *
- * 흐름(완전 자동):
- *  A startAutoMatch → MatchRequest(is_auto, SEARCHING) 생성 → offerNext 큐
- *  offerNext → 후보 1명 선택 → createOffer(Match PENDING_ACCEPT auto_matched, B 에게만 알림)
- *  B 수락(기존 acceptMatch) → WAITING_OPPONENT → onCandidateAccepted → A 에게 최종확인 알림
- *  A 수락(기존 acceptMatch) → CHAT → onConfirmed
- *  B/A 거절·타임아웃 → onOfferDeclined → 다음 후보 (offerNext)
- *  후보 소진/요청 만료 → expireRequest → A 에게 "상대 못 찾음"
+ * 진입(2경로):
+ *  [능동] 일반 매칭 요청(createMatchRequest) → 제안대기 후보가 있으면 offerWaitingRequestToCandidate
+ *         → createOffer(Match PENDING_ACCEPT auto_matched, 후보에게만 알림). 후보가 나중에
+ *         제안대기를 켜면 onCandidateBecameAvailable 이 대기 중 요청을 재타진.
+ *  [페어링] 양쪽 제안대기 ON → runPairing(주기) → createPairOffer → createOffer(점수 낮은 쪽 먼저).
  *
- * 기존 acceptMatch 는 그대로 재사용한다(match_request 미참조). rejectMatch 만
- * auto_matched 분기로 패널티/쿨다운을 스킵한다.
+ * 공통 상태머신:
+ *  후보(B) 수락(acceptMatch) → onCandidateAccepted → 요청자(A)에게 최종확인 알림
+ *  A 수락(acceptMatch) → onConfirmed → CHAT 성사
+ *  거절·타임아웃 → onOfferDeclined(자동매칭 1회성 종료) / handleOfferTimeout / handleConfirmTimeout
+ *  요청 만료 → expireRequest (match-expiry grace 폴백 포함)
+ *
+ * acceptMatch 는 그대로 재사용(match_request 미참조). rejectMatch 만 auto_matched 분기로
+ * 패널티/쿨다운을 스킵한다.
  */
 export class AutoMatchService {
   private userRepo;
@@ -149,118 +140,6 @@ export class AutoMatchService {
     this.confirmTimeoutQueue = new Queue('auto-match-confirm-timeout', queueOpts);
   }
 
-  // ─────────────────────────────────────
-  // A: 자동매칭 시작
-  // ─────────────────────────────────────
-  async startAutoMatch(userId: string, dto: StartAutoMatchDto) {
-    const profile = await this.sportsProfileRepo.findOne({
-      where: { userId, sportType: dto.sportType as any, isActive: true },
-    });
-    if (!profile) {
-      throw AppError.badRequest(
-        ErrorCode.PROFILE_NOT_FOUND,
-        '해당 종목의 활성 프로필이 없습니다.',
-      );
-    }
-
-    // 이미 진행 중인 자동매칭 요청이 있으면 그대로 반환 (중복 방지)
-    const existing = await this.matchRequestRepo.findOne({
-      where: {
-        requesterId: userId,
-        sportType: dto.sportType as any,
-        isAuto: true,
-        status: MatchRequestStatus.WAITING,
-      },
-    });
-    if (existing) {
-      // 아직 유효하면 그대로. TTL 지난 좀비(후보 소진 대기 중 만료)면 정리하고 새로 시작.
-      if (new Date() <= existing.expiresAt) {
-        return { requestId: existing.id, state: existing.autoState, alreadyRunning: true };
-      }
-      await this.expireRequest(existing.id);
-    }
-
-    const isCasual = dto.isCasual === true;
-    const range = isCasual ? CASUAL_SCORE_RANGE : RANKED_SCORE_RANGE;
-    const score = profile.currentScore ?? 1000;
-
-    const request = await this.matchRequestRepo.save(
-      this.matchRequestRepo.create({
-        requesterId: userId,
-        sportsProfileId: profile.id,
-        pinId: (await this.resolvePinId(userId)) ?? dto.pinId,
-        sportType: dto.sportType as any,
-        minOpponentScore: Math.max(100, score - range),
-        maxOpponentScore: score + range,
-        genderPreference: 'ANY',
-        status: MatchRequestStatus.WAITING,
-        isCasual,
-        isAuto: true,
-        autoState: AutoMatchState.SEARCHING,
-        expiresAt: new Date(Date.now() + AUTO_REQUEST_TTL_MS),
-      }),
-    );
-
-    // 즉시 첫 후보 타진
-    await this.offerNextQueue.add(
-      'offer-next',
-      { requestId: request.id },
-      { jobId: `auto-offer-${request.id}-${request.createdAt.getTime()}` },
-    );
-
-    return { requestId: request.id, state: AutoMatchState.SEARCHING, alreadyRunning: false };
-  }
-
-  private async resolvePinId(userId: string): Promise<string | null> {
-    const rows = await this.dataSource.query<Array<{ favorite_pin_id: string | null }>>(
-      `SELECT favorite_pin_id FROM users WHERE id = $1::uuid`,
-      [userId],
-    );
-    return rows[0]?.favorite_pin_id ?? null;
-  }
-
-  // ─────────────────────────────────────
-  // A: 자동매칭 취소
-  // ─────────────────────────────────────
-  async cancelAutoMatch(userId: string) {
-    const request = await this.matchRequestRepo.findOne({
-      where: { requesterId: userId, isAuto: true, status: MatchRequestStatus.WAITING },
-      order: { createdAt: 'DESC' },
-    });
-    if (!request) return { cancelled: false };
-
-    // 진행 중인 Match/offer/acceptance 동반 종결 (취소한 매칭의 부활 방지)
-    await this.voidInFlightMatch(request.id);
-    await this.matchRequestRepo.update(request.id, {
-      status: MatchRequestStatus.CANCELLED,
-      autoState: AutoMatchState.EXPIRED,
-    });
-    return { cancelled: true };
-  }
-
-  // ─────────────────────────────────────
-  // A: 자동매칭 진행 상태 조회
-  // ─────────────────────────────────────
-  async getStatus(userId: string) {
-    const request = await this.matchRequestRepo.findOne({
-      where: { requesterId: userId, isAuto: true, status: MatchRequestStatus.WAITING },
-      order: { createdAt: 'DESC' },
-    });
-    if (!request) return { active: false };
-
-    const declined = await this.offerRepo.count({
-      where: [
-        { requestId: request.id, status: AutoMatchOfferStatus.B_REJECTED },
-        { requestId: request.id, status: AutoMatchOfferStatus.B_TIMEOUT },
-      ],
-    });
-    return {
-      active: true,
-      requestId: request.id,
-      state: request.autoState,
-      declinedCount: declined,
-    };
-  }
 
   // ─────────────────────────────────────
   // 백그라운드 페어링 스케줄러 (주기 실행 — auto-match.worker 가 호출)

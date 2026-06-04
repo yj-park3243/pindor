@@ -404,6 +404,23 @@ async function main(): Promise<void> {
       assert(a && !b, `범위내매칭=${a}, 범위밖미매칭=${!b}`);
     });
 
+    // ── 15. rejectMatch 자동매칭(autoMatched) 분기 — 무패널티 CANCELLED (일반매칭 -5점과 대비) ──
+    await test('15. rejectMatch 자동매칭 분기 → CANCELLED + 무패널티(ScoreHistory 0·rejectionCount 0)', async () => {
+      const a = await createWaiter(pinId), b = await createWaiter(pinId);
+      const m = await seedPendingMatch(a, b, { auto: true }); // autoMatched=true
+      await svc.acceptMatch(b.userId, m); // 후보 b 수락
+      notif.reset();
+      const r = await svc.rejectMatch(a.userId, m); // 요청자 a 거절
+      assert(r.status === 'CANCELLED', `status=${r.status}`);
+      assert((await matchRow(m)).status === 'CANCELLED', 'match CANCELLED');
+      assert((await accOf(m, a.userId))[0].accepted === false, 'a accepted=false');
+      // 자동매칭 거절은 점수 패널티/쿨다운 카운트 없음
+      const sh = await query(`SELECT id FROM score_histories WHERE sports_profile_id = $1::uuid`, [a.profileId]);
+      assert(sh.length === 0, `자동매칭 거절 무패널티인데 ScoreHistory ${sh.length}건`);
+      const u = await query(`SELECT rejection_count FROM users WHERE id = $1::uuid`, [a.userId]);
+      assert((u[0].rejection_count ?? 0) === 0, `rejectionCount=${u[0].rejection_count} (자동매칭은 0이어야)`);
+    });
+
     console.log(c.bold(`\n총 ${pass + fail}개 케이스: ${pass} PASS / ${fail} FAIL`));
   } finally {
     await cleanup();
