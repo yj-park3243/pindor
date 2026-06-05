@@ -4,6 +4,9 @@
 //
 #import "FLNativeView.h"
 
+// Cauly 는 device 전용 — 시뮬레이터에선 구현 전체를 제외한다(헤더와 동일 가드).
+#if !TARGET_OS_SIMULATOR
+
 /**
  Flutter Native View 생성을 위한 클래스
  */
@@ -111,3 +114,5 @@
 }
 
 @end
+
+#endif

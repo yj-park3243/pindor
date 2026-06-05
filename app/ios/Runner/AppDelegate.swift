@@ -35,7 +35,9 @@ import UserNotifications
                 }
             }
 
-            // Cauly 광고 설정 채널 — Flutter 의 CaulyBannerCard 가 initialize 호출
+            // Cauly 광고 설정 채널 — Flutter 의 CaulyBannerCard 가 initialize 호출.
+            // Cauly 는 device 전용(libCauly arm64) 이라 시뮬레이터에선 제외한다.
+            #if !targetEnvironment(simulator)
             let caulyChannel = FlutterMethodChannel(
                 name: "samples.flutter.dev/caulyIos",
                 binaryMessenger: controller.binaryMessenger
@@ -57,13 +59,16 @@ import UserNotifications
                     result(FlutterMethodNotImplemented)
                 }
             }
+            #endif
         }
 
-        // Cauly 배너 PlatformView ("bannerViewType") 등록
+        // Cauly 배너 PlatformView ("bannerViewType") 등록 (device 전용 — 시뮬 제외)
+        #if !targetEnvironment(simulator)
         if let registrar = self.registrar(forPlugin: "CaulyBannerPlugin"),
            let factory = FLNativeViewFactory(messenger: registrar.messenger()) {
             registrar.register(factory, withId: "bannerViewType")
         }
+        #endif
 
         return super.application(application, didFinishLaunchingWithOptions: launchOptions)
     }

@@ -1,2 +1,5 @@
 #include? "Pods/Target Support Files/Pods-Runner/Pods-Runner.release.xcconfig"
 #include "Generated.xcconfig"
+
+// Cauly 는 device(iphoneos) 전용 — 시뮬엔 링크 제외(arm64-device 슬라이스 충돌 방지)
+OTHER_LDFLAGS[sdk=iphoneos*] = $(inherited) -force_load "$(SRCROOT)/Runner/CaulyLib/libCauly-universal.a"

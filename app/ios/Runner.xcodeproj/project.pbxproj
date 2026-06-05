@@ -21,7 +21,6 @@
 		74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74858FAE1ED2DC5600515810 /* AppDelegate.swift */; };
 		7F0C1DB52CEC03AB3CC8AE41 /* MessageUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6AA2E4875D5D164CF9B136CA /* MessageUI.framework */; };
 		9022DFB6892E7CE125E9E348 /* AppTrackingTransparency.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 032BE39682EF2F87FFA7A937 /* AppTrackingTransparency.framework */; };
-		96518E21E8E057008B29F3B8 /* libCauly-universal.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 718492B72D92E0D616E5B6EB /* libCauly-universal.a */; };
 		97C146FC1CF9000F007C117D /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FA1CF9000F007C117D /* Main.storyboard */; };
 		97C146FE1CF9000F007C117D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FD1CF9000F007C117D /* Assets.xcassets */; };
 		97C147011CF9000F007C117D /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FF1CF9000F007C117D /* LaunchScreen.storyboard */; };
@@ -129,7 +128,6 @@
 			buildActionMask = 2147483647;
 			files = (
 				22736DEF6B0F976363F2F90E /* Pods_Runner.framework in Frameworks */,
-				96518E21E8E057008B29F3B8 /* libCauly-universal.a in Frameworks */,
 				C8064C8E3557F80816E04172 /* AVKit.framework in Frameworks */,
 				E5DAD9A4AE627A7A008DAF7A /* AVFoundation.framework in Frameworks */,
 				B64AF4CA36122D76A726A9C5 /* MediaPlayer.framework in Frameworks */,
