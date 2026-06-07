@@ -49,8 +49,14 @@ echo "배포 완료"
 echo "=== [4/9] pm2 기동 ==="
 ssh $SSHO "$STG" "cd spots-server && (pm2 list 2>/dev/null | grep -q match-api && pm2 restart match-api match-auto-queue || pm2 start ecosystem.config.cjs) >/dev/null 2>&1; sleep 6; pm2 list 2>/dev/null | grep -cE 'online'"
 
-echo "=== [5/9] DNS 전파 대기 ==="
-for i in $(seq 1 15); do [ "$(dig @8.8.8.8 $DOMAIN +short 2>/dev/null | tail -1)" = "$IP" ] && { echo "전파 완료"; break; }; sleep 6; done
+echo "=== [5/9] DNS 전파 + API 접속 대기 (로컬 resolver 기준 — 맥/시뮬이 실제 쓰는 경로) ==="
+# dig @8.8.8.8(외부)이 아니라 실제 HTTPS 접속으로 확인해야 로컬 DNS 캐시(옛 IP) 만료까지 기다린다.
+OK=false
+for i in $(seq 1 30); do
+  if curl -sf -m 5 "https://$DOMAIN/health" >/dev/null 2>&1; then echo "API 접속 OK (${i}회차)"; OK=true; break; fi
+  sleep 6
+done
+[ "$OK" = false ] && echo "⚠️ API 접속 확인 실패 — 로그인 단계서 재확인"
 
 echo "=== [6/9] 디바이스 로그인 (${DEVICES[*]}) ==="
 rm -f /tmp/e2e_staging_*.log
@@ -63,7 +69,12 @@ done
 
 echo "=== [7/9] 자동매칭 ON ==="
 INLIST=$(grep -aoE "id=[0-9a-f-]{36}" /tmp/match_e2e_login.log | cut -d= -f2 | sed "s/.*/'&'/" | paste -sd, -)
-echo "계정: $INLIST"
+echo "계정: ${INLIST:-(없음)}"
+if [ -z "$INLIST" ]; then
+  echo "❌ 계정 생성/로그인 실패 — 중단"; grep -aE "signup 실패|실패" /tmp/match_e2e_login.log | head
+  if [ "$KEEP" = false ]; then pkill -f "flutter run" 2>/dev/null || true; $AWS ec2 stop-instances --instance-ids "$INSTANCE" >/dev/null 2>&1; fi
+  exit 1
+fi
 ssh $SSHO "$STG" "cd spots-server && set -a && source .env && set +a && DB=\$(echo \"\$DATABASE_URL\" | cut -d'?' -f1) && \
   psql \"\$DB\" -c \"UPDATE notification_settings SET auto_match_enabled=true, auto_match_daily_limit=0 WHERE user_id IN ($INLIST);\""
 

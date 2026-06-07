@@ -732,15 +732,24 @@ export class AutoMatchService {
     if (profiles.length === 0) return null;
 
     const profileIds = profiles.map((p) => p.id);
-    const offer = await this.offerRepo.findOne({
+    const offers = await this.offerRepo.find({
       where: profileIds.map((pid) => ({
         candidateProfileId: pid,
         status: AutoMatchOfferStatus.OFFERED,
       })) as any,
       order: { offeredAt: 'DESC' },
     });
-    if (!offer || !offer.matchId) return null;
-    return offer.matchId;
+    // OFFERED offer 중 연결된 match 가 살아있고(PENDING_ACCEPT) 본인이 당사자인 것만 반환한다.
+    // (타임아웃 미처리/EC2 중단 등으로 OFFERED 가 잔재하거나 match 가 CANCELLED 된 죽은 offer 를
+    //  그대로 주면 클라가 남의/만료 match 의 accept 로 이동해 403 이 난다 — 이를 방어.)
+    for (const offer of offers) {
+      if (!offer.matchId) continue;
+      const match = await this.matchRepo.findOne({ where: { id: offer.matchId } });
+      if (!match || (match.status as unknown as string) !== 'PENDING_ACCEPT') continue;
+      if (!profileIds.includes(match.requesterProfileId) && !profileIds.includes(match.opponentProfileId)) continue;
+      return offer.matchId;
+    }
+    return null;
   }
 
   // ─────────────────────────────────────
