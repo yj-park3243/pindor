@@ -194,6 +194,17 @@ class MatchingRepository {
     });
   }
 
+  /// 자동매칭 후보 pending offer 조회 (폴링 fallback)
+  /// 소켓/푸시 미수신 시 OFFERED 상태 offer 의 matchId 를 반환한다. 없으면 null.
+  Future<String?> getAutoPendingOffer() async {
+    try {
+      final response = await _api.get('/matches/auto/pending-offer');
+      return response['data']?['matchId'] as String?;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// 우리 만났어요 confirm
   Future<Map<String, dynamic>> confirmMet(
     String matchId, {

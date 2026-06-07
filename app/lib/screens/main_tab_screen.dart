@@ -217,6 +217,32 @@ class _MainTabScreenState extends ConsumerState<MainTabScreen> with WidgetsBindi
     });
   }
 
+  // 소켓/폴링 양쪽에서 공유하는 수락 화면 이동 헬퍼.
+  // matchId 에 해당하는 /matches/{matchId}/accept 로 이동한다.
+  // - _autoNavigatedMatchIds 로 중복 이동 방지
+  // - 이미 /matches/ 또는 /chats/ 화면이면 skip
+  // - 이미 해당 accept 화면에 있으면 중복 push 없이 id만 등록
+  void _navigateToMatchAccept(String matchId) {
+    if (_autoNavigatedMatchIds.contains(matchId)) {
+      debugPrint('[MainTab] _navigateToMatchAccept: 이미 처리됨 — skip ($matchId)');
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final loc = GoRouterState.of(context).matchedLocation;
+      if (loc.startsWith('/matches/') || loc.startsWith('/chats/')) {
+        // 이미 accept 화면에 있으면 id 만 등록하고 이동 생략
+        if (loc == '/matches/$matchId/accept') {
+          _autoNavigatedMatchIds.add(matchId);
+        }
+        return;
+      }
+      _autoNavigatedMatchIds.add(matchId);
+      debugPrint('[MainTab] go(accept) — matchId=$matchId');
+      context.go('/matches/$matchId/accept');
+    });
+  }
+
   Future<void> _checkPendingMatchAndNavigate() async {
     if (!mounted) return;
     final loc = GoRouterState.of(context).matchedLocation;
@@ -230,6 +256,15 @@ class _MainTabScreenState extends ConsumerState<MainTabScreen> with WidgetsBindi
       // '상대 찾는 중'으로 남는 것 방지(홈 탭 새로고침과 동일하게 둘 다 갱신).
       ref.invalidate(matchRequestProvider);
       // matchListProvider가 갱신되면 ref.listen에서 자동 이동 처리됨
+    } catch (_) {}
+
+    // 후보(B) 폴링 fallback — 소켓/푸시 미수신 시 OFFERED offer 감지
+    try {
+      final matchId = await ref.read(matchingRepositoryProvider).getAutoPendingOffer();
+      if (matchId != null && mounted) {
+        debugPrint('[MainTab] 폴링 fallback — AUTO_MATCH_OFFER 감지 matchId=$matchId');
+        _navigateToMatchAccept(matchId);
+      }
     } catch (_) {}
   }
 
@@ -292,27 +327,14 @@ class _MainTabScreenState extends ConsumerState<MainTabScreen> with WidgetsBindi
             ref.invalidate(matchRequestProvider);
             ref.read(notificationListProvider.notifier).addNotification(data);
 
-            if (matchId != null && _autoNavigatedMatchIds.contains(matchId)) {
-              debugPrint('[Match] MATCH_PENDING_ACCEPT 이미 처리됨 — skip');
+            if (matchId == null) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (!mounted) return;
+                context.go(AppRoutes.matchList);
+              });
               return;
             }
-            // addPostFrameCallback: 열린 sheet/dialog와의 Navigator dispose 충돌 방지
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (!mounted) return;
-              if (matchId == null) {
-                context.go(AppRoutes.matchList);
-                return;
-              }
-              // 이미 accept 화면에 있으면 push 안 함
-              final loc = GoRouterState.of(context).matchedLocation;
-              if (loc == '/matches/$matchId/accept') {
-                _autoNavigatedMatchIds.add(matchId);
-                return;
-              }
-              _autoNavigatedMatchIds.add(matchId);
-              debugPrint('[MainTab] go(accept) — from MATCH_PENDING_ACCEPT matchId=$matchId');
-              context.go('/matches/$matchId/accept');
-            });
+            _navigateToMatchAccept(matchId);
             return;
           }
 

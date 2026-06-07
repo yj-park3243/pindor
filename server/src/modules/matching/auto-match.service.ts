@@ -720,6 +720,30 @@ export class AutoMatchService {
   }
 
   // ─────────────────────────────────────
+  // 후보(B) 미수신 폴링 fallback — B 의 userId 로 OFFERED 상태 offer 조회
+  // 소켓/푸시 미전달 시 앱 폴링으로 매칭 수락 화면 진입을 보장한다.
+  // ─────────────────────────────────────
+  async getPendingOffer(userId: string): Promise<string | null> {
+    // 해당 유저의 모든 활성 스포츠 프로필 id 수집
+    const profiles = await this.sportsProfileRepo.find({
+      where: { userId, isActive: true },
+      select: ['id'],
+    });
+    if (profiles.length === 0) return null;
+
+    const profileIds = profiles.map((p) => p.id);
+    const offer = await this.offerRepo.findOne({
+      where: profileIds.map((pid) => ({
+        candidateProfileId: pid,
+        status: AutoMatchOfferStatus.OFFERED,
+      })) as any,
+      order: { offeredAt: 'DESC' },
+    });
+    if (!offer || !offer.matchId) return null;
+    return offer.matchId;
+  }
+
+  // ─────────────────────────────────────
   // B 수락됨 (matching.acceptMatch 의 WAITING_OPPONENT 분기에서 호출)
   // → A 에게 최종확인 알림
   // ─────────────────────────────────────

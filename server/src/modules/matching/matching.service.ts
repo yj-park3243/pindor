@@ -2805,6 +2805,14 @@ export class MatchingService {
   }
 
   // ─────────────────────────────────────
+  // 후보(B) 폴링 fallback — OFFERED offer 의 matchId 반환
+  // ─────────────────────────────────────
+
+  async getAutoPendingOffer(userId: string): Promise<string | null> {
+    return this.getAutoMatchService().getPendingOffer(userId);
+  }
+
+  // ─────────────────────────────────────
   // 매칭 포기 (활성 매칭 중 포기 버튼)
   // ─────────────────────────────────────
 

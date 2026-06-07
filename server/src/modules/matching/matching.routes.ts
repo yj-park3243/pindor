@@ -170,6 +170,24 @@ export async function matchingRoutes(fastify: FastifyInstance): Promise<void> {
     },
   );
 
+  // ─── GET /matches/auto/pending-offer ───
+  // 후보(B) 폴링 fallback — 소켓/푸시 미수신 시 OFFERED offer 의 matchId 를 반환
+  fastify.get(
+    '/matches/auto/pending-offer',
+    {
+      onRequest: [fastify.authenticate, requireVerified],
+      schema: {
+        tags: ['Matching'],
+        summary: '자동매칭 후보 pending offer 조회 (폴링 fallback)',
+        security: [{ bearerAuth: [] }],
+      },
+    },
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      const matchId = await matchingService.getAutoPendingOffer(request.user.userId);
+      return reply.send({ success: true, data: { matchId } });
+    },
+  );
+
   // ─── GET /matches/:id ───
   fastify.get(
     '/matches/:id',
