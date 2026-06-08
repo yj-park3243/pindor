@@ -28,6 +28,22 @@ async function syncDevicePlatform(userId: string, request: FastifyRequest): Prom
   }
 }
 
+// 인증된 일반 유저의 마지막 접속 시각(last_login_at)을 갱신.
+// access 토큰(7일)이 살아있는 동안은 refresh가 안 일어나 last_login_at이 옛 시점에 멈추므로,
+// 실제 접속을 반영하려면 인증 요청에서 직접 touch 해야 한다.
+// - redis 캐시(TTL 1일) 존재 시 skip → 하루 1회로 throttle (매 요청 UPDATE 회피)
+// - DB 실패해도 본 요청 흐름에는 영향 없도록 fire-and-forget
+async function touchLastActive(userId: string): Promise<void> {
+  try {
+    const cacheKey = `last_active:${userId}`;
+    if (await redis.get(cacheKey)) return;
+    await AppDataSource.getRepository(User).update({ id: userId }, { lastLoginAt: new Date() });
+    await redis.set(cacheKey, '1', 'EX', 86400);
+  } catch (e) {
+    console.warn('[Auth] touchLastActive failed:', (e as Error).message);
+  }
+}
+
 // ─────────────────────────────────────
 // JWT 검증 플러그인
 // ─────────────────────────────────────
@@ -90,6 +106,8 @@ async function authPlugin(fastify: FastifyInstance): Promise<void> {
 
         // 디바이스 플랫폼 비동기 동기화 (응답 흐름 차단 X)
         void syncDevicePlatform(user.id, request);
+        // 마지막 접속 시각 갱신 (하루 1회 throttle, 응답 흐름 차단 X)
+        void touchLastActive(user.id);
       } catch (err) {
         if (err instanceof AppError) {
           return reply.status(err.statusCode).send(err.toJSON());

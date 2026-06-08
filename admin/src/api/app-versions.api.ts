@@ -8,6 +8,16 @@ export interface AdConfig {
   admob?: { nativeId: string };
 }
 
+/** 종목별 원격 설정 항목 (app_versions.sport_config 배열의 원소) */
+export interface SportConfigItem {
+  /** 종목 식별값 — 변경 불가 (예: 'GOLF', 'BOWLING') */
+  value: string;
+  /** 앱에 표시할 종목명 */
+  label: string;
+  /** 노출 여부 */
+  visible: boolean;
+}
+
 export interface AppVersion {
   id: string;
   platform: string; // IOS, ANDROID
@@ -19,6 +29,7 @@ export interface AppVersion {
   storeUrl: string | null;
   showAd: boolean;
   adConfig: AdConfig | null;
+  sportConfig: SportConfigItem[] | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -32,6 +43,7 @@ export interface PatchAppVersion {
   storeUrl?: string | null;
   showAd?: boolean;
   adConfig?: AdConfig | null;
+  sportConfig?: SportConfigItem[] | null;
 }
 
 export const appVersionsApi = {

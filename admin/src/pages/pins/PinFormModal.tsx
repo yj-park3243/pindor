@@ -8,11 +8,14 @@ import {
   Row,
   Col,
   Switch,
+  Button,
+  Space,
 } from 'antd';
 import { Container, NaverMap, Marker, Listener, useNavermaps } from 'react-naver-maps';
 import { useCreatePin, useUpdatePin } from '@/hooks/usePins';
-import { PIN_LEVEL_CONFIG } from '@/config/constants';
+import { PIN_LEVEL_CONFIG, SPORT_TYPE_CONFIG } from '@/config/constants';
 import type { Pin } from '@/types/pin';
+import type { SportType } from '@/types/user';
 
 interface PinFormModalProps {
   open: boolean;
@@ -27,6 +30,9 @@ interface PinFormValues {
   lat: number;
   lng: number;
   isActive: boolean;
+  allowedSports?: string[];
+  minAge?: number | null;
+  maxAge?: number | null;
 }
 
 const SEOUL_CENTER: [number, number] = [37.5665, 126.978];
@@ -64,6 +70,9 @@ export function PinFormModal({ open, pin, onClose, initialCoords }: PinFormModal
           lat: pin.center.lat,
           lng: pin.center.lng,
           isActive: pin.isActive,
+          allowedSports: pin.allowedSports ?? [],
+          minAge: pin.minAge ?? null,
+          maxAge: pin.maxAge ?? null,
         });
       } else if (initialCoords) {
         form.resetFields();
@@ -91,6 +100,12 @@ export function PinFormModal({ open, pin, onClose, initialCoords }: PinFormModal
       name: values.name,
       level: values.level,
       center: { lat: values.lat, lng: values.lng },
+      allowedSports:
+        values.allowedSports && values.allowedSports.length > 0
+          ? (values.allowedSports as SportType[])
+          : null,
+      minAge: values.minAge ?? null,
+      maxAge: values.maxAge ?? null,
     };
 
     if (isEdit) {
@@ -198,6 +213,50 @@ export function PinFormModal({ open, pin, onClose, initialCoords }: PinFormModal
             </Form.Item>
           </Col>
         </Row>
+
+        {/* 핀 접근 제약 — 허용 종목 / 연령 (비우면 전체 허용) */}
+        <Form.Item
+          name="allowedSports"
+          label="허용 종목"
+          tooltip="비워두면 모든 종목 허용. 선택하면 해당 종목만 이 핀에서 매칭/리그 가능"
+        >
+          <Select mode="multiple" allowClear placeholder="전체 허용 (제한하려면 종목 선택)">
+            {Object.entries(SPORT_TYPE_CONFIG).map(([value, { label, icon }]) => (
+              <Select.Option key={value} value={value}>
+                {icon} {label}
+              </Select.Option>
+            ))}
+          </Select>
+        </Form.Item>
+
+        <Form.Item label="연령 제한" tooltip="비워두면 제한 없음. 본인인증 생년월일로 검증됩니다.">
+          <Space wrap style={{ marginBottom: 8 }}>
+            <Button size="small" onClick={() => form.setFieldsValue({ minAge: 13, maxAge: 15 })}>
+              중학생(13~15)
+            </Button>
+            <Button size="small" onClick={() => form.setFieldsValue({ minAge: 16, maxAge: 18 })}>
+              고등학생(16~18)
+            </Button>
+            <Button size="small" onClick={() => form.setFieldsValue({ minAge: 19, maxAge: null })}>
+              성인(19+)
+            </Button>
+            <Button size="small" onClick={() => form.setFieldsValue({ minAge: null, maxAge: null })}>
+              제한 없음
+            </Button>
+          </Space>
+          <Row gutter={12}>
+            <Col span={12}>
+              <Form.Item name="minAge" noStyle>
+                <InputNumber style={{ width: '100%' }} min={5} max={100} placeholder="최소 나이" />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item name="maxAge" noStyle>
+                <InputNumber style={{ width: '100%' }} min={5} max={100} placeholder="최대 나이" />
+              </Form.Item>
+            </Col>
+          </Row>
+        </Form.Item>
 
         {isEdit && (
           <Form.Item

@@ -19,6 +19,8 @@ export { ResultConfirmation } from './result-confirmation.entity.js';
 export { ChatRoom } from './chat-room.entity.js';
 export { Message } from './message.entity.js';
 export { RankingEntry } from './ranking-entry.entity.js';
+export { League } from './league.entity.js';
+export { LeagueEntry } from './league-entry.entity.js';
 export { Post } from './post.entity.js';
 export { PostImage } from './post-image.entity.js';
 export { PostLike } from './post-like.entity.js';

@@ -42,6 +42,9 @@ export class AppVersionCheckLog {
   @Column({ name: 'ip_address', type: 'varchar', length: 64, nullable: true })
   ipAddress!: string | null;
 
+  @Column({ name: 'ip_location', type: 'text', nullable: true })
+  ipLocation!: string | null; // IP 기반 지역 문자열 (ip-api.com 조회 결과)
+
   @Column({ name: 'user_agent', type: 'text', nullable: true })
   userAgent!: string | null;
 

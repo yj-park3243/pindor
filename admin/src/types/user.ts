@@ -25,6 +25,13 @@ export interface User {
   devicePlatform: 'IOS' | 'ANDROID' | null;
   // 로그인 방식 — 서버에서 socialAccounts + firebaseUid 로 추정
   loginProvider?: 'EMAIL' | 'KAKAO' | 'APPLE' | 'GOOGLE' | null;
+  // 자동매칭 토글 (notification_settings.auto_match_enabled)
+  autoMatchEnabled?: boolean;
+  // 홈그라운드(즐겨찾기 핀) 이름 — 서버에서 favoritePinId 로 조회
+  homeGround?: string | null;
+  // 홈그라운드 핀 (users.favorite_pin_id) — 사용자가 설정한 대표 핀
+  favoritePinId?: string | null;
+  favoritePin?: { id: string; name: string } | null;
   sportsProfiles?: SportsProfile[];
   socialAccounts?: SocialAccount[];
   pinActivities?: PinActivity[];
@@ -85,6 +92,7 @@ export interface UserListFilter {
   gender?: string;
   devicePlatform?: string;
   loginProvider?: string;
+  favoritePinId?: string;
   dateFrom?: string;
   dateTo?: string;
 }

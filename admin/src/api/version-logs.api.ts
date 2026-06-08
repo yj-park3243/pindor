@@ -11,6 +11,7 @@ export interface VersionCheckLog {
   latitude: number | null;
   longitude: number | null;
   ipAddress: string | null;
+  ipLocation: string | null;
   userAgent: string | null;
   createdAt: string;
 }

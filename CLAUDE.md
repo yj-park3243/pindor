@@ -74,3 +74,12 @@ The external iOS app **WeekdayAlarm (교대 알람)** depends on parts of this r
 server code, DB tables (`alert_checkins`, `alert_configs`), and the `landing/alert/` page.
 See [`docs/weekday-alarm-integration.md`](docs/weekday-alarm-integration.md).
 Do not delete or rename anything listed there.
+
+---
+
+## Testing — read this first
+
+When asked to run **매칭/E2E/시뮬레이터 테스트** (matching, accept/reject, chat, auto-match on simulators),
+**read [`docs/staging-e2e-manual-test.md`](docs/staging-e2e-manual-test.md) BEFORE starting.**
+It documents the verified procedure: staging bring-up, 4-simulator login, match trigger via API,
+**the idb iOS-26 lower-tap bug + cliclick/AXRaise workaround**, cleanup, and troubleshooting.

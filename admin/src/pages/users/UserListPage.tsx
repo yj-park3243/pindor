@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Typography,
@@ -13,6 +13,7 @@ import {
   Col,
   Tooltip,
   Popconfirm,
+  Spin,
 } from 'antd';
 import type { TableColumnsType } from 'antd';
 import { ProTable } from '@ant-design/pro-components';
@@ -21,9 +22,11 @@ import {
   EyeOutlined,
   StopOutlined,
   CheckCircleOutlined,
+  DeleteOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
-import { useUserList, useSuspendUser, useUnsuspendUser } from '@/hooks/useUsers';
+import { useUserList, useSuspendUser, useUnsuspendUser, useHardDeleteUser } from '@/hooks/useUsers';
+import { usePinList } from '@/hooks/usePins';
 import type { User, UserStatus, SportType } from '@/types/user';
 import {
   USER_STATUS_CONFIG,
@@ -36,6 +39,15 @@ import type { Tier } from '@/types/user';
 
 const { Title, Text } = Typography;
 const { RangePicker } = DatePicker;
+
+// 필터 위에 다는 작은 제목 라벨 — 값이 '전체'일 때도 무슨 필터인지 알 수 있게
+function FilterLabel({ text }: { text: string }) {
+  return (
+    <Text type="secondary" style={{ fontSize: 12, display: 'block', marginBottom: 4 }}>
+      {text}
+    </Text>
+  );
+}
 
 // 회원 목록 필터/페이지 상태를 sessionStorage 에 저장 — 상세 진입 후 뒤로가기로 돌아왔을 때 복원
 const USERS_LIST_STATE_KEY = 'admin_users_list_state';
@@ -69,6 +81,11 @@ export function UserListPage() {
   const [providerFilter, setProviderFilter] = useState<string | undefined>(
     _saved.providerFilter as string | undefined,
   );
+  // 홈그라운드(favorite_pin_id) 필터 — 핀 선택 시 라벨 유지를 위해 {value,label} 로 저장
+  const [favoritePin, setFavoritePin] = useState<{ value: string; label: string } | undefined>(
+    _saved.favoritePin as { value: string; label: string } | undefined,
+  );
+  const [pinSearchText, setPinSearchText] = useState('');
   const [dateRange, setDateRange] = useState<[string, string] | undefined>(
     _saved.dateRange as [string, string] | undefined,
   );
@@ -86,6 +103,7 @@ export function UserListPage() {
         genderFilter,
         platformFilter,
         providerFilter,
+        favoritePin,
         dateRange,
         page,
         pageSize,
@@ -99,11 +117,23 @@ export function UserListPage() {
     genderFilter,
     platformFilter,
     providerFilter,
+    favoritePin,
     dateRange,
     page,
     pageSize,
   ]);
   const [suspendTarget, setSuspendTarget] = useState<User | null>(null);
+
+  // 홈그라운드 핀 검색 (서버 검색 + 디바운스)
+  const { data: pinData, isFetching: pinFetching } = usePinList({
+    search: pinSearchText || undefined,
+    pageSize: 30,
+  });
+  const pinSearchTimer = useRef<ReturnType<typeof setTimeout>>();
+  const handlePinSearch = (v: string) => {
+    clearTimeout(pinSearchTimer.current);
+    pinSearchTimer.current = setTimeout(() => setPinSearchText(v), 300);
+  };
 
   const { data, isLoading, refetch } = useUserList({
     search: searchText || undefined,
@@ -113,6 +143,7 @@ export function UserListPage() {
     gender: genderFilter,
     devicePlatform: platformFilter,
     loginProvider: providerFilter,
+    favoritePinId: favoritePin?.value,
     dateFrom: dateRange?.[0],
     dateTo: dateRange?.[1],
     page,
@@ -121,6 +152,22 @@ export function UserListPage() {
 
   const suspendMutation = useSuspendUser();
   const unsuspendMutation = useUnsuspendUser();
+  const hardDeleteMutation = useHardDeleteUser();
+
+  // 모든 검색 조건 초기화
+  const handleResetFilters = () => {
+    setSearchText('');
+    setStatusFilter(undefined);
+    setSportTypeFilter(undefined);
+    setVerifiedFilter(undefined);
+    setGenderFilter(undefined);
+    setPlatformFilter(undefined);
+    setProviderFilter(undefined);
+    setFavoritePin(undefined);
+    setPinSearchText('');
+    setDateRange(undefined);
+    setPage(1);
+  };
 
   const columns: TableColumnsType<User> = [
     {
@@ -159,6 +206,16 @@ export function UserListPage() {
     },
     {
       title: '홈그라운드',
+      key: 'favoritePin',
+      render: (_, record: User) =>
+        record.favoritePin ? (
+          <Tag color="blue">{record.favoritePin.name}</Tag>
+        ) : (
+          <Text type="secondary">미설정</Text>
+        ),
+    },
+    {
+      title: '활동 핀',
       key: 'pinActivities',
       render: (_, record: User) =>
         record.pinActivities?.length ? (
@@ -207,7 +264,7 @@ export function UserListPage() {
       width: 120,
     },
     {
-      title: '최근 접속',
+      title: '마지막 접속',
       dataIndex: 'lastLoginAt',
       key: 'lastLoginAt',
       render: (date: string | null) =>
@@ -254,9 +311,22 @@ export function UserListPage() {
               </Tooltip>
             </Popconfirm>
           ) : null}
+
+          <Popconfirm
+            title="계정 완전 삭제"
+            description={`'${record.nickname}' 계정을 완전 삭제하시겠습니까? 되돌릴 수 없습니다. (활동 이력이 있으면 차단됩니다)`}
+            onConfirm={() => hardDeleteMutation.mutate(record.id)}
+            okText="완전 삭제"
+            okButtonProps={{ danger: true }}
+            cancelText="취소"
+          >
+            <Tooltip title="완전 삭제">
+              <Button type="text" danger icon={<DeleteOutlined />} />
+            </Tooltip>
+          </Popconfirm>
         </Space>
       ),
-      width: 100,
+      width: 130,
     },
   ];
 
@@ -271,8 +341,9 @@ export function UserListPage() {
 
       {/* 검색/필터 영역 */}
       <Card style={{ marginBottom: 16, borderRadius: 8 }}>
-        <Row gutter={[12, 12]}>
+        <Row gutter={[12, 12]} align="bottom">
           <Col xs={24} sm={12} lg={8}>
+            <FilterLabel text="검색어" />
             <Input
               placeholder="닉네임/이메일/전화번호/실명 검색"
               prefix={<SearchOutlined />}
@@ -285,6 +356,7 @@ export function UserListPage() {
             />
           </Col>
           <Col xs={24} sm={6} lg={4}>
+            <FilterLabel text="상태" />
             <Select
               placeholder="상태"
               style={{ width: '100%' }}
@@ -303,6 +375,7 @@ export function UserListPage() {
             />
           </Col>
           <Col xs={24} sm={6} lg={4}>
+            <FilterLabel text="종목" />
             <Select
               placeholder="종목"
               style={{ width: '100%' }}
@@ -321,6 +394,7 @@ export function UserListPage() {
             />
           </Col>
           <Col xs={24} sm={6} lg={4}>
+            <FilterLabel text="본인인증" />
             <Select<boolean | ''>
               placeholder="인증"
               style={{ width: '100%' }}
@@ -337,6 +411,7 @@ export function UserListPage() {
             />
           </Col>
           <Col xs={24} sm={6} lg={4}>
+            <FilterLabel text="성별" />
             <Select
               placeholder="성별"
               style={{ width: '100%' }}
@@ -353,6 +428,7 @@ export function UserListPage() {
             />
           </Col>
           <Col xs={24} sm={6} lg={4}>
+            <FilterLabel text="플랫폼" />
             <Select
               placeholder="플랫폼"
               style={{ width: '100%' }}
@@ -369,6 +445,7 @@ export function UserListPage() {
             />
           </Col>
           <Col xs={24} sm={6} lg={4}>
+            <FilterLabel text="로그인 방식" />
             <Select
               placeholder="로그인 방식"
               style={{ width: '100%' }}
@@ -388,9 +465,30 @@ export function UserListPage() {
             />
           </Col>
           <Col xs={24} sm={12} lg={6}>
+            <FilterLabel text="홈그라운드" />
+            <Select
+              labelInValue
+              showSearch
+              allowClear
+              placeholder="홈그라운드(핀) 검색"
+              style={{ width: '100%' }}
+              value={favoritePin}
+              filterOption={false}
+              onSearch={handlePinSearch}
+              onChange={(val) => {
+                setFavoritePin(val ?? undefined);
+                setPage(1);
+              }}
+              notFoundContent={pinFetching ? <Spin size="small" /> : null}
+              options={(pinData?.items ?? []).map((p) => ({ value: p.id, label: p.name }))}
+            />
+          </Col>
+          <Col xs={24} sm={12} lg={6}>
+            <FilterLabel text="가입일" />
             <RangePicker
               style={{ width: '100%' }}
               placeholder={['가입 시작일', '가입 종료일']}
+              value={dateRange ? [dayjs(dateRange[0]), dayjs(dateRange[1])] : null}
               onChange={(_, dateStrings) => {
                 if (dateStrings[0] && dateStrings[1]) {
                   setDateRange([dateStrings[0], dateStrings[1]]);
@@ -401,8 +499,11 @@ export function UserListPage() {
               }}
             />
           </Col>
-          <Col xs={24} sm={6} lg={2}>
-            <Button onClick={() => refetch()}>새로고침</Button>
+          <Col xs={24} sm={12} lg={4}>
+            <Space>
+              <Button onClick={() => refetch()}>새로고침</Button>
+              <Button onClick={handleResetFilters}>초기화</Button>
+            </Space>
           </Col>
         </Row>
       </Card>
@@ -438,7 +539,7 @@ export function UserListPage() {
             onDoubleClick: () => navigate(`/users/${record.id}`),
             style: { cursor: 'pointer' },
           })}
-          scroll={{ x: 900 }}
+          scroll={{ x: 1050 }}
         />
       </Card>
 

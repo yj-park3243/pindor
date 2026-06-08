@@ -239,3 +239,12 @@ export enum AutoMatchOfferStatus {
   A_REJECTED = 'A_REJECTED',   // 요청자 최종 거절
   VOIDED = 'VOIDED',           // 후보가 그새 다른 매칭 성사 등으로 무효
 }
+
+// 리그(대회) 상태 — design-league-system.md §4.1
+export enum LeagueStatus {
+  DRAFT = 'DRAFT',         // 어드민 작성 중, 미공개
+  SCHEDULED = 'SCHEDULED', // 공개됨, 시작 대기
+  ACTIVE = 'ACTIVE',       // 진행 중 (리그 점수 집계)
+  ENDED = 'ENDED',         // 종료, 순위/수상자 확정
+  ARCHIVED = 'ARCHIVED',   // 보관 기간 경과, 앱 노출 제거
+}

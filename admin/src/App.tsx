@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { useAuthStore } from '@/store/auth.store';
 import { AdminLayout } from '@/layouts/AdminLayout';
+import { UserDetailModalProvider } from '@/components/UserDetailModal';
 import { ROUTES } from '@/config/routes';
 
 // 페이지 임포트
@@ -31,6 +32,7 @@ import { DisputeListPage } from '@/pages/disputes/DisputeListPage';
 import { InquiryListPage } from '@/pages/inquiries/InquiryListPage';
 import { NoshowReportPage } from '@/pages/matches/NoshowReportPage';
 import { LandingStatsPage } from '@/pages/landing/LandingStatsPage';
+import { LeaguePage } from '@/pages/leagues/LeaguePage';
 
 // 인증 가드 컴포넌트
 function RequireAuth({ children }: { children: React.ReactNode }) {
@@ -77,7 +79,9 @@ export function App() {
         path="/"
         element={
           <RequireAuth>
-            <AdminLayout />
+            <UserDetailModalProvider>
+              <AdminLayout />
+            </UserDetailModalProvider>
           </RequireAuth>
         }
       >
@@ -105,6 +109,9 @@ export function App() {
 
         {/* 핀 관리 */}
         <Route path={ROUTES.PINS} element={<PinListPage />} />
+
+        {/* 리그/대회 관리 */}
+        <Route path={ROUTES.LEAGUES} element={<LeaguePage />} />
 
         {/* 게시판 관리 */}
         <Route path={ROUTES.POSTS} element={<PostListPage />} />

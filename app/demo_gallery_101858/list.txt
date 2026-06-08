@@ -1,0 +1,7 @@
+file '1_home.png'
+duration 3
+file '2_match_request_golf.png'
+duration 3
+file '3_sport_grid_emoji.png'
+duration 3
+file '3_sport_grid_emoji.png'

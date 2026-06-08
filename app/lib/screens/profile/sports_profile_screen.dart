@@ -141,7 +141,7 @@ class SportsProfileScreen extends ConsumerWidget {
             const SizedBox(height: 20),
             Row(
               children: [
-                Icon(sportIcon(profile.sportType), size: 20, color: AppTheme.primaryColor),
+                SportGlyph(profile.sportType, size: 20, color: AppTheme.primaryColor),
                 const SizedBox(width: 8),
                 Text(
                   '${sportLabel(profile.sportType)} 매칭 문구',
@@ -203,7 +203,7 @@ class SportsProfileScreen extends ConsumerWidget {
         .toSet() ?? {};
 
     // 추가 가능한 종목 목록 (config/sports.dart의 allSports 사용)
-    final allSportTypes = allSports.map((s) => s.value).toList();
+    final allSportTypes = activeSports().map((s) => s.value).toList();
     final availableSports = allSportTypes.where((s) => !existingTypes.contains(s)).toList();
 
     if (availableSports.isEmpty) {
@@ -260,7 +260,7 @@ class SportsProfileScreen extends ConsumerWidget {
                       label: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(sportIcon(sport), size: 14,
+                          SportGlyph(sport, size: 14,
                               color: isSelected ? Colors.white : AppTheme.textSecondary),
                           const SizedBox(width: 4),
                           Text(sportLabel(sport)),
@@ -388,7 +388,7 @@ class _SportProfileCard extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
             child: Row(
               children: [
-                Icon(sportIcon(profile.sportType), size: 22, color: AppTheme.primaryColor),
+                SportGlyph(profile.sportType, size: 22, color: AppTheme.primaryColor),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Column(

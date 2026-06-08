@@ -130,7 +130,7 @@ export async function pinsRoutes(fastify: FastifyInstance): Promise<void> {
       if (pins.length === 0) {
         return reply.send({ success: true, data: null });
       }
-      const transformed = await pinsService.getPin(pins[0].id);
+      const transformed = await pinsService.getPin(pins[0].id, request.user.userId);
       return reply.send({ success: true, data: transformed });
     },
   );
@@ -162,7 +162,7 @@ export async function pinsRoutes(fastify: FastifyInstance): Promise<void> {
       },
     },
     async (request: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) => {
-      const data = await pinsService.getPin(request.params.id);
+      const data = await pinsService.getPin(request.params.id, request.user.userId);
       return reply.send({ success: true, data });
     },
   );

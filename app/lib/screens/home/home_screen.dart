@@ -16,6 +16,7 @@ import '../../providers/socket_provider.dart';
 import '../../providers/sport_preference_provider.dart';
 import '../../providers/ranking_provider.dart';
 import '../../providers/pin_provider.dart';
+import '../../providers/league_provider.dart';
 import '../../models/match.dart';
 import '../../models/pin.dart';
 import '../../models/post.dart';
@@ -120,6 +121,9 @@ class HomeScreen extends ConsumerWidget {
 
               // ─── 공지사항 배너 ───
               _PinnedNoticeBanner(),
+
+              // ─── 리그 배너 ───
+              _LeagueBanner(),
 
               // ─── 오늘 대결 버튼 / 진행 중 매칭 카드 ───
               _TodayMatchOrCta(),
@@ -1272,6 +1276,77 @@ class _PinnedNoticeBanner extends ConsumerWidget {
   }
 }
 
+/// 활성/예정 리그 배너
+/// 핀 미설정이거나 리그가 없으면 미표시
+class _LeagueBanner extends ConsumerWidget {
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final pin = ref.watch(selectedPinProvider);
+    if (pin == null) return const SizedBox.shrink();
+
+    final sportType = ref.watch(sportPreferenceProvider);
+    final leagueAsync = ref.watch(
+      activeLeagueProvider((pinId: pin.id, sportType: sportType)),
+    );
+
+    return leagueAsync.maybeWhen(
+      data: (league) {
+        if (league == null) return const SizedBox.shrink();
+        return GestureDetector(
+          onTap: () => context.push('/leagues/${league.slug}'),
+          child: Container(
+            margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                colors: [Color(0xFF7C3AED), Color(0xFF4C1D95)],
+                begin: Alignment.centerLeft,
+                end: Alignment.centerRight,
+              ),
+              borderRadius: BorderRadius.circular(12),
+              boxShadow: [
+                BoxShadow(
+                  color: const Color(0xFF7C3AED).withValues(alpha: 0.3),
+                  blurRadius: 10,
+                  offset: const Offset(0, 4),
+                ),
+              ],
+            ),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.emoji_events_rounded,
+                  size: 20,
+                  color: Color(0xFFFFD700),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    '[리그] ${league.name}',
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.white,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                const Icon(
+                  Icons.arrow_forward_ios_rounded,
+                  size: 12,
+                  color: Colors.white70,
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+      orElse: () => const SizedBox.shrink(),
+    );
+  }
+}
+
 class _PreviewTile extends StatelessWidget {
   final String title;
   final String author;
@@ -1757,7 +1832,7 @@ class _MatchHistoryTile extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(width: 6),
-                        Icon(sportIcon(match.sportType), size: 12, color: AppTheme.textSecondary),
+                        SportGlyph(match.sportType, size: 12, color: AppTheme.textSecondary),
                         const SizedBox(width: 3),
                         Text(match.sportTypeDisplayName, style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary)),
                         Text(' · $dateStr', style: const TextStyle(fontSize: 11, color: AppTheme.textDisabled)),

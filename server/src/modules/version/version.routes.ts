@@ -2,7 +2,7 @@ import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import http from 'node:http';
 import { AppDataSource } from '../../config/database.js';
 import { AppVersion, AppVersionCheckLog, User } from '../../entities/index.js';
-import type { AdConfig } from '../../entities/app-version.entity.js';
+import type { AdConfig, SportConfigItem } from '../../entities/app-version.entity.js';
 import { AdminRole } from '../../entities/index.js';
 import { requireAdmin } from '../admin/admin.middleware.js';
 import { AppError, ErrorCode } from '../../shared/errors/app-error.js';
@@ -118,6 +118,9 @@ async function saveVersionCheckLog(
       }
     }
 
+    // IP → 지역 문자열 (Redis 24h 캐시 → 동일 IP는 외부 API 미호출)
+    const ipLocation = await lookupIpLocation(request.ip);
+
     const repo = AppDataSource.getRepository(AppVersionCheckLog);
     await repo.insert({
       userId,
@@ -129,6 +132,7 @@ async function saveVersionCheckLog(
       latitude: params.latitude,
       longitude: params.longitude,
       ipAddress: request.ip ?? null,
+      ipLocation,
       userAgent: (request.headers['user-agent'] as string) ?? null,
     });
   } catch (e) {
@@ -217,6 +221,7 @@ type PatchVersionBody = {
   storeUrl?: string | null;
   showAd?: boolean;
   adConfig?: AdConfig | null;
+  sportConfig?: SportConfigItem[] | null;
 };
 
 export async function versionRoutes(fastify: FastifyInstance): Promise<void> {
@@ -308,6 +313,7 @@ export async function versionRoutes(fastify: FastifyInstance): Promise<void> {
           showAd: versionInfo.showAd,
           requirePhoneVerification: versionInfo.requirePhoneVerification,
           adConfig: versionInfo.adConfig,
+          sportConfig: versionInfo.sportConfig,
         },
       });
     },
@@ -425,6 +431,10 @@ export async function versionRoutes(fastify: FastifyInstance): Promise<void> {
 
       if (body.adConfig !== undefined) {
         updates.adConfig = body.adConfig;
+      }
+
+      if (body.sportConfig !== undefined) {
+        updates.sportConfig = body.sportConfig;
       }
 
       if (Object.keys(updates).length === 0) {

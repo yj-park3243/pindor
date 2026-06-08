@@ -17,6 +17,8 @@ export const ROUTES = {
 
   PINS: '/pins',
 
+  LEAGUES: '/leagues',
+
   POSTS: '/posts',
   REPORTS: '/reports',
 

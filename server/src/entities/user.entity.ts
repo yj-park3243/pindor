@@ -6,8 +6,11 @@ import {
   UpdateDateColumn,
   OneToMany,
   OneToOne,
+  ManyToOne,
+  JoinColumn,
 } from 'typeorm';
 import { UserStatus } from './enums.js';
+import type { Pin } from './pin.entity.js';
 import type { SocialAccount } from './social-account.entity.js';
 import type { UserLocation } from './user-location.entity.js';
 import type { SportsProfile } from './sports-profile.entity.js';
@@ -120,6 +123,10 @@ export class User {
   // 홈그라운드 (유저당 1개) — 핀 매칭 푸시 알림 대상 판단 등에 사용
   @Column({ name: 'favorite_pin_id', type: 'uuid', nullable: true })
   favoritePinId!: string | null;
+
+  @ManyToOne('Pin')
+  @JoinColumn({ name: 'favorite_pin_id' })
+  favoritePin?: Pin;
 
   // Relations
   @OneToMany('SocialAccount', 'user')

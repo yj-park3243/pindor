@@ -10,6 +10,7 @@ import {
 } from '../../entities/index.js';
 import { AppError, ErrorCode } from '../../shared/errors/app-error.js';
 import { findNearbyPins } from '../../shared/utils/geo.js';
+import { calculateAge } from '../../shared/utils/age.js';
 import type {
   NearbyPinsQuery,
   ListPostsQuery,
@@ -26,21 +27,28 @@ export class PinsService {
   // ─────────────────────────────────────
 
   // 스키마 변경 시 이 값을 올려서 클라이언트 캐시를 강제 무효화
-  // (v3: 버전 산식을 updated_at + count 기반으로 변경 — is_active 토글/메타 변경 감지)
-  private static readonly SCHEMA_VERSION = 'v3';
+  // (v4: 버전 산식을 '전체 DONG' 기준 + 활성 카운트로 변경 — 비활성화/삭제도 감지)
+  private static readonly SCHEMA_VERSION = 'v4';
 
   async getPinVersion(): Promise<string> {
-    // 활성 DONG 핀의 MAX(updated_at) + COUNT(*) 조합 — 메타 변경/활성 토글 모두 반영
-    const result = await AppDataSource.query<Array<{ version: string; count: string }>>(
+    // 전체 DONG 핀의 MAX(updated_at) + 전체 COUNT + 활성 COUNT 조합.
+    // 과거(v3)엔 WHERE is_active=TRUE 로 필터해, 핀을 비활성화/삭제하면 count·MAX 가
+    // 생성 전 값으로 되돌아가 버전이 동일해지고 → 클라 캐시가 갱신되지 않는 버그가 있었다.
+    // 전체 기준 + 활성 카운트로 토글(활성↔비활성)·삭제·생성을 모두 감지한다.
+    const result = await AppDataSource.query<
+      Array<{ version: string; count: string; activeCount: string }>
+    >(
       `SELECT COALESCE(
         TO_CHAR(MAX(updated_at), 'YYYYMMDDHH24MISSMS'),
         '0'
        ) AS version,
-       COUNT(*)::text AS count
+       COUNT(*)::text AS count,
+       COUNT(*) FILTER (WHERE is_active)::text AS "activeCount"
        FROM pins
-       WHERE is_active = TRUE AND level = 'DONG'`
+       WHERE level = 'DONG'`
     );
-    return `${result[0]?.version ?? '0'}-${result[0]?.count ?? '0'}-${PinsService.SCHEMA_VERSION}`;
+    const r = result[0];
+    return `${r?.version ?? '0'}-${r?.count ?? '0'}-${r?.activeCount ?? '0'}-${PinsService.SCHEMA_VERSION}`;
   }
 
   // ─────────────────────────────────────
@@ -167,7 +175,7 @@ export class PinsService {
   // 핀 상세 조회
   // ─────────────────────────────────────
 
-  async getPin(pinId: string) {
+  async getPin(pinId: string, viewerId?: string) {
     const pinRepo = AppDataSource.getRepository(Pin);
     const postRepo = AppDataSource.getRepository(Post);
 
@@ -213,6 +221,9 @@ export class PinsService {
       [pinId],
     );
 
+    // 핀 접근 제약 자격 (viewer 있을 때만 계산) — design-pin-access-control.md §5
+    const eligibility = viewerId ? await this.checkPinEligibility(viewerId, pinId) : null;
+
     return {
       id: pin.id,
       name: pin.name,
@@ -222,6 +233,10 @@ export class PinsService {
       center: center ? { lat: center.lat, lng: center.lng } : null,
       postCount,
       rankingCount: parseInt(rankingCount, 10),
+      allowedSports: pin.allowedSports ?? null,
+      minAge: pin.minAge ?? null,
+      maxAge: pin.maxAge ?? null,
+      eligibility: eligibility ? { ok: eligibility.ok, reason: eligibility.reason ?? null } : null,
       createdAt: pin.createdAt,
     };
   }
@@ -736,11 +751,91 @@ export class PinsService {
   }
 
   // ─────────────────────────────────────
+  // 핀 접근 제약 검증 (종목/연령)
+  // ─────────────────────────────────────
+
+  /**
+   * 핀 접근 자격 검증. design-pin-access-control.md §5.
+   * - 종목: sportType 주어지고 allowed_sports 비어있지 않으면 포함 여부 검사
+   * - 연령: min_age/max_age 있으면 birthDate 필요(없으면 VERIFY_REQUIRED) 후 범위 검사
+   * throw 하지 않고 결과를 반환 → 호출부가 맥락에 맞는 에러로 변환한다.
+   */
+  async checkPinEligibility(
+    userId: string,
+    pinId: string,
+    sportType?: string,
+  ): Promise<{
+    ok: boolean;
+    reason?: 'SPORT_NOT_ALLOWED' | 'AGE_NOT_ALLOWED' | 'VERIFY_REQUIRED';
+    minAge?: number | null;
+    maxAge?: number | null;
+    allowedSports?: string[] | null;
+  }> {
+    const rows = await AppDataSource.query<Array<{
+      allowedSports: string[] | null;
+      minAge: number | null;
+      maxAge: number | null;
+      birthDate: string | null;
+    }>>(
+      `SELECT p.allowed_sports AS "allowedSports", p.min_age AS "minAge", p.max_age AS "maxAge",
+              u.birth_date AS "birthDate"
+         FROM pins p, users u
+        WHERE p.id = $1::uuid AND u.id = $2::uuid`,
+      [pinId, userId],
+    );
+    const row = rows[0];
+    // 핀/유저가 없으면 여기서 막지 않음 — 호출부의 다른 검증(PIN_NOT_FOUND 등)에 위임
+    if (!row) return { ok: true };
+
+    // 종목 제약 (allowed_sports 비어있으면 전체 허용)
+    if (sportType && Array.isArray(row.allowedSports) && row.allowedSports.length > 0) {
+      if (!row.allowedSports.includes(sportType)) {
+        return {
+          ok: false,
+          reason: 'SPORT_NOT_ALLOWED',
+          allowedSports: row.allowedSports,
+          minAge: row.minAge,
+          maxAge: row.maxAge,
+        };
+      }
+    }
+
+    // 연령 제약 (min/max 없으면 제한 없음)
+    if (row.minAge != null || row.maxAge != null) {
+      if (!row.birthDate) {
+        return { ok: false, reason: 'VERIFY_REQUIRED', minAge: row.minAge, maxAge: row.maxAge };
+      }
+      const age = calculateAge(new Date(row.birthDate));
+      if ((row.minAge != null && age < row.minAge) || (row.maxAge != null && age > row.maxAge)) {
+        return { ok: false, reason: 'AGE_NOT_ALLOWED', minAge: row.minAge, maxAge: row.maxAge };
+      }
+    }
+
+    return { ok: true, minAge: row.minAge, maxAge: row.maxAge, allowedSports: row.allowedSports };
+  }
+
+  // ─────────────────────────────────────
   // 홈그라운드 저장/조회
   // ─────────────────────────────────────
 
   /** 홈그라운드 설정 — 활동 기록 + 유저별 홈그라운드(단일) 갱신 */
   async setFavoritePin(userId: string, pinId: string): Promise<void> {
+    // 핀 연령 제약 검증 (홈그라운드는 연령만 — 종목 무관)
+    const eligibility = await this.checkPinEligibility(userId, pinId);
+    if (!eligibility.ok) {
+      if (eligibility.reason === 'VERIFY_REQUIRED') {
+        throw AppError.badRequest(
+          ErrorCode.VERIFICATION_REQUIRED,
+          '본인인증 후 이용할 수 있어요.',
+          { reason: 'VERIFY_REQUIRED', pinId },
+        );
+      }
+      throw AppError.badRequest(
+        ErrorCode.VALIDATION_ERROR,
+        '이 핀의 연령 제한에 해당하지 않습니다.',
+        { reason: eligibility.reason, minAge: eligibility.minAge, maxAge: eligibility.maxAge },
+      );
+    }
     // 활동 기록 (UPSERT) — 핀 활동 인구 집계용
     await this.recordActivity(pinId, userId);
     // 홈그라운드(유저당 1개) 저장 — 핀 매칭 푸시 알림 대상 판단용

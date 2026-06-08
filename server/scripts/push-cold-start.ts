@@ -1,9 +1,8 @@
 /**
  * 콜드 스타트 — 앱 설치 전체 디바이스에 FCM 멀티캐스트 푸시 1회 발송.
  *
- * 발송 시각: 2026-05-30 17:55 KST (= 08:55 UTC)
+ * 발송 시각: 2026-06-07 15:10 KST (= 06:10 UTC)
  * 대상: device_tokens.is_active = true (모든 유저)
- * 캠페인 문서: docs/push-campaign-2026-05-30-cold-start.md
  *
  * 실행 (EC2):
  *   pm2 start scripts/push-cold-start.ts \
@@ -21,11 +20,11 @@ import { AppDataSource } from '../src/config/database.js';
 import { initFirebase, getMessaging } from '../src/config/firebase.js';
 import { DeviceToken } from '../src/entities/device-token.entity.js';
 
-const TARGET_UTC = new Date('2026-05-30T08:55:00Z'); // 17:55 KST
-const TITLE = '토요일 저녁, 한 판 어때요?';
-const BODY = '지금 신청 걸면 매칭 잡힐 확률이 가장 높아요.';
+const TARGET_UTC = new Date('2026-06-07T06:10:00Z'); // 15:10 KST
+const TITLE = '주말 가기 전에 한 판!';
+const BODY = '일요일 오후, 한 판 어때요? 지금 근처 매칭 신청해보세요.';
 const DEEP_LINK = '/home';
-const CAMPAIGN_ID = 'COLD_START_2';
+const CAMPAIGN_ID = 'COLD_START_4';
 const CHUNK = 500; // FCM sendEachForMulticast 한도
 
 async function sleepUntilTarget(): Promise<void> {

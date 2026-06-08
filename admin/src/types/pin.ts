@@ -1,3 +1,5 @@
+import type { SportType } from '@/types/user';
+
 export type PinLevel = 'DONG' | 'GU' | 'CITY' | 'PROVINCE';
 
 export interface Pin {
@@ -10,6 +12,10 @@ export interface Pin {
   parentPinId: string | null;
   isActive: boolean;
   userCount: number;
+  // 핀 접근 제약 (null = 제한 없음). design-pin-access-control.md
+  allowedSports?: SportType[] | null;
+  minAge?: number | null;
+  maxAge?: number | null;
   createdAt: string;
 }
 

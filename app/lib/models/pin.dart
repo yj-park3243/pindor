@@ -14,6 +14,15 @@ class Pin {
   final List<String> searchKeywords;
   final DateTime createdAt;
 
+  /// 핀 상세 API에서 내려오는 접근 제약 필드 (null = 제한 없음)
+  final List<String>? allowedSports;
+  final int? minAge;
+  final int? maxAge;
+
+  /// 요청 유저 기준 자격 (핀 상세 API에서만 포함, null = 미로그인 또는 미포함)
+  final bool? eligibilityOk;
+  final String? eligibilityReason; // SPORT_NOT_ALLOWED | AGE_NOT_ALLOWED | VERIFY_REQUIRED
+
   const Pin({
     required this.id,
     required this.name,
@@ -27,6 +36,11 @@ class Pin {
     this.activeMatchRequests,
     this.searchKeywords = const [],
     required this.createdAt,
+    this.allowedSports,
+    this.minAge,
+    this.maxAge,
+    this.eligibilityOk,
+    this.eligibilityReason,
   });
 
   factory Pin.fromJson(Map<String, dynamic> json) {
@@ -53,6 +67,13 @@ class Pin {
       createdAt: json['createdAt'] != null
           ? DateTime.parse(json['createdAt'] as String)
           : DateTime.now(),
+      allowedSports: (json['allowedSports'] as List<dynamic>?)
+          ?.whereType<String>()
+          .toList(),
+      minAge: json['minAge'] as int?,
+      maxAge: json['maxAge'] as int?,
+      eligibilityOk: (json['eligibility'] as Map<String, dynamic>?)?['ok'] as bool?,
+      eligibilityReason: (json['eligibility'] as Map<String, dynamic>?)?['reason'] as String?,
     );
   }
 
@@ -72,6 +93,26 @@ class Pin {
         'searchKeywords': searchKeywords,
         'createdAt': createdAt.toIso8601String(),
       };
+
+  // ─── 제약 관련 getter ───
+
+  bool get hasSportRestriction =>
+      allowedSports != null && allowedSports!.isNotEmpty;
+
+  bool get hasAgeRestriction => minAge != null || maxAge != null;
+
+  bool isSportAllowed(String sportType) {
+    if (!hasSportRestriction) return true;
+    return allowedSports!.contains(sportType);
+  }
+
+  /// 연령 제한 표시 문자열 (예: "16~19세", "19세 이상", "~18세")
+  String get ageLabel {
+    if (minAge != null && maxAge != null) return '$minAge~$maxAge세';
+    if (minAge != null) return '$minAge세 이상';
+    if (maxAge != null) return '~$maxAge세';
+    return '';
+  }
 
   String get levelDisplayName {
     switch (level) {

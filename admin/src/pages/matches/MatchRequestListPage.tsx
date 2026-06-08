@@ -10,6 +10,7 @@ import {
   Space,
   Table,
   Tooltip,
+  Checkbox,
 } from 'antd';
 import type { TableColumnsType } from 'antd';
 import { SearchOutlined } from '@ant-design/icons';
@@ -18,6 +19,7 @@ import { useMatchRequests } from '@/hooks/useMatches';
 import { SPORT_TYPE_CONFIG } from '@/config/constants';
 import type { SportType } from '@/types/user';
 import type { MatchRequestItem } from '@/api/matches.api';
+import { UserLink } from '@/components/UserLink';
 
 const { Title, Text } = Typography;
 
@@ -46,11 +48,13 @@ export function MatchRequestListPage() {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<Status | undefined>();
   const [sportType, setSportType] = useState<SportType | undefined>();
+  const [showAll, setShowAll] = useState(false);
   const [page, setPage] = useState(1);
 
+  // 전체 보기 OFF(기본): 대기중만 / ON: 전체(또는 상태 Select 로 세부 필터)
   const { data, isLoading } = useMatchRequests({
     search: search || undefined,
-    status,
+    status: showAll ? status : 'WAITING',
     sportType,
     page,
     pageSize: 20,
@@ -71,7 +75,9 @@ export function MatchRequestListPage() {
     {
       title: '요청자',
       key: 'requester',
-      render: (_, r) => r.requester?.nickname ?? '-',
+      render: (_, r) => (
+        <UserLink userId={r.requester?.id}>{r.requester?.nickname ?? '-'}</UserLink>
+      ),
       width: 140,
     },
     {
@@ -148,12 +154,34 @@ export function MatchRequestListPage() {
 
   return (
     <div>
-      <Title level={4} style={{ marginBottom: 4 }}>
-        매칭 요청 관리
-      </Title>
-      <Text type="secondary" style={{ display: 'block', marginBottom: 20 }}>
-        사용자가 올린 매칭 요청 현황 (어느 계정 / 어느 핀 / 몇시 타임 / 어떤 스포츠)
-      </Text>
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'flex-start',
+          marginBottom: 20,
+          gap: 16,
+        }}
+      >
+        <div>
+          <Title level={4} style={{ marginBottom: 4 }}>
+            매칭 요청 관리
+          </Title>
+          <Text type="secondary">
+            사용자가 올린 매칭 요청 현황 (어느 계정 / 어느 핀 / 몇시 타임 / 어떤 스포츠)
+          </Text>
+        </div>
+        <Checkbox
+          checked={showAll}
+          onChange={(e) => {
+            setShowAll(e.target.checked);
+            setPage(1);
+          }}
+          style={{ whiteSpace: 'nowrap', marginTop: 4 }}
+        >
+          전체 상태 보기 (취소·만료·매칭됨 포함)
+        </Checkbox>
+      </div>
 
       <Card style={{ marginBottom: 16, borderRadius: 8 }}>
         <Row gutter={[12, 12]}>
@@ -174,7 +202,8 @@ export function MatchRequestListPage() {
               placeholder="상태"
               style={{ width: '100%' }}
               allowClear
-              value={status}
+              disabled={!showAll}
+              value={showAll ? status : 'WAITING'}
               onChange={(v) => {
                 setStatus(v);
                 setPage(1);

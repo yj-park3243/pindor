@@ -627,7 +627,7 @@ class _PostContent extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(sportIcon(sportType), size: 12, color: color),
+          SportGlyph(sportType, size: 12, color: color),
           const SizedBox(width: 4),
           Text(
             sportLabel(sportType),

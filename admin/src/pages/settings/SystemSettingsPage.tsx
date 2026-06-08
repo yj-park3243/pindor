@@ -16,14 +16,14 @@ import {
   Select,
   Input,
 } from 'antd';
-import { SaveOutlined } from '@ant-design/icons';
-import { useState } from 'react';
+import { SaveOutlined, HolderOutlined } from '@ant-design/icons';
+import { useState, useRef } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { message } from 'antd';
 import { settingsApi } from '@/api/settings.api';
 import type { SystemSettings } from '@/api/settings.api';
 import { appVersionsApi } from '@/api/app-versions.api';
-import type { AppVersion, AdConfig } from '@/api/app-versions.api';
+import type { AppVersion, AdConfig, SportConfigItem } from '@/api/app-versions.api';
 
 const { Title, Text } = Typography;
 
@@ -99,6 +99,138 @@ function AdConfigEditor({
   );
 }
 
+/** 앱 하드코딩 기본 종목 목록 — sportConfig null 상태의 기본값과 동일해야 함 */
+const DEFAULT_SPORTS: SportConfigItem[] = [
+  { value: 'GOLF', label: '골프', visible: true },
+  { value: 'BILLIARDS_4BALL', label: '당구 4구', visible: true },
+  { value: 'BILLIARDS_3CUSHION', label: '당구 3쿠션', visible: true },
+  { value: 'TENNIS', label: '테니스', visible: true },
+  { value: 'TABLE_TENNIS', label: '탁구', visible: true },
+  { value: 'BADMINTON', label: '배드민턴', visible: true },
+  { value: 'BOWLING', label: '볼링', visible: true },
+  { value: 'ROCK_PAPER_SCISSORS', label: '가위바위보', visible: true },
+  { value: 'ARM_WRESTLING', label: '팔씨름', visible: true },
+];
+
+/** 종목 관리 편집기 — 드래그 순서 변경 + 노출 토글 + 표시명 편집 */
+function SportConfigEditor({
+  versions,
+  onSave,
+  saving,
+}: {
+  versions: AppVersion[];
+  onSave: (cfg: SportConfigItem[]) => void;
+  saving: boolean;
+}) {
+  // IOS row 기준으로 sportConfig 초기화 (없으면 기본값 사용)
+  const iosVersion = versions.find((v) => v.platform === 'IOS');
+  const initialConfig = iosVersion?.sportConfig ?? DEFAULT_SPORTS;
+
+  const [items, setItems] = useState<SportConfigItem[]>(() => {
+    // 서버에 없는 종목은 기본값에서 추가 (하위호환)
+    const configMap = new Map(initialConfig.map((c) => [c.value, c]));
+    const merged = initialConfig.slice();
+    for (const def of DEFAULT_SPORTS) {
+      if (!configMap.has(def.value)) {
+        merged.push(def);
+      }
+    }
+    return merged;
+  });
+
+  const dragIndex = useRef<number | null>(null);
+
+  const handleDragStart = (index: number) => {
+    dragIndex.current = index;
+  };
+
+  const handleDragOver = (e: React.DragEvent, index: number) => {
+    e.preventDefault();
+    if (dragIndex.current === null || dragIndex.current === index) return;
+    const next = items.slice();
+    const [moved] = next.splice(dragIndex.current, 1);
+    next.splice(index, 0, moved);
+    dragIndex.current = index;
+    setItems(next);
+  };
+
+  const handleDragEnd = () => {
+    dragIndex.current = null;
+  };
+
+  const toggleVisible = (index: number) => {
+    setItems((prev) =>
+      prev.map((item, i) => (i === index ? { ...item, visible: !item.visible } : item)),
+    );
+  };
+
+  const changeLabel = (index: number, label: string) => {
+    setItems((prev) => prev.map((item, i) => (i === index ? { ...item, label } : item)));
+  };
+
+  return (
+    <Space direction="vertical" size={8} style={{ width: '100%' }}>
+      <Alert
+        message="종목 관리"
+        description="행을 드래그해 순서를 변경하고, 토글로 노출 여부를 제어합니다. 저장 시 iOS·Android 양쪽에 동일하게 적용됩니다."
+        type="info"
+        showIcon
+        style={{ marginBottom: 8 }}
+      />
+      {items.map((item, index) => (
+        <div
+          key={item.value}
+          draggable
+          onDragStart={() => handleDragStart(index)}
+          onDragOver={(e) => handleDragOver(e, index)}
+          onDragEnd={handleDragEnd}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 12,
+            padding: '8px 12px',
+            background: item.visible ? '#1a1a2e' : '#111',
+            border: '1px solid #333',
+            borderRadius: 8,
+            cursor: 'grab',
+            opacity: item.visible ? 1 : 0.5,
+          }}
+        >
+          <HolderOutlined style={{ color: '#666', flexShrink: 0 }} />
+          <Tag color="default" style={{ minWidth: 40, textAlign: 'center', flexShrink: 0 }}>
+            {index + 1}
+          </Tag>
+          <Tag color="blue" style={{ flexShrink: 0, fontFamily: 'monospace', fontSize: 11 }}>
+            {item.value}
+          </Tag>
+          <Input
+            size="small"
+            value={item.label}
+            onChange={(e) => changeLabel(index, e.target.value)}
+            style={{ flex: 1, minWidth: 80 }}
+          />
+          <Switch
+            size="small"
+            checked={item.visible}
+            onChange={() => toggleVisible(index)}
+            checkedChildren="노출"
+            unCheckedChildren="숨김"
+          />
+        </div>
+      ))}
+      <Button
+        type="primary"
+        icon={<SaveOutlined />}
+        loading={saving}
+        onClick={() => onSave(items)}
+        style={{ marginTop: 4 }}
+      >
+        종목 설정 저장
+      </Button>
+    </Space>
+  );
+}
+
 export function SystemSettingsPage() {
   const queryClient = useQueryClient();
   const [kForm] = Form.useForm();
@@ -152,6 +284,20 @@ export function SystemSettingsPage() {
       queryClient.invalidateQueries({ queryKey: ['app-versions'] });
     },
     onError: () => message.error('광고 네트워크 설정 저장에 실패했습니다.'),
+  });
+
+  const sportConfigMutation = useMutation({
+    mutationFn: async (cfg: SportConfigItem[]) => {
+      // IOS·ANDROID 양쪽에 동일하게 저장
+      await Promise.all(
+        (appVersions ?? []).map((v) => appVersionsApi.update(v.id, { sportConfig: cfg })),
+      );
+    },
+    onSuccess: () => {
+      message.success('종목 설정이 저장되었습니다.');
+      queryClient.invalidateQueries({ queryKey: ['app-versions'] });
+    },
+    onError: () => message.error('종목 설정 저장에 실패했습니다.'),
   });
 
   if (isLoading) {
@@ -440,6 +586,23 @@ export function SystemSettingsPage() {
                       </Card>
                     ))}
                   </Space>
+                )}
+              </Card>
+            ),
+          },
+          {
+            key: 'sports',
+            label: '종목 관리',
+            children: (
+              <Card style={{ borderRadius: 8 }}>
+                {versionsLoading ? (
+                  <Spin />
+                ) : (
+                  <SportConfigEditor
+                    versions={appVersions ?? []}
+                    saving={sportConfigMutation.isPending}
+                    onSave={(cfg) => sportConfigMutation.mutate(cfg)}
+                  />
                 )}
               </Card>
             ),

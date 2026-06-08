@@ -152,7 +152,8 @@ class _NoshowReportSheetState extends ConsumerState<_NoshowReportSheet> {
         mainAxisSize: MainAxisSize.min,
         children: [
           Container(
-            width: 36, height: 4,
+            width: 36,
+            height: 4,
             decoration: BoxDecoration(
               color: AppTheme.borderColor,
               borderRadius: BorderRadius.circular(2),
@@ -160,23 +161,27 @@ class _NoshowReportSheetState extends ConsumerState<_NoshowReportSheet> {
           ),
           const SizedBox(height: 20),
           Container(
-            width: 56, height: 56,
+            width: 56,
+            height: 56,
             decoration: BoxDecoration(
               color: Colors.red.withOpacity(0.1),
               shape: BoxShape.circle,
             ),
-            child: const Icon(Icons.report_outlined, color: Colors.red, size: 28),
+            child:
+                const Icon(Icons.report_outlined, color: Colors.red, size: 28),
           ),
           const SizedBox(height: 16),
           const Text(
             '노쇼 신고',
-            style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: Colors.white),
+            style: TextStyle(
+                fontSize: 17, fontWeight: FontWeight.w700, color: Colors.white),
           ),
           const SizedBox(height: 8),
           const Text(
             '상대방: -30점 + 7일 매칭 제한\n나: +15점 보상\n\n허위 신고 시 제재를 받을 수 있습니다.',
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 13, color: Color(0xFF9CA3AF), height: 1.6),
+            style:
+                TextStyle(fontSize: 13, color: Color(0xFF9CA3AF), height: 1.6),
           ),
           const SizedBox(height: 20),
 
@@ -185,7 +190,10 @@ class _NoshowReportSheetState extends ConsumerState<_NoshowReportSheet> {
             alignment: Alignment.centerLeft,
             child: Text(
               '증거 사진 (필수, 최대 ${_maxImages}장)',
-              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Colors.white),
+              style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.white),
             ),
           ),
           const SizedBox(height: 10),
@@ -199,7 +207,8 @@ class _NoshowReportSheetState extends ConsumerState<_NoshowReportSheet> {
                   GestureDetector(
                     onTap: _showImageSourcePicker,
                     child: Container(
-                      width: 80, height: 80,
+                      width: 80,
+                      height: 80,
                       decoration: BoxDecoration(
                         color: AppTheme.borderColor,
                         borderRadius: BorderRadius.circular(12),
@@ -208,11 +217,13 @@ class _NoshowReportSheetState extends ConsumerState<_NoshowReportSheet> {
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          const Icon(Icons.camera_alt_outlined, color: Color(0xFF9CA3AF), size: 24),
+                          const Icon(Icons.camera_alt_outlined,
+                              color: Color(0xFF9CA3AF), size: 24),
                           const SizedBox(height: 4),
                           Text(
                             '${_images.length}/$_maxImages',
-                            style: const TextStyle(fontSize: 11, color: Color(0xFF9CA3AF)),
+                            style: const TextStyle(
+                                fontSize: 11, color: Color(0xFF9CA3AF)),
                           ),
                         ],
                       ),
@@ -228,20 +239,25 @@ class _NoshowReportSheetState extends ConsumerState<_NoshowReportSheet> {
                           borderRadius: BorderRadius.circular(12),
                           child: Image.file(
                             entry.value,
-                            width: 80, height: 80, fit: BoxFit.cover,
+                            width: 80,
+                            height: 80,
+                            fit: BoxFit.cover,
                           ),
                         ),
                         Positioned(
-                          top: 4, right: 4,
+                          top: 4,
+                          right: 4,
                           child: GestureDetector(
                             onTap: () => _removeImage(entry.key),
                             child: Container(
-                              width: 22, height: 22,
+                              width: 22,
+                              height: 22,
                               decoration: const BoxDecoration(
                                 color: Colors.black54,
                                 shape: BoxShape.circle,
                               ),
-                              child: const Icon(Icons.close, size: 14, color: Colors.white),
+                              child: const Icon(Icons.close,
+                                  size: 14, color: Colors.white),
                             ),
                           ),
                         ),
@@ -259,14 +275,19 @@ class _NoshowReportSheetState extends ConsumerState<_NoshowReportSheet> {
             children: [
               Expanded(
                 child: OutlinedButton(
-                  onPressed: _isSubmitting ? null : () => Navigator.pop(context),
+                  onPressed:
+                      _isSubmitting ? null : () => Navigator.pop(context),
                   style: OutlinedButton.styleFrom(
                     padding: const EdgeInsets.symmetric(vertical: 14),
                     side: const BorderSide(color: AppTheme.borderColor),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12)),
                   ),
                   child: const Text('취소',
-                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: Color(0xFF9CA3AF))),
+                      style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF9CA3AF))),
                 ),
               ),
               const SizedBox(width: 12),
@@ -274,19 +295,24 @@ class _NoshowReportSheetState extends ConsumerState<_NoshowReportSheet> {
                 child: ElevatedButton(
                   onPressed: _isSubmitting ? null : _submit,
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: _images.isEmpty ? const Color(0xFF3A3A3A) : Colors.red,
+                    backgroundColor:
+                        _images.isEmpty ? const Color(0xFF3A3A3A) : Colors.red,
                     foregroundColor: Colors.white,
                     padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12)),
                     elevation: 0,
                   ),
                   child: _isSubmitting
                       ? const SizedBox(
-                          width: 20, height: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(
+                              strokeWidth: 2, color: Colors.white),
                         )
                       : const Text('신고하기',
-                          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                          style: TextStyle(
+                              fontSize: 15, fontWeight: FontWeight.w700)),
                 ),
               ),
             ],
@@ -298,8 +324,8 @@ class _NoshowReportSheetState extends ConsumerState<_NoshowReportSheet> {
 }
 
 /// 유저 차단 확인 다이얼로그
-void _showBlockConfirmDialog(
-    BuildContext context, WidgetRef ref, String opponentId, String opponentNickname) {
+void _showBlockConfirmDialog(BuildContext context, WidgetRef ref,
+    String opponentId, String opponentNickname) {
   () async {
     final ok = await AppDialog.confirm(
       context,
@@ -427,8 +453,10 @@ class MatchDetailScreen extends ConsumerWidget {
               leading: shouldLock
                   ? null
                   : IconButton(
-                      icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
-                      onPressed: () => _navigateBackFromDetail(context, match.status),
+                      icon: const Icon(Icons.arrow_back_ios_new_rounded,
+                          size: 20),
+                      onPressed: () =>
+                          _navigateBackFromDetail(context, match.status),
                     ),
               actions: [
                 PullDownButton(
@@ -438,14 +466,16 @@ class MatchDetailScreen extends ConsumerWidget {
                         title: '경기 포기',
                         icon: Icons.flag_rounded,
                         iconColor: Colors.orange,
-                        onTap: () => _showForfeitConfirmDialog(context, ref, matchId),
+                        onTap: () =>
+                            _showForfeitConfirmDialog(context, ref, matchId),
                       ),
                       const PullDownMenuDivider(),
                       PullDownMenuItem(
                         title: '노쇼 신고',
                         icon: Icons.warning_amber,
                         isDestructive: true,
-                        onTap: () => _showNoshowConfirmDialog(context, ref, matchId),
+                        onTap: () =>
+                            _showNoshowConfirmDialog(context, ref, matchId),
                       ),
                       const PullDownMenuDivider(),
                     ],
@@ -584,9 +614,8 @@ class _MatchDetailContentState extends ConsumerState<_MatchDetailContent> {
                     width: double.infinity,
                     height: 52,
                     child: ElevatedButton.icon(
-                      onPressed: _isCancelling
-                          ? null
-                          : () => _cancelMatch(context),
+                      onPressed:
+                          _isCancelling ? null : () => _cancelMatch(context),
                       icon: _isCancelling
                           ? const SizedBox(
                               width: 16,
@@ -632,7 +661,6 @@ class _MatchDetailContentState extends ConsumerState<_MatchDetailContent> {
       ),
     );
   }
-
 
   void _showOpponentProfile(BuildContext context, MatchOpponent opponent) {
     showAppBottomSheet(
@@ -764,7 +792,11 @@ class _MatchupCard extends ConsumerWidget {
       final now = DateTime.now();
       final today = DateTime(now.year, now.month, now.day);
       final diff = date.difference(today).inDays;
-      final dayLabel = diff == 0 ? '(오늘)' : diff == 1 ? '(내일)' : '';
+      final dayLabel = diff == 0
+          ? '(오늘)'
+          : diff == 1
+              ? '(내일)'
+              : '';
       return dayLabel.isEmpty
           ? '${month}월 ${day}일'
           : '${month}월 ${day}일$dayLabel';
@@ -801,11 +833,13 @@ class _MatchupCard extends ConsumerWidget {
       label = '결과없음';
       color = const Color(0xFF9CA3AF);
       icon = Icons.help_outline_rounded;
-    } else if ((gameResult == 'WIN' && isMe) || (gameResult == 'LOSS' && !isMe)) {
+    } else if ((gameResult == 'WIN' && isMe) ||
+        (gameResult == 'LOSS' && !isMe)) {
       label = '승리';
       color = AppTheme.secondaryColor;
       icon = Icons.emoji_events_rounded;
-    } else if ((gameResult == 'LOSS' && isMe) || (gameResult == 'WIN' && !isMe)) {
+    } else if ((gameResult == 'LOSS' && isMe) ||
+        (gameResult == 'WIN' && !isMe)) {
       label = '패배';
       color = AppTheme.errorColor;
       icon = Icons.sentiment_very_dissatisfied_rounded;
@@ -895,7 +929,8 @@ class _MatchupCard extends ConsumerWidget {
     final tierColor = AppTheme.tierColor(opponent.tier);
     // 내 스포츠 프로필 (해당 종목)
     final myProfiles = ref.watch(sportsProfilesProvider).valueOrNull ?? [];
-    final myProfile = myProfiles.where((p) => p.sportType == match.sportType).toList();
+    final myProfile =
+        myProfiles.where((p) => p.sportType == match.sportType).toList();
     final mySportProfile = myProfile.isNotEmpty ? myProfile.first : null;
 
     return Container(
@@ -1122,7 +1157,7 @@ class _MatchupCard extends ConsumerWidget {
 }
 
 /// 상대전적 카드 — A vs B 누적 승률, 마지막 대결일, 최근 폼 (최근 10경기)
-class _HeadToHeadCard extends StatelessWidget {
+class _HeadToHeadCard extends StatefulWidget {
   final HeadToHead headToHead;
   final String opponentNickname;
 
@@ -1130,6 +1165,13 @@ class _HeadToHeadCard extends StatelessWidget {
     required this.headToHead,
     required this.opponentNickname,
   });
+
+  @override
+  State<_HeadToHeadCard> createState() => _HeadToHeadCardState();
+}
+
+class _HeadToHeadCardState extends State<_HeadToHeadCard> {
+  bool _expanded = false; // 초기 접힘
 
   String _formatLastMet(DateTime? dt) {
     if (dt == null) return '-';
@@ -1154,9 +1196,15 @@ class _HeadToHeadCard extends StatelessWidget {
     }
   }
 
+  String _formatGameDate(DateTime? dt) {
+    if (dt == null) return '-';
+    return '${dt.year}.${dt.month}.${dt.day}';
+  }
+
   @override
   Widget build(BuildContext context) {
-    final h = headToHead;
+    final h = widget.headToHead;
+    final chatGames = h.pastGames.where((g) => g.chatRoomId != null).toList();
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -1167,152 +1215,250 @@ class _HeadToHeadCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              const Icon(Icons.history_rounded,
-                  size: 18, color: AppTheme.primaryColor),
-              const SizedBox(width: 6),
-              const Text(
-                '상대전적',
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w800,
-                  color: Colors.white,
-                ),
-              ),
-              const Spacer(),
-              Text(
-                '${h.totalGames}경기',
-                style: const TextStyle(
-                  fontSize: 12,
-                  color: AppTheme.textSecondary,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-
-          // 승/패/무 + 승률
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  children: [
-                    Text(
-                      '${h.winRate}%',
-                      style: const TextStyle(
-                        fontSize: 24,
-                        fontWeight: FontWeight.w900,
-                        color: AppTheme.primaryColor,
-                      ),
+          InkWell(
+            onTap: () => setState(() => _expanded = !_expanded),
+            borderRadius: BorderRadius.circular(8),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: Row(
+                children: [
+                  const Icon(Icons.history_rounded,
+                      size: 18, color: AppTheme.primaryColor),
+                  const SizedBox(width: 6),
+                  const Text(
+                    '상대전적',
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white,
                     ),
-                    const SizedBox(height: 2),
-                    const Text(
-                      '내 승률',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: AppTheme.textSecondary,
-                        fontWeight: FontWeight.w600,
-                      ),
+                  ),
+                  const Spacer(),
+                  Text(
+                    '${h.totalGames}경기',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppTheme.textSecondary,
+                      fontWeight: FontWeight.w600,
                     ),
-                  ],
-                ),
+                  ),
+                  const SizedBox(width: 6),
+                  AnimatedRotation(
+                    turns: _expanded ? 0.5 : 0,
+                    duration: const Duration(milliseconds: 200),
+                    child: const Icon(
+                      Icons.keyboard_arrow_down_rounded,
+                      size: 20,
+                      color: AppTheme.textSecondary,
+                    ),
+                  ),
+                ],
               ),
-              Container(
-                height: 40,
-                width: 1,
-                color: AppTheme.borderColor,
-              ),
-              Expanded(
-                flex: 2,
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                  children: [
-                    _RecordCol(label: '승', value: h.wins, color: AppTheme.stateCompleted),
-                    _RecordCol(label: '패', value: h.losses, color: AppTheme.rejectColor),
-                    _RecordCol(label: '무', value: h.draws, color: AppTheme.textSecondary),
-                  ],
-                ),
-              ),
-            ],
+            ),
           ),
-          const SizedBox(height: 14),
-          const Divider(height: 1),
-          const SizedBox(height: 14),
+          if (_expanded) ...[
+            const SizedBox(height: 14),
 
-          // 최근 폼 (가장 최근이 왼쪽)
-          Row(
-            children: [
+            // 승/패/무 + 승률
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    children: [
+                      Text(
+                        '${h.winRate}%',
+                        style: const TextStyle(
+                          fontSize: 24,
+                          fontWeight: FontWeight.w900,
+                          color: AppTheme.primaryColor,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      const Text(
+                        '내 승률',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: AppTheme.textSecondary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Container(
+                  height: 40,
+                  width: 1,
+                  color: AppTheme.borderColor,
+                ),
+                Expanded(
+                  flex: 2,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                    children: [
+                      _RecordCol(
+                          label: '승',
+                          value: h.wins,
+                          color: AppTheme.stateCompleted),
+                      _RecordCol(
+                          label: '패',
+                          value: h.losses,
+                          color: AppTheme.rejectColor),
+                      _RecordCol(
+                          label: '무',
+                          value: h.draws,
+                          color: AppTheme.textSecondary),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            const Divider(height: 1),
+            const SizedBox(height: 14),
+
+            // 최근 폼 (가장 최근이 왼쪽)
+            Row(
+              children: [
+                const Text(
+                  '최근 폼',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: AppTheme.textSecondary,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Row(
+                    children: [
+                      for (final r in h.recentForm)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 4),
+                          child: Container(
+                            width: 22,
+                            height: 22,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: _formColor(r).withValues(alpha: 0.18),
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(
+                                color: _formColor(r).withValues(alpha: 0.6),
+                                width: 1,
+                              ),
+                            ),
+                            child: Text(
+                              r,
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                color: _formColor(r),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+
+            // 마지막 대결일
+            Row(
+              children: [
+                const Icon(Icons.event_rounded,
+                    size: 14, color: AppTheme.textSecondary),
+                const SizedBox(width: 4),
+                const Text(
+                  '마지막 대결',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: AppTheme.textSecondary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const Spacer(),
+                Text(
+                  _formatLastMet(h.lastMetAt),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
+                  ),
+                ),
+              ],
+            ),
+
+            // 지난 대화 (읽기 전용) — 채팅방이 있는 과거 경기만
+            if (chatGames.isNotEmpty) ...[
+              const SizedBox(height: 14),
+              const Divider(height: 1),
+              const SizedBox(height: 12),
               const Text(
-                '최근 폼',
+                '지난 대화',
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
                   color: AppTheme.textSecondary,
                 ),
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Row(
-                  children: [
-                    for (final r in h.recentForm)
-                      Padding(
-                        padding: const EdgeInsets.only(right: 4),
-                        child: Container(
+              const SizedBox(height: 4),
+              for (final g in chatGames)
+                InkWell(
+                  onTap: () => context.push('/past-chat/${g.chatRoomId}'),
+                  borderRadius: BorderRadius.circular(8),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Row(
+                      children: [
+                        Container(
                           width: 22,
                           height: 22,
                           alignment: Alignment.center,
                           decoration: BoxDecoration(
-                            color: _formColor(r).withValues(alpha: 0.18),
+                            color: _formColor(g.result).withValues(alpha: 0.18),
                             borderRadius: BorderRadius.circular(6),
                             border: Border.all(
-                              color: _formColor(r).withValues(alpha: 0.6),
+                              color:
+                                  _formColor(g.result).withValues(alpha: 0.6),
                               width: 1,
                             ),
                           ),
                           child: Text(
-                            r,
+                            g.result,
                             style: TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w800,
-                              color: _formColor(r),
+                              color: _formColor(g.result),
                             ),
                           ),
                         ),
-                      ),
-                  ],
+                        const SizedBox(width: 10),
+                        Text(
+                          _formatGameDate(g.date),
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.white,
+                          ),
+                        ),
+                        const Spacer(),
+                        const Text(
+                          '채팅 보기',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: AppTheme.primaryColor,
+                          ),
+                        ),
+                        const Icon(Icons.chevron_right_rounded,
+                            size: 16, color: AppTheme.primaryColor),
+                      ],
+                    ),
+                  ),
                 ),
-              ),
             ],
-          ),
-          const SizedBox(height: 10),
-
-          // 마지막 대결일
-          Row(
-            children: [
-              const Icon(Icons.event_rounded,
-                  size: 14, color: AppTheme.textSecondary),
-              const SizedBox(width: 4),
-              const Text(
-                '마지막 대결',
-                style: TextStyle(
-                  fontSize: 11,
-                  color: AppTheme.textSecondary,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const Spacer(),
-              Text(
-                _formatLastMet(h.lastMetAt),
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: Colors.white,
-                ),
-              ),
-            ],
-          ),
+          ],
         ],
       ),
     );
@@ -1486,17 +1632,15 @@ class _PlayerInfoBlock extends StatelessWidget {
                           : AppTheme.textSecondary),
                 ),
                 Text(
-                  gender == 'FEMALE'
-                      ? '여'
-                      : (gender == 'MALE' ? '남' : '기타'),
+                  gender == 'FEMALE' ? '여' : (gender == 'MALE' ? '남' : '기타'),
                   style: const TextStyle(
                       fontSize: 11, color: AppTheme.textSecondary),
                 ),
               ],
               if (gender != null && age != null)
                 const Text(' · ',
-                    style: TextStyle(
-                        fontSize: 11, color: AppTheme.textDisabled)),
+                    style:
+                        TextStyle(fontSize: 11, color: AppTheme.textDisabled)),
               if (age != null)
                 Text('${age}세',
                     style: const TextStyle(
@@ -1652,8 +1796,8 @@ class _ChatPlusMainActionState extends ConsumerState<_ChatPlusMainAction> {
                           height: 16,
                           child: CircularProgressIndicator(
                             strokeWidth: 2,
-                            valueColor: AlwaysStoppedAnimation(
-                                AppTheme.textSecondary),
+                            valueColor:
+                                AlwaysStoppedAnimation(AppTheme.textSecondary),
                           ),
                         )
                       : Icon(spec.icon, size: 18)),

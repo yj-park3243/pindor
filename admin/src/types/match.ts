@@ -29,6 +29,13 @@ export interface MatchRequest {
   createdAt: string;
 }
 
+export interface MatchAcceptanceInfo {
+  userId: string;
+  nickname: string | null;
+  accepted: boolean | null; // true=승인, false=거절, null=대기
+  respondedAt: string | null;
+}
+
 export interface Match {
   id: string;
   matchRequestId: string;
@@ -36,6 +43,9 @@ export interface Match {
   requesterProfile?: SportsProfile & { user?: User };
   opponentProfileId: string;
   opponentProfile?: SportsProfile & { user?: User };
+  pinId?: string | null;
+  pin?: { id: string; name: string } | null;
+  acceptances?: MatchAcceptanceInfo[];
   sportType: SportType;
   scheduledDate: string | null;
   status: MatchStatus;

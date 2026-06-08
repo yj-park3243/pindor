@@ -95,14 +95,18 @@ class LocalNotificationService {
   /// FCM 원격 메시지로부터 로컬 알림 표시
   Future<void> showFromRemoteMessage(RemoteMessage message) async {
     final notification = message.notification;
-    if (notification == null) return;
+    // data-only 푸시 대비 — notification 페이로드가 없으면 data 의 title/body 로 대체
+    final title = notification?.title ?? message.data['title'] as String?;
+    final body = notification?.body ?? message.data['body'] as String?;
+    if (title == null && body == null) return;
 
     final channel = _resolveChannel(message);
 
     await _plugin.show(
-      notification.hashCode,
-      notification.title,
-      notification.body,
+      notification?.hashCode ??
+          DateTime.now().millisecondsSinceEpoch.remainder(100000),
+      title,
+      body,
       NotificationDetails(
         android: AndroidNotificationDetails(
           channel.id,
@@ -177,16 +181,13 @@ class LocalNotificationService {
 
   /// 알림 유형에 맞는 채널 반환
   AndroidNotificationChannel _getChannelForType(String? type) {
-    switch (type) {
-      case 'MATCH_FOUND':
-      case 'MATCH_REQUEST_RECEIVED':
-      case 'MATCH_ACCEPTED':
-      case 'MATCH_REJECTED':
-      case 'MATCH_EXPIRED':
-        return matchAlertsChannel;
-      case 'CHAT_MESSAGE':
-      case 'CHAT_IMAGE':
+    switch (channelIdForType(type)) {
+      case 'match_urgent':
+        return matchUrgentChannel;
+      case 'chat_messages':
         return chatMessagesChannel;
+      case 'match_alerts':
+        return matchAlertsChannel;
       default:
         return generalChannel;
     }
@@ -196,4 +197,18 @@ class LocalNotificationService {
   Future<void> cancelAll() async {
     await _plugin.cancelAll();
   }
+}
+
+/// 알림 타입 → Android 채널 id. 서버 `push-helpers.getAndroidChannel` 과 동기화한다.
+/// (긴급 토글은 서버가 channelId 를 직접 내려주므로 클라이언트는 type 기준만 매핑)
+String channelIdForType(String? type) {
+  if (type == null) return 'general';
+  if (type == 'MATCH_PENDING_ACCEPT' || type == 'MATCH_ACCEPT_REMINDER') {
+    return 'match_urgent';
+  }
+  if (type.startsWith('CHAT_')) return 'chat_messages';
+  if (type.startsWith('MATCH_') || type == 'PIN_MATCH_REQUEST') {
+    return 'match_alerts';
+  }
+  return 'general';
 }

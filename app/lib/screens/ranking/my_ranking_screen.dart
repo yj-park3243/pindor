@@ -176,8 +176,7 @@ class _MyRankingScreenState extends ConsumerState<MyRankingScreen> {
                         items: profiles
                             .map((p) => PullDownSelectorItem(
                                   value: p.sportType,
-                                  label: sportLabel(p.sportType),
-                                  icon: sportIcon(p.sportType),
+                                  label: '${sportEmoji(p.sportType)} ${sportLabel(p.sportType)}',
                                 ))
                             .toList(),
                         selected: _selectedSport,

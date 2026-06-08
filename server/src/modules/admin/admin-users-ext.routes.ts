@@ -5,6 +5,7 @@ import {
   SportsProfile,
   Match,
   Game,
+  Pin,
   AdminRole,
   UserStatus,
 } from '../../entities/index.js';
@@ -29,7 +30,7 @@ export async function adminUsersExtRoutes(fastify: FastifyInstance): Promise<voi
       const userRepo = AppDataSource.getRepository(User);
       const user = await userRepo.findOne({
         where: { id: request.params.id },
-        relations: { sportsProfiles: true, socialAccounts: true },
+        relations: { sportsProfiles: true, socialAccounts: true, notificationSettings: true },
       });
 
       if (!user) {
@@ -41,9 +42,24 @@ export async function adminUsersExtRoutes(fastify: FastifyInstance): Promise<voi
         user.socialAccounts?.[0]?.provider ??
         (user.firebaseUid ? 'EMAIL' : null);
 
+      // 홈그라운드(즐겨찾기 핀) 이름 조회
+      let homeGround: string | null = null;
+      if (user.favoritePinId) {
+        const pin = await AppDataSource.getRepository(Pin).findOne({
+          where: { id: user.favoritePinId },
+          select: { id: true, name: true },
+        });
+        homeGround = pin?.name ?? null;
+      }
+
       return reply.send({
         success: true,
-        data: { ...user, loginProvider },
+        data: {
+          ...user,
+          loginProvider,
+          autoMatchEnabled: user.notificationSettings?.autoMatchEnabled ?? false,
+          homeGround,
+        },
       });
     },
   );
@@ -198,6 +214,104 @@ export async function adminUsersExtRoutes(fastify: FastifyInstance): Promise<voi
       await userRepo.update(request.params.id, { status: UserStatus.WITHDRAWN });
 
       return reply.send({ success: true, data: { message: '사용자가 탈퇴 처리되었습니다.' } });
+    },
+  );
+
+  // ─── DELETE /admin/users/:id/hard ── 사용자 완전 삭제 (hard delete, SUPER_ADMIN 전용)
+  // 활동 이력(매칭·경기·게시물·댓글·팀 게시물·팀 멤버십)이 남아 있으면 차단한다.
+  // 통과 시 트랜잭션으로 부수 데이터(좋아요·핀·신고·로그 등)를 정리하고 계정을 DB 에서 영구 삭제한다.
+  // CASCADE 로 자동 삭제되는 자식(프로필·소셜·알림·기기토큰·위치 등)은 users 삭제 시 함께 제거된다.
+  fastify.delete(
+    '/admin/users/:id/hard',
+    {
+      onRequest: [fastify.authenticate, requireAdmin(AdminRole.SUPER_ADMIN)],
+      schema: {
+        tags: ['Admin'],
+        summary: '사용자 완전 삭제 (hard)',
+        security: [{ bearerAuth: [] }],
+        params: { type: 'object', properties: { id: { type: 'string', format: 'uuid' } } },
+      },
+    },
+    async (request: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) => {
+      const { id } = request.params;
+      const ds = AppDataSource;
+
+      const user = await ds.getRepository(User).findOne({ where: { id } });
+      if (!user) {
+        throw AppError.notFound(ErrorCode.USER_NOT_FOUND);
+      }
+
+      // 1) 활동 이력 차단 검사 — 의미있는 활동이 남아 있으면 완전삭제를 거부한다.
+      const profileRows: Array<{ id: string }> = await ds.query(
+        'SELECT id FROM sports_profiles WHERE user_id = $1',
+        [id],
+      );
+      const profileIds = profileRows.map((r) => r.id);
+
+      const countOne = async (sql: string, params: unknown[]): Promise<number> => {
+        const rows = await ds.query(sql, params);
+        return Number(rows[0]?.count ?? 0);
+      };
+
+      const activity: Record<string, number> = {
+        매칭: profileIds.length
+          ? await countOne(
+              'SELECT count(*) FROM matches WHERE requester_profile_id = ANY($1::uuid[]) OR opponent_profile_id = ANY($1::uuid[])',
+              [profileIds],
+            )
+          : 0,
+        매칭요청: await countOne('SELECT count(*) FROM match_requests WHERE requester_id = $1', [id]),
+        게시물: await countOne('SELECT count(*) FROM posts WHERE author_id = $1', [id]),
+        댓글: await countOne('SELECT count(*) FROM comments WHERE author_id = $1', [id]),
+        팀게시물: await countOne('SELECT count(*) FROM team_posts WHERE author_id = $1', [id]),
+        팀멤버십: await countOne('SELECT count(*) FROM team_members WHERE user_id = $1', [id]),
+      };
+
+      const remaining = Object.entries(activity).filter(([, n]) => n > 0);
+      if (remaining.length > 0) {
+        const summary = remaining.map(([k, n]) => `${k} ${n}건`).join(', ');
+        throw AppError.conflict(
+          ErrorCode.CONFLICT,
+          `활동 이력이 남아 있어 완전삭제할 수 없습니다 (${summary}). 먼저 관련 데이터를 정리하거나 탈퇴 처리(소프트 삭제)를 사용하세요.`,
+        );
+      }
+
+      // 2) 트랜잭션으로 부수 데이터 정리 후 계정을 영구 삭제한다.
+      //    빠뜨린 FK 가 있으면 트랜잭션이 롤백되어 데이터가 조용히 깨지지 않는다.
+      const qr = ds.createQueryRunner();
+      await qr.connect();
+      await qr.startTransaction();
+      try {
+        if (profileIds.length) {
+          await qr.query('DELETE FROM auto_match_offers WHERE candidate_profile_id = ANY($1::uuid[])', [profileIds]);
+          await qr.query('DELETE FROM ranking_entries WHERE sports_profile_id = ANY($1::uuid[])', [profileIds]);
+        }
+        await qr.query('DELETE FROM result_confirmations WHERE user_id = $1', [id]);
+        await qr.query('DELETE FROM match_acceptances WHERE user_id = $1', [id]);
+        await qr.query('DELETE FROM messages WHERE sender_id = $1', [id]);
+        await qr.query('DELETE FROM post_likes WHERE user_id = $1', [id]);
+        await qr.query('DELETE FROM team_chat_messages WHERE sender_id = $1', [id]);
+        await qr.query('DELETE FROM team_chat_room_members WHERE user_id = $1', [id]);
+        await qr.query('DELETE FROM team_post_comments WHERE author_id = $1', [id]);
+        await qr.query('DELETE FROM team_match_requests WHERE requested_by = $1', [id]);
+        await qr.query('DELETE FROM pin_activities WHERE user_id = $1', [id]);
+        await qr.query('DELETE FROM user_pins WHERE user_id = $1', [id]);
+        await qr.query('DELETE FROM user_blocks WHERE blocker_id = $1 OR blocked_id = $1', [id]);
+        await qr.query('DELETE FROM reports WHERE reporter_id = $1', [id]);
+        await qr.query('DELETE FROM disputes WHERE reporter_id = $1', [id]);
+        await qr.query('DELETE FROM inquiries WHERE user_id = $1', [id]);
+        await qr.query('DELETE FROM app_error_logs WHERE user_id = $1', [id]);
+        await qr.query('DELETE FROM app_version_check_logs WHERE user_id = $1', [id]);
+        await qr.query('DELETE FROM users WHERE id = $1', [id]);
+        await qr.commitTransaction();
+      } catch (e) {
+        await qr.rollbackTransaction();
+        throw e;
+      } finally {
+        await qr.release();
+      }
+
+      return reply.send({ success: true, data: { message: '사용자가 완전히 삭제되었습니다.' } });
     },
   );
 

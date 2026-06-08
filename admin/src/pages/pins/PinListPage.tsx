@@ -21,7 +21,7 @@ import { SearchOutlined, EditOutlined, PlusOutlined, StopOutlined } from '@ant-d
 import { usePinList, useTogglePinActive, useUpdatePin } from '@/hooks/usePins';
 import { MapView } from '@/components/MapView';
 import { PinFormModal } from './PinFormModal';
-import { PIN_LEVEL_CONFIG } from '@/config/constants';
+import { PIN_LEVEL_CONFIG, SPORT_TYPE_CONFIG } from '@/config/constants';
 import type { Pin, PinLevel } from '@/types/pin';
 
 const { Title, Text } = Typography;
@@ -32,6 +32,8 @@ export function PinListPage() {
   const [level, setLevel] = useState<PinLevel | undefined>();
   const [isActive, setIsActiveFilter] = useState<boolean | undefined>();
   const [page, setPage] = useState(1);
+  const [sortBy, setSortBy] = useState<'userCount' | undefined>();
+  const [sortOrder, setSortOrder] = useState<'asc' | 'desc' | undefined>();
   const [selectedPin, setSelectedPin] = useState<Pin | null>(null);
   const [formModalOpen, setFormModalOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<Pin | null>(null);
@@ -44,6 +46,8 @@ export function PinListPage() {
     isActive,
     page,
     pageSize: 20,
+    sortBy,
+    sortOrder,
   });
 
   const toggleActiveMutation = useTogglePinActive();
@@ -143,6 +147,8 @@ export function PinListPage() {
       key: 'userCount',
       render: (v: number) => (v ?? 0).toLocaleString(),
       sorter: true,
+      sortOrder:
+        sortBy === 'userCount' ? (sortOrder === 'asc' ? 'ascend' : 'descend') : null,
       width: 100,
     },
     {
@@ -171,6 +177,34 @@ export function PinListPage() {
         );
       },
       width: 100,
+    },
+    {
+      title: '제약',
+      key: 'constraints',
+      render: (_, record: Pin) => {
+        const sports = record.allowedSports ?? [];
+        const hasAge = record.minAge != null || record.maxAge != null;
+        if (sports.length === 0 && !hasAge) {
+          return <Tag color="default">없음</Tag>;
+        }
+        const ageLabel =
+          record.minAge != null && record.maxAge != null
+            ? `${record.minAge}~${record.maxAge}세`
+            : record.minAge != null
+            ? `${record.minAge}세+`
+            : `~${record.maxAge}세`;
+        return (
+          <Space size={4} wrap>
+            {sports.map((s) => (
+              <Tag key={s} color="blue">
+                {SPORT_TYPE_CONFIG[s]?.label ?? s}
+              </Tag>
+            ))}
+            {hasAge && <Tag color="purple">{ageLabel}</Tag>}
+          </Space>
+        );
+      },
+      width: 160,
     },
     {
       title: '활성',
@@ -378,7 +412,23 @@ export function PinListPage() {
               pageSize: 20,
               total: data?.total || 0,
               showTotal: (total) => `총 ${(total ?? 0).toLocaleString()}개`,
-              onChange: setPage,
+            }}
+            onChange={(pagination, _filters, sorter) => {
+              const s = Array.isArray(sorter) ? sorter[0] : sorter;
+              const nextSortBy = s?.order ? (s.field as 'userCount') : undefined;
+              const nextSortOrder = s?.order
+                ? s.order === 'ascend'
+                  ? 'asc'
+                  : 'desc'
+                : undefined;
+              // 정렬이 바뀌면 1페이지로, 아니면 클릭한 페이지로 이동
+              if (nextSortBy !== sortBy || nextSortOrder !== sortOrder) {
+                setPage(1);
+              } else {
+                setPage(pagination.current ?? 1);
+              }
+              setSortBy(nextSortBy);
+              setSortOrder(nextSortOrder);
             }}
             onRow={(record) => ({
               onClick: () => setSelectedPin(record),

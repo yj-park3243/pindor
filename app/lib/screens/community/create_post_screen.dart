@@ -129,7 +129,7 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
             children: [
               // 종목 태그 (고정)
               Builder(builder: (_) {
-                final sport = allSports.where((s) => s.value == widget.sportType).firstOrNull ?? allSports.first;
+                final sport = activeSports().where((s) => s.value == widget.sportType).firstOrNull ?? activeSports().first;
                 return Container(
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                   decoration: BoxDecoration(
@@ -139,7 +139,7 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(sport.icon, size: 16, color: Colors.white),
+                      SportGlyph(sport.value, size: 16),
                       const SizedBox(width: 6),
                       Text(
                         sport.label,

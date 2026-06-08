@@ -61,6 +61,17 @@ const TYPE_TO_SETTING: Record<NotificationType, string> = {
   AUTO_MATCH_NO_RESULT: 'matchFound',
 };
 
+/**
+ * 매칭 성사 핵심 알림 — 유저의 matchFound 토글이 OFF 여도 항상 발송한다.
+ * (매칭이 잡혔다는 사실은 못 끄게: 놓치면 수락 타임아웃으로 매칭 자체가 깨짐)
+ */
+const ALWAYS_SEND_TYPES = new Set<NotificationType>([
+  'AUTO_MATCH_OFFER',
+  'MATCH_PENDING_ACCEPT',
+  'MATCH_ACCEPTED',
+  'MATCH_BOTH_ACCEPTED',
+]);
+
 export class NotificationService {
   private notificationRepo = AppDataSource.getRepository(Notification);
   private notificationSettingsRepo = AppDataSource.getRepository(NotificationSettings);
@@ -80,7 +91,12 @@ export class NotificationService {
     const settingKey = TYPE_TO_SETTING[payload.type];
     const settings = await this.getUserSettings(payload.userId);
 
-    if (settings && settingKey && !(settings as any)[settingKey]) {
+    if (
+      settings &&
+      settingKey &&
+      !ALWAYS_SEND_TYPES.has(payload.type) &&
+      !(settings as any)[settingKey]
+    ) {
       console.info(
         `[Notif] silent return — type=${payload.type} user=${payload.userId} settingKey=${settingKey} value=${(settings as any)[settingKey]}`,
       );

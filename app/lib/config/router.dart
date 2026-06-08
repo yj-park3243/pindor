@@ -25,6 +25,7 @@ import '../screens/matching/match_request_list_screen.dart';
 import '../screens/matching/match_detail_screen.dart';
 import '../screens/matching/match_accept_screen.dart';
 import '../screens/chat/chat_room_screen.dart';
+import '../screens/chat/read_only_chat_screen.dart';
 import '../screens/game/game_result_input_screen.dart';
 import '../screens/game/score_result_screen.dart';
 import '../screens/ranking/map_screen.dart';
@@ -57,6 +58,7 @@ import '../screens/team/team_create_post_screen.dart';
 import '../screens/team/nearby_teams_screen.dart';
 import '../screens/notices/notice_list_screen.dart';
 import '../screens/notices/notice_detail_screen.dart';
+import '../screens/ranking/league_ranking_screen.dart';
 import '../screens/disputes/create_dispute_screen.dart';
 import '../screens/disputes/dispute_list_screen.dart';
 import '../screens/profile/blocked_users_screen.dart';
@@ -112,7 +114,8 @@ class AppRoutes {
   static const String notifications = '/profile/notifications';
   static const String settings = '/profile/settings';
   static const String notificationSettings = '/profile/settings/notifications';
-  static const String autoMatchSchedule = '/profile/settings/auto-match-schedule';
+  static const String autoMatchSchedule =
+      '/profile/settings/auto-match-schedule';
   static const String blockedUsers = '/profile/settings/blocked-users';
   static const String inquiry = '/profile/inquiry';
   static const String secret = '/profile/secret';
@@ -124,6 +127,9 @@ class AppRoutes {
   // 공지사항
   static const String notices = '/notices';
   static const String noticeDetail = '/notices/:id';
+
+  // 리그 랭킹
+  static const String leagueRanking = '/leagues/:slug';
 
   // 이의 제기
   static const String disputes = '/disputes';
@@ -142,7 +148,8 @@ class AppRoutes {
   static const String nearbyTeams = '/teams/nearby';
   static const String teamDetail = '/teams/:id';
   static const String teamManage = '/teams/:id/manage';
-  static const String teamMatchRequest = '/teams/:id/match/request'; // 실제 경로: /teams/:id/match/request
+  static const String teamMatchRequest =
+      '/teams/:id/match/request'; // 실제 경로: /teams/:id/match/request
   static const String teamMatchList = '/teams/:id/matches';
   static const String teamMatchDetail = '/team-matches/:id';
   static const String teamChat = '/team-chats/:roomId';
@@ -497,6 +504,15 @@ final routerProvider = Provider<GoRouter>((ref) {
         ),
       ),
 
+      // ─── 지난 전적 채팅 (읽기 전용 — 탭 외부) ───
+      GoRoute(
+        path: '/past-chat/:roomId',
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => ReadOnlyChatScreen(
+          roomId: state.pathParameters['roomId']!,
+        ),
+      ),
+
       // ─── 설정 (탭 외부 — 바텀 네비 없음) ───
       GoRoute(
         path: '/profile/settings',
@@ -527,6 +543,15 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/profile/inquiry',
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => const InquiryScreen(),
+      ),
+
+      // ─── 리그 랭킹 (탭 외부 — 바텀 네비 없음) ───
+      GoRoute(
+        path: '/leagues/:slug',
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => LeagueRankingScreen(
+          slug: state.pathParameters['slug']!,
+        ),
       ),
 
       // ─── 공지사항 (탭 외부 — 바텀 네비 없음) ───

@@ -28,6 +28,7 @@ import dayjs from 'dayjs';
 import { usePostList, useDeletePost, useBlindPost } from '@/hooks/usePosts';
 import { ConfirmAction } from '@/components/ConfirmAction';
 import { UserAvatar } from '@/components/UserAvatar';
+import { UserLink } from '@/components/UserLink';
 import type { PinPost } from '@/types/pin';
 
 const { Title, Text } = Typography;
@@ -101,11 +102,13 @@ export function PostListPage() {
       title: '작성자',
       key: 'author',
       render: (_, record) => (
-        <UserAvatar
-          src={record.author?.profileImageUrl}
-          nickname={record.author?.nickname || '-'}
-          size="small"
-        />
+        <UserLink userId={record.author?.id}>
+          <UserAvatar
+            src={record.author?.profileImageUrl}
+            nickname={record.author?.nickname || '-'}
+            size="small"
+          />
+        </UserLink>
       ),
       width: 130,
     },

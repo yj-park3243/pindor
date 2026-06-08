@@ -1,0 +1,15 @@
+file 'g1_home.png'
+duration 2.5
+file 'g2_match_golf.png'
+duration 2.5
+file 'g3_sport_emoji.png'
+duration 2.5
+file 'g4_map.png'
+duration 2.5
+file 'x1_match_found.png'
+duration 2.5
+file 'x2_matched_vs.png'
+duration 2.5
+file 'x3_timeout_home.png'
+duration 2.5
+file 'x2_matched_vs.png'

@@ -100,6 +100,7 @@ function buildMenuItems(role: string, noshowPendingCount: number): MenuProps['it
       label: '컨텐츠',
       children: [
         { key: ROUTES.PINS, icon: <PushpinOutlined />, label: '핀 관리' },
+        { key: ROUTES.LEAGUES, icon: <TrophyOutlined />, label: '리그/대회' },
         { key: ROUTES.POSTS, icon: <FileTextOutlined />, label: '게시판 관리' },
       ],
     },

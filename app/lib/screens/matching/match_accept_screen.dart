@@ -13,6 +13,16 @@ import '../../widgets/common/app_toast.dart';
 import '../../widgets/common/loading_indicator.dart';
 import '../../core/network/socket_service.dart';
 
+/// 수락 실패가 "이미 응답/취소된 매칭"인지 — true면 조용히, false면 사유 안내.
+/// (어느 쪽이든 화면에 갇히지 않게 목록으로 이동한다)
+bool isAlreadyRespondedError(String error) =>
+    error.contains('MATCH_011') || error.contains('이미 응답한 매칭');
+
+/// 거절 실패가 "쿨다운"인지 — true면 화면 유지(잠시 후 재시도 가능),
+/// false면 서버 에러 등으로 보고 목록으로 이동(갇힘 방지).
+bool isRejectCooldownError(String error) =>
+    error.contains('MATCH_009') || error.contains('거절 쿨다운');
+
 /// 매칭 수락 화면 (PENDING_ACCEPT 상태)
 /// - 서버에서 직접 매칭 데이터를 가져옴 (SWR 로컬 캐시 우회)
 /// - 10분 카운트다운 타이머 (서버의 expiresAt 기준)
@@ -43,8 +53,9 @@ class _MatchAcceptScreenState extends ConsumerState<MatchAcceptScreen> {
   bool _isLoading = true;
   String? _loadError;
 
-  // 총 타이머 시간 — 10분 기준 (요구사항)
-  static const Duration _totalDuration = Duration(minutes: 10);
+  // 진행 바 분모 — 진입 시점 남은 수락 시한으로 세팅(카운트다운과 동일 expiresAt 기준이라 항상 일관).
+  // _startCountdown 에서 expiresAt - now 로 세팅. 기본 10분(fallback).
+  Duration _totalDuration = const Duration(minutes: 10);
 
   /// 이미 redirect 처리한 matchId (static — 새 widget instance에서도 유지).
   /// status=CHAT/COMPLETED 등으로 accept 화면이 의미 없어진 매칭을 추적.
@@ -209,9 +220,15 @@ class _MatchAcceptScreenState extends ConsumerState<MatchAcceptScreen> {
     }
     // fallback: 서버 expiresAt이 없으면 매칭 생성 시각 + 10분 (로컬 타이머 생성 방지)
     if (expiresAt == null) {
-      expiresAt = match.createdAt.add(_totalDuration);
+      expiresAt = match.createdAt.add(const Duration(minutes: 10));
       debugPrint('[Timer] expiresAt not found from server, using fallback: $expiresAt');
     }
+
+    // 진행 바 분모를 "진입 시점 남은 수락 시한(expiresAt - now)"으로 고정.
+    // expiresAt 한 기준만 쓰므로 카운트다운과 항상 일관 — 자동매칭 후보(2분)/요청자(재설정)/
+    // 일반매칭(+5분 연장) 모든 케이스에서 진입 시 바가 꽉 차고 0으로 떨어진다.
+    final total = expiresAt.difference(DateTime.now());
+    if (total.inSeconds > 0) _totalDuration = total;
 
     _countdownTimer?.cancel();
     _updateRemaining(expiresAt);
@@ -295,8 +312,7 @@ class _MatchAcceptScreenState extends ConsumerState<MatchAcceptScreen> {
       ref.invalidate(matchListProvider(null));
       ref.invalidate(matchDetailProvider(widget.matchId));
       // 이미 응답/취소된 매칭은 조용히, 그 외(서버 에러 등)는 사유 안내
-      final isAlreadyResponded =
-          error.contains('MATCH_011') || error.contains('이미 응답한 매칭');
+      final isAlreadyResponded = isAlreadyRespondedError(error);
       if (!isAlreadyResponded) {
         _showToast('매칭 수락에 실패했습니다. 다시 매칭을 찾습니다.');
       }
@@ -334,8 +350,7 @@ class _MatchAcceptScreenState extends ConsumerState<MatchAcceptScreen> {
     } else {
       final error = ref.read(matchAcceptProvider(widget.matchId)).error ?? '';
       // 거절 쿨다운(MATCH_009)은 잠시 후 다시 시도 가능한 정상 케이스 — 화면 유지하고 안내만
-      final isCooldown =
-          error.contains('MATCH_009') || error.contains('거절 쿨다운');
+      final isCooldown = isRejectCooldownError(error);
       if (isCooldown) {
         _showToast(error.isNotEmpty ? error : '거절 쿨다운 중입니다. 잠시 후 다시 시도해 주세요.');
         return;

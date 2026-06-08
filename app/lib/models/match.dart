@@ -9,7 +9,8 @@ class Match {
   final String? scheduledDate;
   final String? scheduledTime;
   final String? venueName;
-  final String status; // PENDING_ACCEPT | CHAT | CONFIRMED | COMPLETED | CANCELLED | DISPUTED
+  final String
+      status; // PENDING_ACCEPT | CHAT | CONFIRMED | COMPLETED | CANCELLED | DISPUTED
   final String chatRoomId;
   final String? gameId;
   final DateTime? confirmedAt;
@@ -177,16 +178,26 @@ class Match {
   /// 희망 시간대 표시 텍스트
   String get desiredTimeSlotDisplayName {
     switch (desiredTimeSlot) {
-      case 'DAWN': return '새벽 (0~3시)';
-      case 'EARLY_MORNING': return '이른 아침 (3~6시)';
-      case 'MORNING': return '오전 (6~9시)';
-      case 'LATE_MORNING': return '오전 늦게 (9~12시)';
-      case 'AFTERNOON': return '오후 (12~15시)';
-      case 'LATE_AFTERNOON': return '오후 늦게 (15~18시)';
-      case 'EVENING': return '저녁 (18~21시)';
-      case 'NIGHT': return '밤 (21~24시)';
-      case 'ANY': return '하루종일';
-      default: return desiredTimeSlot ?? '';
+      case 'DAWN':
+        return '새벽 (0~3시)';
+      case 'EARLY_MORNING':
+        return '이른 아침 (3~6시)';
+      case 'MORNING':
+        return '오전 (6~9시)';
+      case 'LATE_MORNING':
+        return '오전 늦게 (9~12시)';
+      case 'AFTERNOON':
+        return '오후 (12~15시)';
+      case 'LATE_AFTERNOON':
+        return '오후 늦게 (15~18시)';
+      case 'EVENING':
+        return '저녁 (18~21시)';
+      case 'NIGHT':
+        return '밤 (21~24시)';
+      case 'ANY':
+        return '하루종일';
+      default:
+        return desiredTimeSlot ?? '';
     }
   }
 
@@ -232,12 +243,14 @@ class MatchOpponent {
   final int losses;
   final double? gHandicap;
   final String? matchMessage; // 상대방의 매칭 문구
-  final bool isPlacement;             // 배치 게임 진행 중 여부
+  final bool isPlacement; // 배치 게임 진행 중 여부
   final int? placementGamesRemaining; // 배치 게임 남은 횟수
   /// 유저에게 표시되는 점수. null이면 currentScore로 폴백.
   final int? displayScore;
+
   /// 친선 매치에서만 노출되는 상대 성별 (MALE | FEMALE | OTHER)
   final String? gender;
+
   /// 친선 매치에서만 노출되는 상대 나이
   final int? age;
 
@@ -267,7 +280,8 @@ class MatchOpponent {
       profileImageUrl: json['profileImageUrl'] as String?,
       tier: json['tier'] as String? ?? 'IRON',
       currentScore: json['currentScore'] as int?, // 비공개 시 null
-      displayScore: json['displayScore'] as int? ?? json['currentScore'] as int?,
+      displayScore:
+          json['displayScore'] as int? ?? json['currentScore'] as int?,
       sportType: json['sportType'] as String? ?? 'GOLF',
       gamesPlayed: json['gamesPlayed'] as int? ?? 0,
       wins: json['wins'] as int? ?? 0,
@@ -297,7 +311,8 @@ class MatchOpponent {
         'gHandicap': gHandicap,
         'matchMessage': matchMessage,
         'isPlacement': isPlacement,
-        if (placementGamesRemaining != null) 'placementGamesRemaining': placementGamesRemaining,
+        if (placementGamesRemaining != null)
+          'placementGamesRemaining': placementGamesRemaining,
       };
 }
 
@@ -345,6 +360,7 @@ class HeadToHead {
   final int winRate; // 0~100
   final DateTime? lastMetAt;
   final List<String> recentForm; // ['W','L','D',...] 최근 10건, 가장 최근이 첫번째
+  final List<PastGame> pastGames; // 과거 대결 목록 (최근 50건, 채팅 보기용)
 
   const HeadToHead({
     required this.totalGames,
@@ -354,6 +370,7 @@ class HeadToHead {
     required this.winRate,
     this.lastMetAt,
     required this.recentForm,
+    this.pastGames = const [],
   });
 
   factory HeadToHead.fromJson(Map<String, dynamic> json) {
@@ -370,6 +387,36 @@ class HeadToHead {
               ?.map((e) => e.toString())
               .toList() ??
           const [],
+      pastGames: (json['pastGames'] as List<dynamic>?)
+              ?.map((e) => PastGame.fromJson(e as Map<String, dynamic>))
+              .toList() ??
+          const [],
+    );
+  }
+}
+
+/// 과거 대결 한 건 — 읽기전용 채팅 진입용
+class PastGame {
+  final String matchId;
+  final String? chatRoomId;
+  final String result; // 'W' | 'L' | 'D'
+  final DateTime? date;
+
+  const PastGame({
+    required this.matchId,
+    this.chatRoomId,
+    required this.result,
+    this.date,
+  });
+
+  factory PastGame.fromJson(Map<String, dynamic> json) {
+    return PastGame(
+      matchId: json['matchId'] as String,
+      chatRoomId: json['chatRoomId'] as String?,
+      result: json['result'] as String? ?? 'D',
+      date: json['date'] != null
+          ? DateTime.tryParse(json['date'] as String)
+          : null,
     );
   }
 }

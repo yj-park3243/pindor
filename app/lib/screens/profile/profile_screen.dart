@@ -446,7 +446,7 @@ class _ProfileHeaderState extends ConsumerState<_ProfileHeader>
                                         const SizedBox(height: 2),
                                         Row(
                                           children: [
-                                            Icon(sportIcon(widget.currentSport), size: 12, color: Colors.white54),
+                                            SportGlyph(widget.currentSport, size: 12, color: Colors.white54),
                                             const SizedBox(width: 4),
                                             Text(sportLabel(widget.currentSport), style: const TextStyle(fontSize: 12, color: Colors.white54)),
                                           ],
@@ -757,7 +757,7 @@ class _SportProfileSection extends ConsumerWidget {
                 ),
                 child: Row(
                   children: [
-                    Icon(sportIcon(p.sportType), size: 28, color: AppTheme.primaryColor),
+                    SportGlyph(p.sportType, size: 28, color: AppTheme.primaryColor),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(
@@ -1547,7 +1547,7 @@ class _SportSelectionSheet extends ConsumerWidget {
               mainAxisSpacing: 12,
               crossAxisSpacing: 12,
               childAspectRatio: 1.6,
-              children: allSports.map((sport) {
+              children: activeSports().map((sport) {
                 final isSelected = currentSport == sport.value;
                 return GestureDetector(
                   onTap: () async {
@@ -1575,12 +1575,9 @@ class _SportSelectionSheet extends ConsumerWidget {
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Icon(
-                          sport.icon,
+                        SportGlyph(
+                          sport.value,
                           size: 28,
-                          color: isSelected
-                              ? AppTheme.primaryColor
-                              : AppTheme.textSecondary,
                         ),
                         const SizedBox(height: 6),
                         Text(

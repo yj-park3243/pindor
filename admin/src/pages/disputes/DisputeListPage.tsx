@@ -25,6 +25,7 @@ import dayjs from 'dayjs';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { disputesApi } from '@/api/disputes.api';
 import type { Dispute, DisputeStatus, DisputeResolution } from '@/api/disputes.api';
+import { UserLink } from '@/components/UserLink';
 
 const { Title, Text } = Typography;
 const { TextArea } = Input;
@@ -131,7 +132,9 @@ export function DisputeListPage() {
     {
       title: '요청자',
       key: 'requester',
-      render: (_, record) => record.reporter?.nickname || '-',
+      render: (_, record) => (
+        <UserLink userId={record.reporter?.id}>{record.reporter?.nickname || '-'}</UserLink>
+      ),
       width: 140,
     },
     {
@@ -142,10 +145,8 @@ export function DisputeListPage() {
         // 신고자가 requester면 opponent가 상대방, 반대도 마찬가지
         const rep = record.reporter.id;
         const isReq = record.match.requester.userId === rep;
-        const counterpart = isReq
-          ? record.match.opponent.nickname
-          : record.match.requester.nickname;
-        return counterpart || '-';
+        const counterpart = isReq ? record.match.opponent : record.match.requester;
+        return <UserLink userId={counterpart.userId}>{counterpart.nickname || '-'}</UserLink>;
       },
       width: 140,
     },

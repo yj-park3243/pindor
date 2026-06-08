@@ -24,6 +24,7 @@ import {
   REPORT_TARGET_TYPE_CONFIG,
 } from '@/config/constants';
 import type { Report, ReportStatus, ReportTargetType } from '@/types/report';
+import { UserLink } from '@/components/UserLink';
 
 const { Title, Text } = Typography;
 const { TextArea } = Input;
@@ -67,7 +68,9 @@ export function ReportListPage() {
     {
       title: '신고자',
       key: 'reporter',
-      render: (_, record) => record.reporter?.nickname || '-',
+      render: (_, record) => (
+        <UserLink userId={record.reporter?.id}>{record.reporter?.nickname || '-'}</UserLink>
+      ),
       width: 120,
     },
     {

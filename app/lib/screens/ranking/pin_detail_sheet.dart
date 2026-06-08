@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../config/sports.dart';
 import '../../config/theme.dart';
 import '../../core/auth/verification_gate.dart';
 import '../../models/pin.dart';
 import '../../providers/ranking_provider.dart';
 import '../../providers/sport_preference_provider.dart';
+import '../../widgets/common/app_toast.dart';
 import '../../widgets/common/loading_indicator.dart';
 import '../../widgets/common/sport_selector.dart';
 import '../../widgets/ranking/ranking_list_tile.dart';
@@ -30,7 +32,15 @@ class _PinDetailSheetState extends ConsumerState<PinDetailSheet> {
   @override
   void initState() {
     super.initState();
-    _selectedSport = ref.read(sportPreferenceProvider);
+    final preferred = ref.read(sportPreferenceProvider);
+    // 허용 종목이 있으면 그 안에서 선택, 없으면 첫 허용 종목으로 리셋
+    if (widget.pin.isSportAllowed(preferred)) {
+      _selectedSport = preferred;
+    } else if (widget.pin.hasSportRestriction) {
+      _selectedSport = widget.pin.allowedSports!.first;
+    } else {
+      _selectedSport = preferred;
+    }
   }
 
   @override
@@ -102,12 +112,34 @@ class _PinDetailSheetState extends ConsumerState<PinDetailSheet> {
             ],
           ),
 
+          // 제약 뱃지 (제한 없으면 미표시)
+          if (widget.pin.hasSportRestriction || widget.pin.hasAgeRestriction) ...[
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                if (widget.pin.hasSportRestriction)
+                  _RestrictionBadge(
+                    label: '${widget.pin.allowedSports!.map(sportLabel).join('·')} 전용',
+                  ),
+                if (widget.pin.hasAgeRestriction)
+                  _RestrictionBadge(label: '${widget.pin.ageLabel} 전용'),
+              ],
+            ),
+          ],
+
           const SizedBox(height: 14),
 
-          // 스포츠 선택 — 매칭 요청 페이지와 동일한 공용 SportSelector 사용
+          // 스포츠 선택 — 허용 종목만 필터해서 전달
           SportSelector(
             selected: _selectedSport,
             onSelected: (value) => setState(() => _selectedSport = value),
+            sports: widget.pin.hasSportRestriction
+                ? activeSports()
+                    .where((s) => widget.pin.allowedSports!.contains(s.value))
+                    .toList()
+                : null,
           ),
 
           const SizedBox(height: 14),
@@ -153,6 +185,24 @@ class _PinDetailSheetState extends ConsumerState<PinDetailSheet> {
                   color: AppTheme.primaryColor,
                   filled: true,
                   onTap: () async {
+                    // 종목 불가 체크
+                    if (!widget.pin.isSportAllowed(_selectedSport)) {
+                      AppToast.error(
+                        '이 핀은 ${widget.pin.allowedSports!.map(sportLabel).join(', ')} 종목만 매칭 가능합니다.',
+                      );
+                      return;
+                    }
+                    // 연령 제한 + eligibility 체크
+                    final reason = widget.pin.eligibilityReason;
+                    if (reason == 'VERIFY_REQUIRED') {
+                      if (!context.mounted) return;
+                      await ensurePhoneVerified(context, ref);
+                      return;
+                    }
+                    if (reason == 'AGE_NOT_ALLOWED') {
+                      AppToast.error('이 핀은 ${widget.pin.ageLabel} 이용 가능합니다.');
+                      return;
+                    }
                     if (!await ensurePhoneVerified(context, ref) ||
                         !context.mounted) {
                       return;
@@ -473,6 +523,33 @@ class _MatchCtaCard extends StatelessWidget {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+// ─── 핀 접근 제약 뱃지 ───
+class _RestrictionBadge extends StatelessWidget {
+  final String label;
+
+  const _RestrictionBadge({required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: Colors.orange.shade700.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: Colors.orange.shade700.withValues(alpha: 0.4)),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+          color: Colors.orange.shade300,
         ),
       ),
     );

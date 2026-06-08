@@ -23,6 +23,7 @@ import { MetLocationModal } from '@/components/MetLocationModal';
 import { MATCH_STATUS_CONFIG, SPORT_TYPE_CONFIG } from '@/config/constants';
 import type { Match, MatchStatus } from '@/types/match';
 import type { SportType } from '@/types/user';
+import { UserLink } from '@/components/UserLink';
 
 const { Title, Text } = Typography;
 
@@ -71,14 +72,36 @@ export function MatchListPage() {
       width: 90,
     },
     {
+      title: '핀',
+      key: 'pin',
+      render: (_, record) =>
+        record.pin?.name ? (
+          <Space size={4}>
+            <EnvironmentOutlined style={{ color: '#888' }} />
+            <Text style={{ fontSize: 13 }}>{record.pin.name}</Text>
+          </Space>
+        ) : (
+          <Text type="secondary">-</Text>
+        ),
+      width: 150,
+    },
+    {
       title: '요청자',
       key: 'requester',
-      render: (_, record) => record.requesterProfile?.user?.nickname || '-',
+      render: (_, record) => (
+        <UserLink userId={record.requesterProfile?.user?.id}>
+          {record.requesterProfile?.user?.nickname || '-'}
+        </UserLink>
+      ),
     },
     {
       title: '상대방',
       key: 'opponent',
-      render: (_, record) => record.opponentProfile?.user?.nickname || '-',
+      render: (_, record) => (
+        <UserLink userId={record.opponentProfile?.user?.id}>
+          {record.opponentProfile?.user?.nickname || '-'}
+        </UserLink>
+      ),
     },
     {
       title: '상태',
@@ -89,6 +112,30 @@ export function MatchListPage() {
         return <Badge status="processing" text={<Tag color={cfg.color}>{cfg.label}</Tag>} />;
       },
       width: 110,
+    },
+    {
+      title: '응답 (승인/거절)',
+      key: 'acceptances',
+      render: (_, record) => {
+        const accs = record.acceptances ?? [];
+        if (accs.length === 0) return <Text type="secondary">-</Text>;
+        return (
+          <Space direction="vertical" size={2}>
+            {accs.map((a) => (
+              <Space key={a.userId} size={6}>
+                <Tag
+                  color={a.accepted === true ? 'green' : a.accepted === false ? 'red' : 'default'}
+                  style={{ marginInlineEnd: 0 }}
+                >
+                  {a.accepted === true ? '승인' : a.accepted === false ? '거절' : '대기'}
+                </Tag>
+                <UserLink userId={a.userId}>{a.nickname ?? a.userId.slice(0, 8)}</UserLink>
+              </Space>
+            ))}
+          </Space>
+        );
+      },
+      width: 200,
     },
     {
       title: '예정일',
@@ -230,7 +277,7 @@ export function MatchListPage() {
             showTotal: (total) => `총 ${(total ?? 0).toLocaleString()}건`,
             onChange: setPage,
           }}
-          scroll={{ x: 900 }}
+          scroll={{ x: 1250 }}
         />
       </Card>
 

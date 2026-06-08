@@ -178,7 +178,7 @@ export class ChatService {
     await this.validateRoomParticipant(userId, roomId);
 
     if (dto.messageType === 'TEXT' && dto.content) {
-      if (dto.content.length > 500) {
+      if (dto.content.length > 2000) {
         throw AppError.badRequest(ErrorCode.CHAT_MESSAGE_TOO_LONG);
       }
     }

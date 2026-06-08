@@ -1,11 +1,14 @@
 import apiClient from '@/config/api';
 import type { Pin, PinStats, PinListFilter } from '@/types/pin';
+import type { SportType } from '@/types/user';
 import type { PaginatedResponse } from '@/types/common';
 
 export interface PinListParams extends PinListFilter {
   page?: number;
   pageSize?: number;
   bounds?: { north: number; south: number; east: number; west: number };
+  sortBy?: 'userCount' | 'createdAt';
+  sortOrder?: 'asc' | 'desc';
 }
 
 export interface PinCreateRequest {
@@ -14,6 +17,10 @@ export interface PinCreateRequest {
   boundary?: GeoJSON.Polygon;
   level: string;
   parentPinId?: string;
+  // 핀 접근 제약 (null = 해제). 빈 배열/null = 전체 허용
+  allowedSports?: SportType[] | null;
+  minAge?: number | null;
+  maxAge?: number | null;
 }
 
 export interface PinUpdateRequest extends Partial<PinCreateRequest> {

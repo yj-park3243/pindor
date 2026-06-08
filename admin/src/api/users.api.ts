@@ -49,6 +49,11 @@ export const usersApi = {
     await apiClient.delete(`/admin/users/${id}`, { data: { reason } });
   },
 
+  // 사용자 완전 삭제 (hard delete) — 활동 이력이 남아 있으면 서버가 409 로 차단
+  hardDelete: async (id: string): Promise<void> => {
+    await apiClient.delete(`/admin/users/${id}/hard`);
+  },
+
   // 휴대폰 인증 수동 처리/해제
   setVerified: async (id: string, isVerified: boolean): Promise<User> => {
     const response = await apiClient.patch(`/admin/users/${id}/verify`, {

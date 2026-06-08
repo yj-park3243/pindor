@@ -14,6 +14,16 @@ export interface AdConfig {
   admob?: { nativeId: string };
 }
 
+/** 종목별 원격 설정 항목 (app_versions.sport_config 배열의 원소) */
+export interface SportConfigItem {
+  /** 종목 식별값 — 변경 불가 (예: "GOLF", "BOWLING") */
+  value: string;
+  /** 앱에 표시할 종목명 (커스텀 가능) */
+  label: string;
+  /** 노출 여부 — false면 앱 종목 목록에서 숨김 */
+  visible: boolean;
+}
+
 @Entity('app_versions')
 export class AppVersion {
   @PrimaryGeneratedColumn('uuid')
@@ -48,6 +58,9 @@ export class AppVersion {
 
   @Column({ name: 'ad_config', type: 'jsonb', nullable: true })
   adConfig!: AdConfig | null; // 광고 네트워크 우선순위 + 키 (원격 제어). null이면 앱 기본 동작
+
+  @Column({ name: 'sport_config', type: 'jsonb', nullable: true })
+  sportConfig!: SportConfigItem[] | null; // 종목 순서·노출·표시명 원격 제어. null이면 앱 하드코딩 기본값
 
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt!: Date;

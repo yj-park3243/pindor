@@ -34,6 +34,7 @@ import { adminMatchesRoutes } from './modules/admin/admin-matches.routes.js';
 import { adminProfilesRoutes } from './modules/admin/admin-profiles.routes.js';
 import { adminRankingsRoutes } from './modules/admin/admin-rankings.routes.js';
 import { adminPinsExtRoutes } from './modules/admin/admin-pins-ext.routes.js';
+import { adminLeaguesRoutes } from './modules/admin/admin-leagues.routes.js';
 import { adminPostsRoutes } from './modules/admin/admin-posts.routes.js';
 import { adminReportsExtRoutes } from './modules/admin/admin-reports-ext.routes.js';
 import { adminNotificationsRoutes } from './modules/admin/admin-notifications.routes.js';
@@ -55,6 +56,7 @@ import { adminScreenAnalyticsRoutes } from './modules/admin/admin-screen-analyti
 import { screenViewRoutes } from './modules/analytics/screen-view.routes.js';
 import { adminNoshowRoutes } from './modules/admin/admin-noshow.routes.js';
 import { landingRoutes } from './modules/landing/landing.routes.js';
+import { leaguePublicApiRoutes, leagueCupPageRoute } from './modules/landing/league-public.routes.js';
 
 export async function createApp(): Promise<FastifyInstance> {
   const fastify = Fastify({
@@ -347,6 +349,7 @@ export async function createApp(): Promise<FastifyInstance> {
   await fastify.register(adminProfilesRoutes, { prefix: V1_PREFIX });
   await fastify.register(adminRankingsRoutes, { prefix: V1_PREFIX });
   await fastify.register(adminPinsExtRoutes, { prefix: V1_PREFIX });
+  await fastify.register(adminLeaguesRoutes, { prefix: V1_PREFIX });
   await fastify.register(adminPostsRoutes, { prefix: V1_PREFIX });
   await fastify.register(adminReportsExtRoutes, { prefix: V1_PREFIX });
   await fastify.register(adminNotificationsRoutes, { prefix: V1_PREFIX });
@@ -368,6 +371,8 @@ export async function createApp(): Promise<FastifyInstance> {
   await fastify.register(adminNoshowRoutes, { prefix: V1_PREFIX });
   await fastify.register(openRoomRoutes, { prefix: V1_PREFIX });
   await fastify.register(placesRoutes, { prefix: V1_PREFIX });
+  await fastify.register(leaguePublicApiRoutes, { prefix: V1_PREFIX });
+  await fastify.register(leagueCupPageRoute); // 공개 대회 SSR — prefix 없이 (pins.kr/cup/:slug)
 
   // ─────────────────────────────────────
   // 헬스체크 엔드포인트

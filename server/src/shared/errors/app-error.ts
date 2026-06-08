@@ -178,7 +178,7 @@ export class AppError extends Error {
       [ErrorCode.CHAT_ROOM_NOT_FOUND]: '채팅방을 찾을 수 없습니다.',
       [ErrorCode.CHAT_NOT_PARTICIPANT]: '해당 채팅방의 참여자가 아닙니다.',
       [ErrorCode.CHAT_ROOM_BLOCKED]: '차단된 채팅방입니다.',
-      [ErrorCode.CHAT_MESSAGE_TOO_LONG]: '메시지는 최대 500자까지 입력할 수 있습니다.',
+      [ErrorCode.CHAT_MESSAGE_TOO_LONG]: '메시지는 최대 2000자까지 입력할 수 있습니다.',
       [ErrorCode.RANK_PIN_NOT_FOUND]: '핀 랭킹을 찾을 수 없습니다.',
       [ErrorCode.PIN_NOT_FOUND]: '핀을 찾을 수 없습니다.',
       [ErrorCode.PIN_NOT_ACTIVE]: '비활성화된 핀입니다.',

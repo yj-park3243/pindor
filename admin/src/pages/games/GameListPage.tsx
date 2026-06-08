@@ -22,6 +22,7 @@ import { GAME_RESULT_STATUS_CONFIG, SPORT_TYPE_CONFIG } from '@/config/constants
 import type { Game, GameResultStatus } from '@/types/game';
 import type { SportType } from '@/types/user';
 import { ROUTES } from '@/config/routes';
+import { UserLink } from '@/components/UserLink';
 
 const { Title, Text } = Typography;
 
@@ -65,18 +66,22 @@ export function GameListPage() {
     {
       title: '요청자',
       key: 'requester',
-      render: (_, record) =>
-        record.requesterProfile?.user?.nickname ||
-        (record as any).match?.requesterProfile?.user?.nickname ||
-        '-',
+      render: (_, record) => {
+        const u =
+          record.requesterProfile?.user ||
+          (record as any).match?.requesterProfile?.user;
+        return <UserLink userId={u?.id}>{u?.nickname || '-'}</UserLink>;
+      },
     },
     {
       title: '상대방',
       key: 'opponent',
-      render: (_, record) =>
-        record.opponentProfile?.user?.nickname ||
-        (record as any).match?.opponentProfile?.user?.nickname ||
-        '-',
+      render: (_, record) => {
+        const u =
+          record.opponentProfile?.user ||
+          (record as any).match?.opponentProfile?.user;
+        return <UserLink userId={u?.id}>{u?.nickname || '-'}</UserLink>;
+      },
     },
     {
       title: '경기 상태',
@@ -97,15 +102,19 @@ export function GameListPage() {
       key: 'winner',
       render: (_, record) => {
         // winner 관계가 없으면 winnerProfileId로 requester/opponent 중 매칭
-        if (record.winner?.user?.nickname) return record.winner.user.nickname;
+        if (record.winner?.user?.nickname) {
+          return (
+            <UserLink userId={record.winner.user.id}>{record.winner.user.nickname}</UserLink>
+          );
+        }
         const wid = (record as any).winnerProfileId;
         if (!wid) return '-';
         const match = (record as any).match;
         const rp = record.requesterProfile || match?.requesterProfile;
         const op = record.opponentProfile || match?.opponentProfile;
-        if (rp?.id === wid) return rp.user?.nickname ?? '-';
-        if (op?.id === wid) return op.user?.nickname ?? '-';
-        return '-';
+        const winnerUser = rp?.id === wid ? rp.user : op?.id === wid ? op.user : null;
+        if (!winnerUser) return '-';
+        return <UserLink userId={winnerUser.id}>{winnerUser.nickname ?? '-'}</UserLink>;
       },
       width: 120,
     },

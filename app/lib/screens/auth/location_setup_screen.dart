@@ -167,6 +167,22 @@ class _LocationSetupScreenState extends ConsumerState<LocationSetupScreen> {
     }
   }
 
+  /// 내 위치로 카메라 이동 (최신 GPS 위치를 다시 조회)
+  Future<void> _goToMyLocation() async {
+    final pos = await LocationUtils.getCurrentPosition();
+    if (!mounted) return;
+    if (pos == null) {
+      AppToast.error('현재 위치를 가져올 수 없습니다. 위치 권한을 확인해주세요.');
+      return;
+    }
+    _lastPosition = pos;
+    final target = NLatLng(pos.latitude, pos.longitude);
+    setState(() => _currentLocation = target);
+    _mapController?.updateCamera(
+      NCameraUpdate.scrollAndZoomTo(target: target, zoom: 14),
+    );
+  }
+
   /// 검색 쿼리로 핀 목록 필터링 (name + searchKeywords 대상)
   List<Pin> _filterPins(List<Pin> pins, String query) {
     final q = query.trim().toLowerCase();
@@ -478,6 +494,20 @@ class _LocationSetupScreenState extends ConsumerState<LocationSetupScreen> {
                       ),
                     ),
                   ),
+
+                // 내 위치로 이동 버튼
+                Positioned(
+                  right: 16,
+                  bottom: 16,
+                  child: FloatingActionButton.small(
+                    heroTag: 'setup_location',
+                    onPressed: _goToMyLocation,
+                    backgroundColor: const Color(0xFF1E1E1E),
+                    foregroundColor: AppTheme.primaryColor,
+                    elevation: 6,
+                    child: const Icon(Icons.my_location_rounded),
+                  ),
+                ),
               ],
             ),
           ),

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../config/theme.dart';
+import '../../config/sports.dart';
 
 /// 디자이너 PINDOR 시안 기반 종목 배지
 /// - 원형 그라데이션 배경 (tokens.js sport colors 기반)
@@ -54,10 +55,9 @@ class SportBadge extends StatelessWidget {
             : null,
       ),
       child: Center(
-        child: Icon(
-          icon,
+        child: SportGlyph(
+          sportValue,
           size: size * 0.5,
-          color: selected ? Colors.white : c1,
         ),
       ),
     );

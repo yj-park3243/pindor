@@ -102,15 +102,22 @@ class PushNotificationService {
     _onMessageSub = FirebaseMessaging.onMessage.listen((RemoteMessage message) {
       debugPrint('[Push] 포그라운드 메시지: ${message.notification?.title}');
 
-      // MATCH_PENDING_ACCEPT는 소켓 상태와 관계없이 딥링크 처리 (소켓 유실 대비)
+      // MATCH_PENDING_ACCEPT(매칭 수락 10분 제한)는 절대 놓치면 안 되는 알림.
+      // 기존엔 _handleDeepLink(화면 전환)만 했는데, 포그라운드에서 전환이 실패하거나
+      // 사용자가 순간 놓치면 알림도 화면도 없이 매칭을 놓치고 타임아웃되는 버그가 있었다.
+      // → 화면 전환과 함께 로컬 알림도 반드시 표시해 인지를 보장한다.
       final type = message.data['type'] as String?;
       if (type == 'MATCH_PENDING_ACCEPT') {
+        LocalNotificationService.instance.showFromRemoteMessage(message);
         _handleDeepLink(message);
         return;
       }
 
-      // 기타 알림: 소켓이 끊겼을 때만 로컬 알림 표시
-      if (!SocketService.instance.isConnected) {
+      // 매칭 관련 알림(MATCH_*)은 놓치면 매칭 실패로 이어지므로 소켓 연결 여부와
+      // 무관하게 항상 로컬 알림을 표시한다. 채팅 등 나머지는 소켓이 붙어 있으면
+      // 실시간 화면 반영되므로 끊겼을 때만 표시한다. (서버가 채팅방 접속 중이면 푸시 자체를 skip)
+      if (shouldShowForegroundAlert(type,
+          socketConnected: SocketService.instance.isConnected)) {
         LocalNotificationService.instance.showFromRemoteMessage(message);
       }
     });
@@ -258,5 +265,12 @@ class PushNotificationService {
       }
     }
   }
+}
 
+/// 포그라운드에서 FCM 알림을 로컬 표시할지 결정.
+/// 매칭 관련(MATCH_*)은 소켓 연결 여부와 무관하게 항상 표시(놓치면 매칭 실패로 이어짐),
+/// 그 외(채팅 등)는 소켓이 끊겼을 때만 표시(연결 시 실시간 화면 반영).
+bool shouldShowForegroundAlert(String? type, {required bool socketConnected}) {
+  final isMatchAlert = type != null && type.startsWith('MATCH_');
+  return isMatchAlert || !socketConnected;
 }

@@ -190,6 +190,11 @@ async function start(): Promise<void> {
     END $$;
   `).catch((e: any) => console.warn('[Server] ALTER TABLE app_versions (require_phone_verification):', e.message));
 
+  // app_versions: 종목 원격 제어 컬럼 추가 (없으면)
+  await AppDataSource.query(
+    `ALTER TABLE app_versions ADD COLUMN IF NOT EXISTS sport_config JSONB NULL;`
+  ).catch((e: any) => console.warn('[Server] ALTER TABLE app_versions (sport_config):', e.message));
+
   // ─── 캠페인 알림 마이그레이션 ───
   // notification_settings: 캠페인 토글 컬럼 추가
   await AppDataSource.query(`
@@ -835,6 +840,10 @@ async function start(): Promise<void> {
     // 5분마다 경기 결과 자동 확정 백업 폴링 (3일 무입력 → 무승부, 3분 단측 → 채택)
     // BullMQ delayed job이 메인이지만, 누락 방지를 위한 백업
     setInterval(() => processAutoResolveGames().catch(console.error), 5 * 60 * 1000);
+
+    // 5분마다 리그 라이프사이클 (SCHEDULED→ACTIVE→ENDED→ARCHIVED + 시작/마감/종료/수상 푸시)
+    const { runLeagueLifecycle } = await import('./workers/league-lifecycle.worker.js');
+    setInterval(() => runLeagueLifecycle().catch(console.error), 5 * 60 * 1000);
   }
 
   // ─────────────────────────────────────

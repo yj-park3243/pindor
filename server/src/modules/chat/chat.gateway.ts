@@ -281,8 +281,8 @@ export function setupSocketGateway(io: Server, redis: Redis): void {
           return;
         }
 
-        if (data.messageType === 'TEXT' && data.content.length > 500) {
-          socket.emit('ERROR', { code: 'MESSAGE_TOO_LONG', message: '메시지는 최대 500자입니다.' });
+        if (data.messageType === 'TEXT' && data.content.length > 2000) {
+          socket.emit('ERROR', { code: 'MESSAGE_TOO_LONG', message: '메시지는 최대 2000자입니다.' });
           ack?.({ ok: false });
           return;
         }
@@ -631,8 +631,8 @@ export function setupSocketGateway(io: Server, redis: Redis): void {
         }
 
         const contentStr = data.content ?? '';
-        if (contentStr.length > 500) {
-          socket.emit('ERROR', { code: 'MESSAGE_TOO_LONG', message: '메시지는 최대 500자입니다.' });
+        if (contentStr.length > 2000) {
+          socket.emit('ERROR', { code: 'MESSAGE_TOO_LONG', message: '메시지는 최대 2000자입니다.' });
           ack?.({ ok: false });
           return;
         }

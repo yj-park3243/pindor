@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { message } from 'antd';
+import { AxiosError } from 'axios';
 import { usersApi, type UserListParams } from '@/api/users.api';
 import type { User, UserStatus } from '@/types/user';
 import type { PaginatedResponse } from '@/types/common';
@@ -127,6 +128,27 @@ export function useWithdrawUser() {
     },
     onError: () => {
       message.error('탈퇴 처리에 실패했습니다.');
+    },
+  });
+}
+
+// 사용자 완전 삭제 (hard delete) 뮤테이션
+// 서버가 활동 이력으로 차단하면(409) 어떤 이력이 남았는지 담긴 메시지를 그대로 노출한다.
+export function useHardDeleteUser() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (id: string) => usersApi.hardDelete(id),
+    onSuccess: () => {
+      message.success('사용자가 완전히 삭제되었습니다.');
+      queryClient.invalidateQueries({ queryKey: USER_QUERY_KEYS.all });
+    },
+    onError: (err) => {
+      const serverMessage =
+        err instanceof AxiosError
+          ? (err.response?.data as { error?: { message?: string } } | undefined)?.error?.message
+          : undefined;
+      message.error(serverMessage ?? '완전 삭제에 실패했습니다.');
     },
   });
 }

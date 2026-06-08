@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>핀돌 1.4.4 — 앱 + 매칭 E2E 데모</title>
+<style>
+  body { background:#0d0d0f; color:#eee; font-family:-apple-system,sans-serif; padding:28px; max-width:1150px; margin:0 auto; }
+  h1 { color:#ff7a18; }
+  h2 { color:#ff7a18; margin-top:34px; border-bottom:1px solid #333; padding-bottom:6px; }
+  .lead { color:#bbb; line-height:1.6; }
+  .emoji { font-size:18px; }
+  video { width:400px; border:1px solid #444; border-radius:10px; background:#000; }
+  .grid { display:flex; flex-wrap:wrap; gap:16px; margin-top:12px; }
+  figure { margin:0; }
+  figure img { width:270px; border:1px solid #444; border-radius:10px; display:block; }
+  figcaption { color:#aaa; font-size:13px; margin-top:6px; }
+  .note { color:#888; font-size:13px; }
+  .ok { color:#3ddc84; }
+  table { border-collapse:collapse; margin-top:10px; }
+  td,th { border:1px solid #333; padding:6px 12px; font-size:14px; }
+</style>
+</head>
+<body>
+  <h1>핀돌 1.4.4 — 앱 + 매칭 E2E 데모 (시뮬 4대)</h1>
+
+  <h2>▶ 슬라이드쇼 (mp4)</h2>
+  <video controls src="demo_slideshow.mp4"></video>
+
+  <h2>1. 스포츠 이모지 (이번 변경)</h2>
+  <p class="lead"><span class="emoji">⛳ 골프 · 🎱 당구 · 🎾 테니스 · 🏓 탁구 · 🏸 배드민턴 · 🎳 볼링 · ✊ 가위바위보 · 💪 팔씨름</span></p>
+  <div class="grid">
+    <figure><img src="g1_home.png"><figcaption>홈 (군산역·골프)</figcaption></figure>
+    <figure><img src="g2_match_golf.png"><figcaption>매칭 요청 — 골프 ⛳</figcaption></figure>
+    <figure><img src="g3_sport_emoji.png"><figcaption>종목 선택 — 전체 이모지</figcaption></figure>
+    <figure><img src="g4_map.png"><figcaption>지도 — 핀 기반</figcaption></figure>
+  </div>
+
+  <h2>2. 매칭 E2E (자동매칭 → 수락 → 채팅 / 거절·타임아웃)</h2>
+  <p class="lead">
+    시뮬 4대(골퍼1956/5611/1169/3353) 자동매칭 토글 ON →
+    워커 페어링 → 4대 수락화면 → 수락 시 <b class="ok">MATCHED·채팅</b>, 미수락 시 <b>타임아웃→CANCELLED</b>.
+  </p>
+  <table>
+    <tr><th>단계</th><th>결과</th></tr>
+    <tr><td>자동매칭 토글 ON (notification_settings)</td><td class="ok">✓ 4대</td></tr>
+    <tr><td>워커 자동 페어링</td><td class="ok">✓ offer 2 + PENDING_ACCEPT</td></tr>
+    <tr><td>수락 화면 표시</td><td class="ok">✓ 4대 "상대를 찾았습니다"</td></tr>
+    <tr><td>양쪽 수락 → 매칭 성사</td><td class="ok">✓ CHAT 1 (VS 대결)</td></tr>
+    <tr><td>거절 / 타임아웃</td><td class="ok">✓ CANCELLED 4</td></tr>
+  </table>
+  <div class="grid">
+    <figure><img src="x1_match_found.png"><figcaption>① 수락화면 — 상대(골퍼5611)·카운트다운·수락/거절</figcaption></figure>
+    <figure><img src="x2_matched_vs.png"><figcaption>② 수락 성사 — VS 대결 + 채팅하기</figcaption></figure>
+    <figure><img src="x3_timeout_home.png"><figcaption>③ 타임아웃/거절 → 홈 (CANCELLED)</figcaption></figure>
+    <figure><img src="x4_final_4dev.png" style="width:580px"><figcaption>④ 시뮬 4대 동시 — 다수 MATCHED(VS 대결 + 채팅하기)</figcaption></figure>
+  </div>
+
+  <p class="note">
+    ※ 실시간 화면 녹화는 시뮬 idb/simctl 충돌로 0바이트가 나와 스크린샷 슬라이드쇼로 구성.
+    매칭 수락/거절 "버튼"은 시뮬 하단 영역에서 idb 탭이 안 먹혀, 수락은 서버 accept API로 트리거하고
+    앱에서 MATCHED·채팅 전환이 뜨는지(실제 화면)로 검증함.
+  </p>
+</body>
+</html>

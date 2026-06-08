@@ -53,7 +53,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
 
   Future<void> _checkAuthAndNavigate() async {
     // 인증 상태 대기 + 스플래시 최소 표시 시간을 병렬 처리
-    final minDelay = Future.delayed(const Duration(milliseconds: 1800));
+    final minDelay = Future.delayed(const Duration(milliseconds: 2300));
 
     // /app-version 토글(requirePhoneVerification 등) 로드 — router redirect 평가 전에
     // 끝나야 platform별 본인인증 강제 여부가 정확히 반영된다.

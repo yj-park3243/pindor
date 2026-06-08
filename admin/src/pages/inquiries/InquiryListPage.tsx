@@ -20,6 +20,7 @@ import dayjs from 'dayjs';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { inquiriesApi } from '@/api/inquiries.api';
 import type { Inquiry, InquiryStatus, InquiryCategory } from '@/api/inquiries.api';
+import { UserLink } from '@/components/UserLink';
 
 const { Title, Text, Paragraph } = Typography;
 const { TextArea } = Input;
@@ -103,7 +104,9 @@ export function InquiryListPage() {
       width: 180,
       render: (_, record) => (
         <div>
-          <div>{record.user?.nickname ?? '-'}</div>
+          <div>
+            <UserLink userId={record.user?.id}>{record.user?.nickname ?? '-'}</UserLink>
+          </div>
           <Text type="secondary" style={{ fontSize: 12 }}>{record.user?.email ?? ''}</Text>
         </div>
       ),

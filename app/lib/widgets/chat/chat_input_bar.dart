@@ -88,7 +88,7 @@ class _ChatInputBarState extends State<ChatInputBar> {
                 controller: _controller,
                 enabled: widget.enabled,
                 maxLines: null,
-                maxLength: 500,
+                maxLength: 2000,
                 textInputAction: TextInputAction.newline,
                 decoration: const InputDecoration(
                   hintText: '메시지를 입력하세요...',

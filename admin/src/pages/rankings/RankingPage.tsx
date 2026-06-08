@@ -22,6 +22,7 @@ import { useRankingList, useAnomalyList, useResolveAnomaly, useResetSeason } fro
 import { usePinList } from '@/hooks/usePins';
 import { TierBadge } from '@/components/TierBadge';
 import { UserAvatar } from '@/components/UserAvatar';
+import { UserLink } from '@/components/UserLink';
 import { SPORT_TYPE_CONFIG, TIER_CONFIG } from '@/config/constants';
 import type { RankingEntry, RankingAnomalyFlag } from '@/types/ranking';
 import type { SportType, Tier } from '@/types/user';
@@ -90,11 +91,13 @@ export function RankingPage() {
           (record as any).sportsProfile?.user ??
           null;
         return (
-          <UserAvatar
-            src={user?.profileImageUrl}
-            nickname={user?.nickname || '-'}
-            size="small"
-          />
+          <UserLink userId={user?.id}>
+            <UserAvatar
+              src={user?.profileImageUrl}
+              nickname={user?.nickname || '-'}
+              size="small"
+            />
+          </UserLink>
         );
       },
     },

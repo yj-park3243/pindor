@@ -25,6 +25,8 @@ import {
   ResultConfirmation,
   ScoreHistory,
   RankingEntry,
+  League,
+  LeagueEntry,
   MannerRating,
 } from '../../entities/index.js';
 import { Tier } from '../../entities/index.js';
@@ -665,6 +667,20 @@ export class GamesService {
       isCasual = (matchRequest as any)?.isCasual === true;
     }
 
+    // ─── 리그 모드 분기: 해당 핀+종목에 진행 중(ACTIVE) 리그가 있으면
+    // 리그 점수판(league_entries)에만 반영하고 평소 랭킹은 전부 동결. design-league-system.md §6 ───
+    if (!isCasual && match.pinId) {
+      const leagueSportType = match.requesterProfile.sportType;
+      const nowLeague = new Date();
+      const activeLeague = await this.dataSource.getRepository(League).findOne({
+        where: { pinId: match.pinId, sportType: leagueSportType as any, status: 'ACTIVE' as any },
+      });
+      if (activeLeague && nowLeague >= activeLeague.startsAt && nowLeague <= activeLeague.endsAt) {
+        await this.applyLeagueElo(gameId, game, match, activeLeague);
+        return false; // 평소 점수 로직(RankingEntry/SportsProfile/글리코/핀 랭킹 캐시) 전부 스킵 → 동결
+      }
+    }
+
     const requesterProfile = match.requesterProfile;
     const opponentProfile = match.opponentProfile;
 
@@ -731,7 +747,7 @@ export class GamesService {
     const [requesterWeekHistory, opponentWeekHistory] = await Promise.all([
       this.scoreHistoryRepo
         .createQueryBuilder('sh')
-        .where('sh.sportsProfileId = :id AND sh.createdAt >= :since AND sh.changeType IN (:...types)', {
+        .where('sh.sportsProfileId = :id AND sh.createdAt >= :since AND sh.changeType IN (:...types) AND sh.leagueId IS NULL', {
           id: requesterProfile.id,
           since: sevenDaysAgo,
           types: ['GAME_WIN', 'GAME_LOSS', 'GAME_DRAW'],
@@ -740,7 +756,7 @@ export class GamesService {
         .getMany(),
       this.scoreHistoryRepo
         .createQueryBuilder('sh')
-        .where('sh.sportsProfileId = :id AND sh.createdAt >= :since AND sh.changeType IN (:...types)', {
+        .where('sh.sportsProfileId = :id AND sh.createdAt >= :since AND sh.changeType IN (:...types) AND sh.leagueId IS NULL', {
           id: opponentProfile.id,
           since: sevenDaysAgo,
           types: ['GAME_WIN', 'GAME_LOSS', 'GAME_DRAW'],
@@ -1252,6 +1268,151 @@ export class GamesService {
     }
 
     return isCasual;
+  }
+
+  /**
+   * 리그 모드 점수 반영 — league_entries 점수판에만 반영하고
+   * RankingEntry/SportsProfile/글리코/Redis 핀 랭킹은 절대 건드리지 않는다(동결). design-league-system.md §6.
+   * applyEloChanges 의 비관적 잠금/중복 가드 패턴을 동일하게 적용해 이중 집계를 막는다.
+   */
+  private async applyLeagueElo(gameId: string, game: any, match: any, league: any): Promise<void> {
+    const requesterProfile = match.requesterProfile;
+    const opponentProfile = match.opponentProfile;
+
+    // 승자 판단
+    let resultForRequester: 'WIN' | 'LOSS' | 'DRAW';
+    if (!game.winnerProfileId) resultForRequester = 'DRAW';
+    else if (game.winnerProfileId === requesterProfile.id) resultForRequester = 'WIN';
+    else resultForRequester = 'LOSS';
+    const resultForOpponent: 'WIN' | 'LOSS' | 'DRAW' =
+      resultForRequester === 'WIN' ? 'LOSS' : resultForRequester === 'LOSS' ? 'WIN' : 'DRAW';
+
+    const LEAGUE_K = 24; // 리그 전용 고정 K (글리코/활동보너스 없음)
+
+    await this.dataSource.transaction(async (manager) => {
+      // 비관적 잠금 + 중복 가드 (applyEloChanges 와 동일 — 이중 집계 방지)
+      const lockedGame = await manager
+        .createQueryBuilder(Game, 'game')
+        .setLock('pessimistic_write')
+        .where('game.id = :id', { id: gameId })
+        .getOne();
+      if (!lockedGame || (lockedGame as any).resultStatus === 'VERIFIED') {
+        return; // 이미 처리됨
+      }
+
+      const leagueEntryRepo = manager.getRepository(LeagueEntry);
+      const now = new Date();
+
+      // 양쪽 LeagueEntry 조회 (없으면 startingScore 로 생성 = 자동 참가)
+      const loadOrInit = async (userId: string, sportsProfileId: string) => {
+        const found = await leagueEntryRepo.findOne({ where: { leagueId: league.id, userId } });
+        if (found) return found;
+        return leagueEntryRepo.create({
+          leagueId: league.id,
+          userId,
+          sportsProfileId,
+          score: league.startingScore ?? 1000,
+          gamesPlayed: 0,
+          wins: 0,
+          losses: 0,
+          draws: 0,
+          joinedAt: now,
+        });
+      };
+
+      const reqEntry = await loadOrInit(requesterProfile.userId, requesterProfile.id);
+      const oppEntry = await loadOrInit(opponentProfile.userId, opponentProfile.id);
+
+      const reqScoreBefore = reqEntry.score;
+      const oppScoreBefore = oppEntry.score;
+
+      const { newScoreA, changeA, newScoreB, changeB } = calculateBothElo(
+        reqScoreBefore,
+        oppScoreBefore,
+        LEAGUE_K,
+        LEAGUE_K,
+        resultForRequester,
+      );
+
+      reqEntry.score = newScoreA;
+      reqEntry.gamesPlayed += 1;
+      if (resultForRequester === 'WIN') reqEntry.wins += 1;
+      else if (resultForRequester === 'LOSS') reqEntry.losses += 1;
+      else reqEntry.draws += 1;
+
+      oppEntry.score = newScoreB;
+      oppEntry.gamesPlayed += 1;
+      if (resultForOpponent === 'WIN') oppEntry.wins += 1;
+      else if (resultForOpponent === 'LOSS') oppEntry.losses += 1;
+      else oppEntry.draws += 1;
+
+      await leagueEntryRepo.save([reqEntry, oppEntry]);
+
+      // 리그 전체 순위 재정렬 (score DESC) — 티어 개념 없음
+      const allEntries = await leagueEntryRepo.find({
+        where: { leagueId: league.id },
+        order: { score: 'DESC' },
+      });
+      for (let i = 0; i < allEntries.length; i++) {
+        const newRank = i + 1;
+        if (allEntries[i].rank !== newRank) {
+          await leagueEntryRepo.update(allEntries[i].id, { rank: newRank });
+        }
+      }
+
+      // ScoreHistory 2건 (league_id 채움 — 평소 활동량 집계와 league_id IS NULL 로 분리)
+      await manager.save(ScoreHistory, [
+        manager.create(ScoreHistory, {
+          sportsProfileId: requesterProfile.id,
+          gameId,
+          leagueId: league.id,
+          changeType:
+            resultForRequester === 'WIN'
+              ? ('GAME_WIN' as any)
+              : resultForRequester === 'LOSS'
+              ? ('GAME_LOSS' as any)
+              : ('GAME_DRAW' as any),
+          scoreBefore: reqScoreBefore,
+          scoreChange: changeA,
+          scoreAfter: newScoreA,
+          opponentScore: oppScoreBefore,
+          kFactor: LEAGUE_K,
+          isPlacementGame: false,
+        }),
+        manager.create(ScoreHistory, {
+          sportsProfileId: opponentProfile.id,
+          gameId,
+          leagueId: league.id,
+          changeType:
+            resultForOpponent === 'WIN'
+              ? ('GAME_WIN' as any)
+              : resultForOpponent === 'LOSS'
+              ? ('GAME_LOSS' as any)
+              : ('GAME_DRAW' as any),
+          scoreBefore: oppScoreBefore,
+          scoreChange: changeB,
+          scoreAfter: newScoreB,
+          opponentScore: reqScoreBefore,
+          kFactor: LEAGUE_K,
+          isPlacementGame: false,
+        }),
+      ]);
+
+      // 게임/매치 마무리 (RankingEntry/SportsProfile/Redis 핀 랭킹 캐시는 절대 미터치 → 동결)
+      await manager.update(Game, gameId, {
+        resultStatus: 'VERIFIED' as any,
+        verifiedAt: now,
+      });
+      await manager.update(Match, match.id, {
+        status: 'COMPLETED' as any,
+        completedAt: now,
+      });
+      if (match.matchRequestId) {
+        await manager.update(MatchRequest, match.matchRequestId, {
+          status: 'EXPIRED' as any,
+        });
+      }
+    });
   }
 
   // ─────────────────────────────────────

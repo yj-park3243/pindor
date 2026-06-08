@@ -210,6 +210,33 @@ export class MatchingService {
       }
     }
 
+    // ─── 핀 접근 제약 검증 (종목/연령) — 스포츠 프로필 자동생성 전에 차단 ───
+    {
+      const { PinsService } = await import('../pins/pins.service.js');
+      const eligibility = await new PinsService().checkPinEligibility(userId, dto.pinId, dto.sportType);
+      if (!eligibility.ok) {
+        if (eligibility.reason === 'VERIFY_REQUIRED') {
+          throw AppError.badRequest(
+            ErrorCode.VERIFICATION_REQUIRED,
+            '본인인증 후 이용할 수 있어요.',
+            { reason: 'VERIFY_REQUIRED', pinId: dto.pinId },
+          );
+        }
+        if (eligibility.reason === 'SPORT_NOT_ALLOWED') {
+          throw AppError.badRequest(
+            ErrorCode.VALIDATION_ERROR,
+            '이 핀에서는 허용된 종목만 매칭할 수 있습니다.',
+            { reason: 'SPORT_NOT_ALLOWED', allowedSports: eligibility.allowedSports },
+          );
+        }
+        throw AppError.badRequest(
+          ErrorCode.VALIDATION_ERROR,
+          '이 핀의 연령 제한에 해당하지 않습니다.',
+          { reason: 'AGE_NOT_ALLOWED', minAge: eligibility.minAge, maxAge: eligibility.maxAge },
+        );
+      }
+    }
+
     // 활성 스포츠 프로필 확인 — 없으면 자동 생성
     const spRows = await this.dataSource.query(
       `SELECT * FROM sports_profiles WHERE user_id = $1::uuid AND sport_type = $2::"SportType" AND is_active = true LIMIT 1`,
@@ -1131,6 +1158,7 @@ export class MatchingService {
     let notifData: any = null;
     let bothAccepted = false;
     let matchInvalid = false;
+    let extendedExpiresMs = 0; // 일반매칭 한쪽 수락 시 연장된 상대 수락시한(ms). 0 = 연장 안 함
 
     await this.dataSource.transaction(async (manager) => {
       // Match 상태 가드 — 취소/cleanup/만료로 종결(CANCELLED/CHAT 등)된 매치의
@@ -1163,7 +1191,16 @@ export class MatchingService {
 
       // 상대방 확인
       const opponentAcc = lockedAcceptances.find((a) => a.userId !== userId);
-      if (opponentAcc?.accepted !== true) return; // 상대 미수락 → 대기
+      if (opponentAcc?.accepted !== true) {
+        // 상대가 아직 미응답 → 일반 매칭이면 상대 수락 시한을 +5분 연장한다.
+        // (한쪽이 수락했으니, 상대가 푸시 받고 앱에 들어올 시간을 더 준다)
+        if (opponentAcc && !(lockedMatch as any).autoMatched) {
+          const newExpiresAt = new Date(opponentAcc.expiresAt.getTime() + 5 * 60 * 1000);
+          await manager.update(MatchAcceptance, opponentAcc.id, { expiresAt: newExpiresAt });
+          extendedExpiresMs = newExpiresAt.getTime();
+        }
+        return; // 상대 미수락 → 대기
+      }
 
       bothAccepted = true;
         // ChatRoom 생성
@@ -1270,6 +1307,23 @@ export class MatchingService {
       }
 
       return { status: 'MATCHED', message: '매칭이 확정되었습니다!', chatRoomId: createdChatRoomId };
+    }
+
+    // 일반 매칭 한쪽 수락 → 상대 수락 시한 +5분 연장됨 → accept-timeout job 을 늘어난 시한으로 재등록.
+    // (handleAcceptTimeout 은 expires_at 을 재확인하므로, 늘어난 시점에 다시 실행되도록 job 을 갱신한다)
+    if (extendedExpiresMs > 0) {
+      try {
+        const jobId = `accept-timeout-${matchId}`;
+        const existing = await this.matchAcceptTimeoutQueue.getJob(jobId);
+        if (existing) {
+          const data = existing.data;
+          await existing.remove();
+          const newDelay = Math.max(0, extendedExpiresMs - Date.now());
+          await this.matchAcceptTimeoutQueue.add('accept-timeout', data, { delay: newDelay, jobId });
+        }
+      } catch (e) {
+        console.warn(`[MatchAccept] accept-timeout 연장 재등록 실패 matchId=${matchId}:`, (e as Error).message);
+      }
     }
 
     // 상대가 아직 응답 안 했으면 대기 알림
@@ -2051,6 +2105,12 @@ export class MatchingService {
       winRate: number;
       lastMetAt: string | null;
       recentForm: string[];
+      pastGames: Array<{
+        matchId: string;
+        chatRoomId: string | null;
+        result: string;
+        date: string | null;
+      }>;
     } = {
       totalGames: 0,
       wins: 0,
@@ -2059,6 +2119,7 @@ export class MatchingService {
       winRate: 0,
       lastMetAt: null,
       recentForm: [],
+      pastGames: [],
     };
     if (opponentUserId) {
       const result = await this.matchRepo
@@ -2091,6 +2152,8 @@ export class MatchingService {
         )
         .andWhere("g.result_status = 'VERIFIED'")
         .select([
+          'm.id AS "matchId"',
+          'm.chat_room_id AS "chatRoomId"',
           'g.winner_profile_id AS "winnerProfileId"',
           'wp.user_id AS "winnerUserId"',
           'm.scheduled_date AS "scheduledDate"',
@@ -2104,6 +2167,12 @@ export class MatchingService {
       let losses = 0;
       let draws = 0;
       const recentForm: string[] = [];
+      const pastGames: Array<{
+        matchId: string;
+        chatRoomId: string | null;
+        result: string;
+        date: string | null;
+      }> = [];
       for (const g of games) {
         let result: 'W' | 'L' | 'D';
         if (!g.winnerUserId) {
@@ -2117,6 +2186,16 @@ export class MatchingService {
           losses++;
         }
         if (recentForm.length < 10) recentForm.push(result);
+        pastGames.push({
+          matchId: g.matchId,
+          chatRoomId: g.chatRoomId ?? null,
+          result,
+          date: g.playedAt
+            ? new Date(g.playedAt).toISOString()
+            : g.scheduledDate
+              ? new Date(g.scheduledDate).toISOString()
+              : null,
+        });
       }
       const total = wins + losses + draws;
       const lastMetAt = games[0]
@@ -2134,6 +2213,7 @@ export class MatchingService {
         winRate: total > 0 ? Math.round((wins / total) * 100) : 0,
         lastMetAt,
         recentForm,
+        pastGames,
       };
     }
 

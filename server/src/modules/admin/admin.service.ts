@@ -90,6 +90,7 @@ export class AdminService {
     gender?: string;
     devicePlatform?: string;
     loginProvider?: string;
+    favoritePinId?: string;
     dateFrom?: string;
     dateTo?: string;
     page?: number;
@@ -102,6 +103,7 @@ export class AdminService {
       gender,
       devicePlatform,
       loginProvider,
+      favoritePinId,
       dateFrom,
       dateTo,
     } = opts;
@@ -111,11 +113,15 @@ export class AdminService {
     const qb = userRepo
       .createQueryBuilder('user')
       .leftJoinAndSelect('user.sportsProfiles', 'sportsProfile', 'sportsProfile.isActive = true')
+      .leftJoinAndSelect('user.favoritePin', 'favoritePin')
       .leftJoinAndSelect('user.pinActivities', 'pinActivity')
       .leftJoinAndSelect('pinActivity.pin', 'activityPin');
 
     if (status) {
       qb.andWhere('user.status = :status', { status });
+    }
+    if (favoritePinId) {
+      qb.andWhere('user.favoritePinId = :favoritePinId', { favoritePinId });
     }
     if (search) {
       qb.andWhere(
@@ -299,11 +305,27 @@ export class AdminService {
   async listPins(opts: {
     level?: string;
     active?: boolean;
+    search?: string;
     page?: number;
     pageSize?: number;
+    sortBy?: string;
+    sortOrder?: string;
   } = {}) {
-    const { level, active } = opts;
+    const { level, active, search } = opts;
     const { page, pageSize, skip } = parsePageParams(opts);
+
+    // 정렬 컬럼/방향 화이트리스트 (SQL injection 방지)
+    const SORT_COLUMNS: Record<string, string> = {
+      userCount: 'p.user_count',
+      createdAt: 'p.created_at',
+    };
+    const sortColumn = SORT_COLUMNS[opts.sortBy ?? ''] ?? 'p.created_at';
+    const sortDir = opts.sortOrder === 'asc' ? 'ASC' : 'DESC';
+    // 동일 값일 때 페이지 간 순서 안정성 확보
+    const orderByClause =
+      sortColumn === 'p.created_at'
+        ? `ORDER BY p.created_at ${sortDir}`
+        : `ORDER BY ${sortColumn} ${sortDir}, p.created_at DESC`;
 
     // geography(center) 직렬화 문제 회피: raw SQL + ST_Y/ST_X 사용
     const conditions: string[] = [];
@@ -317,6 +339,10 @@ export class AdminService {
     if (active !== undefined) {
       conditions.push(`p.is_active = $${paramIdx++}`);
       params.push(active);
+    }
+    if (search) {
+      conditions.push(`p.name ILIKE $${paramIdx++}`);
+      params.push(`%${search}%`);
     }
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
@@ -334,11 +360,14 @@ export class AdminService {
            p.is_active AS "isActive",
            p.user_count AS "userCount",
            p.metadata,
+           p.allowed_sports AS "allowedSports",
+           p.min_age AS "minAge",
+           p.max_age AS "maxAge",
            p.created_at AS "createdAt",
            json_build_object('lat', ST_Y(p.center::geometry), 'lng', ST_X(p.center::geometry)) AS center
          FROM pins p
          ${whereClause}
-         ORDER BY p.created_at DESC
+         ${orderByClause}
          OFFSET $${paramIdx} LIMIT $${paramIdx + 1}`,
         [...params, skip, pageSize],
       ),

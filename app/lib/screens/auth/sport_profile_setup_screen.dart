@@ -234,7 +234,7 @@ class _SportProfileSetupScreenState
               crossAxisSpacing: 10,
               mainAxisSpacing: 10,
               childAspectRatio: 1.15,
-              children: allSports.map((sport) {
+              children: activeSports().map((sport) {
                 final isSelected = _selectedSport == sport.value;
                 return _SportCard(
                   key: ValueKey(sport.value),

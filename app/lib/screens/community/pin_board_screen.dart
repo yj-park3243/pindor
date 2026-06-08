@@ -46,7 +46,7 @@ class _PinBoardScreenState extends ConsumerState<PinBoardScreen> {
   void initState() {
     super.initState();
     final preferred = ref.read(sportPreferenceProvider);
-    final idx = allSports.indexWhere((t) => t.value == preferred);
+    final idx = activeSports().indexWhere((t) => t.value == preferred);
     _tabIndex = idx >= 0 ? idx : 0;
     _scrollController.addListener(_onScroll);
   }
@@ -61,7 +61,7 @@ class _PinBoardScreenState extends ConsumerState<PinBoardScreen> {
 
   PostListKey get _currentKey => PostListKey(
         pinId: widget.pinId,
-        sportType: allSports[_tabIndex].value,
+        sportType: activeSports()[_tabIndex].value,
         search: _searchQuery.isNotEmpty ? _searchQuery : null,
       );
 
@@ -112,7 +112,7 @@ class _PinBoardScreenState extends ConsumerState<PinBoardScreen> {
                 return;
               }
               final created = await context.push<bool>(
-                '/pins/${widget.pinId}/board/posts/create?sportType=${allSports[_tabIndex].value}',
+                '/pins/${widget.pinId}/board/posts/create?sportType=${activeSports()[_tabIndex].value}',
               );
               if (created == true && mounted) {
                 ref.read(postListProvider(_currentKey).notifier).refresh();
@@ -129,7 +129,7 @@ class _PinBoardScreenState extends ConsumerState<PinBoardScreen> {
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-              itemCount: allSports.length,
+              itemCount: activeSports().length,
               separatorBuilder: (_, __) => const SizedBox(width: 8),
               itemBuilder: (_, index) {
                 final isSelected = _tabIndex == index;
@@ -148,7 +148,7 @@ class _PinBoardScreenState extends ConsumerState<PinBoardScreen> {
                       borderRadius: BorderRadius.circular(20),
                     ),
                     child: Text(
-                      allSports[index].label,
+                      activeSports()[index].label,
                       style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
@@ -232,7 +232,7 @@ class _PinBoardScreenState extends ConsumerState<PinBoardScreen> {
             SizedBox(
               height: MediaQuery.of(context).size.height * 0.7,
               child: _EmptyBoard(
-                sport: allSports[_tabIndex].label,
+                sport: activeSports()[_tabIndex].label,
                 isSearching: _searchQuery.isNotEmpty,
               ),
             ),
@@ -281,7 +281,7 @@ class _PinBoardScreenState extends ConsumerState<PinBoardScreen> {
             post: post,
             onTap: () async {
               await context
-                  .push('/pins/${widget.pinId}/board/posts/${post.id}?sportType=${allSports[_tabIndex].value}');
+                  .push('/pins/${widget.pinId}/board/posts/${post.id}?sportType=${activeSports()[_tabIndex].value}');
               ref.read(postListProvider(key).notifier).refresh();
             },
             onLike: () => ref

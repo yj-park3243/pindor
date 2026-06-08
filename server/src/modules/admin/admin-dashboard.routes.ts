@@ -17,10 +17,16 @@ export async function adminDashboardRoutes(fastify: FastifyInstance): Promise<vo
       // 오늘 날짜 문자열 (KST 기준, PostgreSQL date 비교용)
       const todayStr = getKSTDateString(); // YYYY-MM-DD (KST)
       const last24h = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+      const last7d = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
       const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
 
       // 모든 집계 쿼리를 병렬 실행
       const [
+        // cumulative
+        totalUsersResult,
+        autoMatchUsersResult,
+        verifiedUsersResult,
+        completedGamesResult,
         // realtime
         activeUsersResult,
         activeMatchRequestsResult,
@@ -38,7 +44,34 @@ export async function adminDashboardRoutes(fastify: FastifyInstance): Promise<vo
         dauTrendResult,
         // charts - score distribution (raw SQL)
         scoreDistributionResult,
+        // activity (WAU / MAU)
+        wauResult,
+        mauResult,
+        // charts - signup trend (raw SQL)
+        signupTrendResult,
+        // charts - sport distribution (raw SQL)
+        sportDistributionResult,
       ] = await Promise.all([
+        // ── cumulative: 총 누적 사용자
+        AppDataSource.query<{ count: string }[]>(
+          `SELECT COUNT(*) AS count FROM users`,
+        ),
+
+        // ── cumulative: 자동매칭(제안받기) 켠 사용자
+        AppDataSource.query<{ count: string }[]>(
+          `SELECT COUNT(*) AS count FROM notification_settings WHERE auto_match_enabled = true`,
+        ),
+
+        // ── cumulative: 본인인증 완료 사용자
+        AppDataSource.query<{ count: string }[]>(
+          `SELECT COUNT(*) AS count FROM users WHERE is_verified = true`,
+        ),
+
+        // ── cumulative: 누적 경기 완료(결과 확정) 수
+        AppDataSource.query<{ count: string }[]>(
+          `SELECT COUNT(*) AS count FROM games WHERE result_status = 'VERIFIED'`,
+        ),
+
         // ── realtime: 최근 24시간 로그인 유저 수
         AppDataSource.query<{ count: string }[]>(
           `SELECT COUNT(*) AS count FROM users WHERE last_login_at >= $1`,
@@ -119,9 +152,48 @@ export async function adminDashboardRoutes(fastify: FastifyInstance): Promise<vo
           GROUP BY FLOOR(current_score / 100)
           ORDER BY range_start ASC`,
         ),
+
+        // ── activity.wau: 최근 7일 활성 사용자
+        AppDataSource.query<{ count: string }[]>(
+          `SELECT COUNT(*) AS count FROM users WHERE last_login_at >= $1`,
+          [last7d],
+        ),
+
+        // ── activity.mau: 최근 30일 활성 사용자
+        AppDataSource.query<{ count: string }[]>(
+          `SELECT COUNT(*) AS count FROM users WHERE last_login_at >= $1`,
+          [thirtyDaysAgo],
+        ),
+
+        // ── charts.signupTrend: 최근 30일 일별 신규 가입자 (created_at 기준)
+        AppDataSource.query<{ signup_date: string; cnt: string }[]>(
+          `SELECT
+            TO_CHAR(created_at AT TIME ZONE 'Asia/Seoul', 'MM/DD') AS signup_date,
+            COUNT(*) AS cnt
+          FROM users
+          WHERE created_at >= $1
+          GROUP BY TO_CHAR(created_at AT TIME ZONE 'Asia/Seoul', 'MM/DD'),
+                   DATE_TRUNC('day', created_at AT TIME ZONE 'Asia/Seoul')
+          ORDER BY DATE_TRUNC('day', created_at AT TIME ZONE 'Asia/Seoul') ASC`,
+          [thirtyDaysAgo],
+        ),
+
+        // ── charts.sportDistribution: 활성 스포츠 프로필 종목별 사용자 수
+        AppDataSource.query<{ sport_type: string; count: string }[]>(
+          `SELECT sport_type, COUNT(*) AS count
+          FROM sports_profiles
+          WHERE is_active = TRUE
+          GROUP BY sport_type
+          ORDER BY count DESC`,
+        ),
       ]);
 
       // 집계 값 파싱
+      const totalUsers = parseInt(totalUsersResult[0]?.count ?? '0', 10);
+      const autoMatchUsers = parseInt(autoMatchUsersResult[0]?.count ?? '0', 10);
+      const verifiedUsers = parseInt(verifiedUsersResult[0]?.count ?? '0', 10);
+      const completedGames = parseInt(completedGamesResult[0]?.count ?? '0', 10);
+
       const activeUsers = parseInt(activeUsersResult[0]?.count ?? '0', 10);
       const activeMatchRequests = parseInt(activeMatchRequestsResult[0]?.count ?? '0', 10);
       const ongoingMatches = parseInt(ongoingMatchesResult[0]?.count ?? '0', 10);
@@ -159,9 +231,38 @@ export async function adminDashboardRoutes(fastify: FastifyInstance): Promise<vo
         count: parseInt(row.count, 10),
       }));
 
+      // 활성 사용자 (WAU / MAU)
+      const wau = parseInt(wauResult[0]?.count ?? '0', 10);
+      const mau = parseInt(mauResult[0]?.count ?? '0', 10);
+
+      // 신규 가입 추이: DB에 없는 날짜는 0으로 채워 최근 30일 완전한 배열 반환 (dauTrend 와 동일 패턴)
+      const signupMap = new Map<string, number>();
+      for (const row of signupTrendResult) {
+        signupMap.set(row.signup_date, parseInt(row.cnt, 10));
+      }
+      const signupTrend: { date: string; value: number }[] = [];
+      for (let i = 29; i >= 0; i--) {
+        const d = new Date(now.getTime() - i * 24 * 60 * 60 * 1000);
+        const kstDate = new Date(d.getTime() + 9 * 60 * 60 * 1000);
+        const label = `${String(kstDate.getUTCMonth() + 1).padStart(2, '0')}/${String(kstDate.getUTCDate()).padStart(2, '0')}`;
+        signupTrend.push({ date: label, value: signupMap.get(label) ?? 0 });
+      }
+
+      // 종목별 분포
+      const sportDistribution = sportDistributionResult.map((row) => ({
+        sportType: row.sport_type,
+        count: parseInt(row.count, 10),
+      }));
+
       return reply.send({
         success: true,
         data: {
+          cumulative: {
+            totalUsers,
+            autoMatchUsers,
+            verifiedUsers,
+            completedGames,
+          },
           realtime: {
             activeUsers,
             activeMatchRequests,
@@ -174,11 +275,17 @@ export async function adminDashboardRoutes(fastify: FastifyInstance): Promise<vo
             matchesCompleted,
             reportsReceived,
           },
+          activity: {
+            wau,
+            mau,
+          },
           charts: {
             dauTrend,
+            signupTrend,
             matchSuccessRate,
             regionHeatmap: { points: [] }, // 추후 구현
             scoreDistribution: { buckets: scoreDistributionBuckets },
+            sportDistribution,
           },
           generatedAt: now,
         },

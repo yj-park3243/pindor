@@ -8,7 +8,12 @@ import { PushLog } from '../entities/push-log.entity.js';
 import { redis, bullmqRedis } from '../config/redis.js';
 import { initFirebase, getMessaging, isFirebaseEnabled } from '../config/firebase.js';
 import type { PushJobData, NotificationType } from '../shared/types/index.js';
-import { getKSTHour, getKSTNow } from '../shared/utils/timezone.js';
+import {
+  isDndExempt,
+  getAndroidChannel,
+  getThreadId,
+  isDoNotDisturbTime,
+} from './push-helpers.js';
 
 // ─────────────────────────────────────
 // Firebase 초기화
@@ -40,9 +45,9 @@ export const pushWorker = new Worker<PushJobData>(
         return;
       }
 
-      // 1) 방해금지 시간 확인
+      // 1) 방해금지 시간 확인 — 단, 시간 제한이 있는 매칭 수락 흐름 알림은 DND 예외(놓치면 매칭 실패)
       const settings = await getNotificationSettings(userId);
-      if (isDoNotDisturbTime(settings)) {
+      if (!isDndExempt(type) && isDoNotDisturbTime(settings)) {
         console.info(`[PushWorker] Skipped (DND): ${userId}`);
         await recordPushLog({ userId, type, title, body, data, skipReason: 'dnd' });
         return;
@@ -175,28 +180,6 @@ pushWorker.on('failed', (job, err) => {
 // 헬퍼 함수
 // ─────────────────────────────────────
 
-function getAndroidChannel(
-  type: NotificationType,
-  settings: NotificationSettings | null,
-): string {
-  if (type.startsWith('CHAT_')) return 'chat_messages';
-  // 매칭 수락 요청/리마인더 — 긴급 알람 토글이 켜져 있으면 강한 진동 채널 사용
-  if (
-    (type === 'MATCH_PENDING_ACCEPT' || type === 'MATCH_ACCEPT_REMINDER') &&
-    settings?.urgentMatchAlert !== false
-  ) {
-    return 'match_urgent';
-  }
-  if (type.startsWith('MATCH_')) return 'match_alerts';
-  return 'general';
-}
-
-function getThreadId(type: NotificationType, data?: Record<string, string>): string {
-  if (type.startsWith('CHAT_') && data?.roomId) return `chat_${data.roomId}`;
-  if (type.startsWith('MATCH_') && data?.matchId) return `match_${data.matchId}`;
-  return type;
-}
-
 async function getNotificationSettings(userId: string): Promise<NotificationSettings | null> {
   const settingsRepo = AppDataSource.getRepository(NotificationSettings);
   return settingsRepo.findOne({ where: { userId } });
@@ -237,21 +220,3 @@ async function recordPushLog(entry: {
   }
 }
 
-function isDoNotDisturbTime(settings: NotificationSettings | null): boolean {
-  if (!settings?.doNotDisturbStart || !settings?.doNotDisturbEnd) return false;
-
-  const current = getKSTHour() * 60 + getKSTNow().getMinutes();
-
-  // doNotDisturbStart/End는 time 타입 — "HH:MM:SS" 또는 "HH:MM" 형식
-  const parseTime = (t: string): number => {
-    const [h, m] = t.split(':').map(Number);
-    return h * 60 + m;
-  };
-
-  const start = parseTime(settings.doNotDisturbStart);
-  const end = parseTime(settings.doNotDisturbEnd);
-
-  // 자정을 넘기는 경우 (예: 23:00 ~ 08:00)
-  if (start > end) return current >= start || current < end;
-  return current >= start && current < end;
-}

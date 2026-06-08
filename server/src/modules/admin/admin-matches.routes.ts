@@ -7,6 +7,7 @@ import {
   ChatRoom,
   Report,
   MatchRequest,
+  MatchAcceptance,
 } from '../../entities/index.js';
 import { requireAdmin } from './admin.middleware.js';
 import { AppDataSource } from '../../config/database.js';
@@ -121,7 +122,8 @@ export async function adminMatchesRoutes(fastify: FastifyInstance): Promise<void
         .leftJoinAndSelect('match.requesterProfile', 'requesterProfile')
         .leftJoinAndSelect('requesterProfile.user', 'requesterUser')
         .leftJoinAndSelect('match.opponentProfile', 'opponentProfile')
-        .leftJoinAndSelect('opponentProfile.user', 'opponentUser');
+        .leftJoinAndSelect('opponentProfile.user', 'opponentUser')
+        .leftJoinAndSelect('match.pin', 'pin');
 
       if (status) {
         qb.andWhere('match.status = :status', { status: status as MatchStatus });
@@ -136,11 +138,47 @@ export async function adminMatchesRoutes(fastify: FastifyInstance): Promise<void
         );
       }
 
-      const [items, total] = await qb
+      const [matches, total] = await qb
         .orderBy('match.createdAt', 'DESC')
         .skip(skip)
         .take(pageSize)
         .getManyAndCount();
+
+      // 각 매칭의 수락/거절 응답(누가 승인·거절했는지) 일괄 조회
+      const acceptancesByMatch = new Map<
+        string,
+        Array<{
+          userId: string;
+          nickname: string | null;
+          accepted: boolean | null;
+          respondedAt: Date | null;
+        }>
+      >();
+      const matchIds = matches.map((m) => m.id);
+      if (matchIds.length > 0) {
+        const accs = await AppDataSource.getRepository(MatchAcceptance)
+          .createQueryBuilder('a')
+          .leftJoin('a.user', 'user')
+          .select(['a.matchId', 'a.userId', 'a.accepted', 'a.respondedAt', 'user.nickname'])
+          .where('a.matchId IN (:...matchIds)', { matchIds })
+          .orderBy('a.createdAt', 'ASC')
+          .getMany();
+        for (const a of accs) {
+          const list = acceptancesByMatch.get(a.matchId) ?? [];
+          list.push({
+            userId: a.userId,
+            nickname: a.user?.nickname ?? null,
+            accepted: a.accepted,
+            respondedAt: a.respondedAt,
+          });
+          acceptancesByMatch.set(a.matchId, list);
+        }
+      }
+
+      const items = matches.map((m) => ({
+        ...m,
+        acceptances: acceptancesByMatch.get(m.id) ?? [],
+      }));
 
       return reply.send({ success: true, data: paginatedResponse(items, total, page, pageSize) });
     },

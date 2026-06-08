@@ -22,7 +22,18 @@ export interface HistogramData {
   buckets: HistogramBucket[];
 }
 
+export interface SportDistributionItem {
+  sportType: string;
+  count: number;
+}
+
 export interface DashboardMetrics {
+  cumulative: {
+    totalUsers: number;
+    autoMatchUsers: number;
+    verifiedUsers: number;
+    completedGames: number;
+  };
   realtime: {
     activeUsers: number;
     activeMatchRequests: number;
@@ -35,10 +46,16 @@ export interface DashboardMetrics {
     matchesCompleted: number;
     reportsReceived: number;
   };
+  activity: {
+    wau: number;
+    mau: number;
+  };
   charts: {
     dauTrend: TimeSeriesData[];
+    signupTrend: TimeSeriesData[];
     matchSuccessRate: number;
     regionHeatmap: GeoHeatmapData;
     scoreDistribution: HistogramData;
+    sportDistribution: SportDistributionItem[];
   };
 }

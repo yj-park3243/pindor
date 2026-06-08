@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import '../../config/router.dart';
 import '../../config/sports.dart';
 import '../../config/theme.dart';
+import '../../core/auth/verification_gate.dart';
 import '../../core/network/api_client.dart';
 import '../../providers/sport_preference_provider.dart';
 import '../../providers/matching_provider.dart';
@@ -260,8 +261,9 @@ class _CreateMatchScreenState extends ConsumerState<CreateMatchScreen> {
               children: [
                 _confirmRow(Icons.location_on_rounded, '장소', _pinName ?? '-'),
                 const _ConfirmDivider(),
-                _confirmRow(sportIcon(_selectedSport), '종목',
-                    '${sportLabel(_selectedSport)} · $modeLabel'),
+                _confirmRow(Icons.sports_rounded, '종목',
+                    '${sportLabel(_selectedSport)} · $modeLabel',
+                    sportValue: _selectedSport),
                 const _ConfirmDivider(),
                 _confirmRow(Icons.calendar_today_rounded, '날짜', dateLabel),
                 const _ConfirmDivider(),
@@ -276,12 +278,14 @@ class _CreateMatchScreenState extends ConsumerState<CreateMatchScreen> {
     );
   }
 
-  Widget _confirmRow(IconData icon, String label, String value) {
+  Widget _confirmRow(IconData icon, String label, String value, {String? sportValue}) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Row(
         children: [
-          Icon(icon, size: 18, color: AppTheme.primaryColor),
+          sportValue != null
+              ? SportGlyph(sportValue, size: 18)
+              : Icon(icon, size: 18, color: AppTheme.primaryColor),
           const SizedBox(width: 10),
           Text(
             label,
@@ -396,6 +400,43 @@ class _CreateMatchScreenState extends ConsumerState<CreateMatchScreen> {
     } catch (e) {
       debugPrint('[Match] 매칭 요청 실패: $e');
       if (mounted) {
+        // 서버 제약 에러 매핑
+        if (e is ApiException) {
+          if (e.code == 'KCP_005') {
+            await handleVerificationError(context, e);
+            return;
+          }
+          if (e.code == 'COMMON_001') {
+            final details = e.details as Map<String, dynamic>?;
+            final reason = details?['reason'] as String?;
+            if (reason == 'SPORT_NOT_ALLOWED') {
+              final allowed = (details?['allowedSports'] as List<dynamic>?)
+                  ?.whereType<String>()
+                  .map(sportLabel)
+                  .join(', ');
+              AppToast.error(allowed != null
+                  ? '이 핀은 $allowed 종목만 매칭 가능합니다.'
+                  : '이 핀에서 선택한 종목은 매칭 불가합니다.');
+              return;
+            }
+            if (reason == 'AGE_NOT_ALLOWED') {
+              final minAge = details?['minAge'] as int?;
+              final maxAge = details?['maxAge'] as int?;
+              String ageMsg;
+              if (minAge != null && maxAge != null) {
+                ageMsg = '$minAge~$maxAge세';
+              } else if (minAge != null) {
+                ageMsg = '$minAge세 이상';
+              } else if (maxAge != null) {
+                ageMsg = '~$maxAge세';
+              } else {
+                ageMsg = '해당 연령';
+              }
+              AppToast.error('이 핀은 $ageMsg만 이용 가능합니다.');
+              return;
+            }
+          }
+        }
         AppToast.error(extractErrorMessage(e, '매칭 요청에 실패했습니다.'));
       }
     } finally {

@@ -17,6 +17,10 @@ export class ScoreHistory {
   @Column({ name: 'game_id', type: 'uuid', nullable: true })
   gameId!: string | null;
 
+  // 리그 경기인 경우 해당 리그 id (평소 활동량 집계에서 league_id IS NULL로 분리). design-league-system.md
+  @Column({ name: 'league_id', type: 'uuid', nullable: true })
+  leagueId!: string | null;
+
   @Column({ name: 'change_type', type: 'enum', enum: ScoreChangeType, enumName: 'ScoreChangeType' })
   changeType!: ScoreChangeType;
 

@@ -111,6 +111,7 @@ export async function adminRoutes(fastify: FastifyInstance): Promise<void> {
           gender?: string;
           devicePlatform?: string;
           loginProvider?: string;
+          favoritePinId?: string;
           dateFrom?: string;
           dateTo?: string;
           page?: number;
@@ -128,6 +129,7 @@ export async function adminRoutes(fastify: FastifyInstance): Promise<void> {
         gender: q.gender,
         devicePlatform: q.devicePlatform,
         loginProvider: q.loginProvider,
+        favoritePinId: q.favoritePinId,
         dateFrom: q.dateFrom,
         dateTo: q.dateTo,
         page: q.page,
@@ -277,15 +279,26 @@ export async function adminRoutes(fastify: FastifyInstance): Promise<void> {
     },
     async (
       request: FastifyRequest<{
-        Querystring: { level?: string; active?: string; page?: number; pageSize?: number };
+        Querystring: {
+          level?: string;
+          active?: string;
+          search?: string;
+          page?: number;
+          pageSize?: number;
+          sortBy?: string;
+          sortOrder?: string;
+        };
       }>,
       reply: FastifyReply,
     ) => {
       const result = await adminService.listPins({
         level: request.query.level,
         active: request.query.active != null ? request.query.active === 'true' : undefined,
+        search: request.query.search,
         page: request.query.page,
         pageSize: request.query.pageSize,
+        sortBy: request.query.sortBy,
+        sortOrder: request.query.sortOrder,
       });
       return reply.send({ success: true, data: result });
     },

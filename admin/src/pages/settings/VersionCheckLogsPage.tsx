@@ -6,6 +6,7 @@ import { useQuery } from '@tanstack/react-query';
 import { EnvironmentOutlined, ReloadOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { versionLogsApi, type VersionCheckLog } from '@/api/version-logs.api';
+import { UserLink } from '@/components/UserLink';
 
 const { Text } = Typography;
 
@@ -42,7 +43,9 @@ export function VersionCheckLogsPage() {
       render: (_v, row) =>
         row.userId ? (
           <Space direction="vertical" size={0}>
-            <Text strong>{row.nickname ?? '-'}</Text>
+            <UserLink userId={row.userId}>
+              <Text strong>{row.nickname ?? '-'}</Text>
+            </UserLink>
             {row.email && (
               <Text type="secondary" style={{ fontSize: 11 }}>{row.email}</Text>
             )}
@@ -103,6 +106,20 @@ export function VersionCheckLogsPage() {
       render: (v: string | null) =>
         v ? (
           <Text style={{ fontSize: 11, fontFamily: 'monospace' }}>{v}</Text>
+        ) : (
+          <Text type="secondary">-</Text>
+        ),
+    },
+    {
+      title: 'IP 위치',
+      dataIndex: 'ipLocation',
+      width: 220,
+      render: (v: string | null) =>
+        v ? (
+          <Space size={4}>
+            <EnvironmentOutlined style={{ color: '#888' }} />
+            <Text style={{ fontSize: 12 }}>{v}</Text>
+          </Space>
         ) : (
           <Text type="secondary">-</Text>
         ),
@@ -178,7 +195,7 @@ export function VersionCheckLogsPage() {
             setPageSize(ps);
           },
         }}
-        scroll={{ x: 1100 }}
+        scroll={{ x: 1320 }}
       />
     </Card>
   );

@@ -3,6 +3,39 @@ import { AdminRole, Pin, UserPin } from '../../entities/index.js';
 import { requireAdmin } from './admin.middleware.js';
 import { AppDataSource } from '../../config/database.js';
 import { AppError, ErrorCode } from '../../shared/errors/app-error.js';
+import { SportType } from '../../entities/enums.js';
+
+const VALID_SPORTS = new Set<string>(Object.values(SportType));
+
+/** 핀 접근 제약(허용종목/연령) 입력 검증. 문제 있으면 메시지, 없으면 null. */
+function validatePinConstraints(body: {
+  allowedSports?: unknown;
+  minAge?: unknown;
+  maxAge?: unknown;
+}): string | null {
+  const { allowedSports, minAge, maxAge } = body;
+  if (allowedSports != null) {
+    if (!Array.isArray(allowedSports)) return 'allowedSports는 배열이어야 합니다.';
+    for (const s of allowedSports) {
+      if (typeof s !== 'string' || !VALID_SPORTS.has(s)) return `유효하지 않은 종목입니다: ${String(s)}`;
+    }
+  }
+  if (minAge != null && (typeof minAge !== 'number' || !Number.isInteger(minAge) || minAge < 5 || minAge > 100)) {
+    return 'minAge는 5~100 사이 정수여야 합니다.';
+  }
+  if (maxAge != null && (typeof maxAge !== 'number' || !Number.isInteger(maxAge) || maxAge < 5 || maxAge > 100)) {
+    return 'maxAge는 5~100 사이 정수여야 합니다.';
+  }
+  if (typeof minAge === 'number' && typeof maxAge === 'number' && minAge > maxAge) {
+    return 'minAge는 maxAge보다 클 수 없습니다.';
+  }
+  return null;
+}
+
+/** 빈 배열 → null 정규화 (null/빈배열 = 전체 허용) */
+function normalizeAllowedSports(v: unknown): string[] | null {
+  return Array.isArray(v) && v.length > 0 ? (v as string[]) : null;
+}
 
 /** 이름에서 슬러그 생성: 소문자 변환, 공백→하이픈, 랜덤 suffix 추가 */
 function generateSlug(name: string): string {
@@ -43,6 +76,9 @@ export async function adminPinsExtRoutes(fastify: FastifyInstance): Promise<void
            p.is_active AS "isActive",
            p.user_count AS "userCount",
            p.metadata,
+           p.allowed_sports AS "allowedSports",
+           p.min_age AS "minAge",
+           p.max_age AS "maxAge",
            p.created_at AS "createdAt",
            ST_Y(p.center::geometry) AS "centerLat",
            ST_X(p.center::geometry) AS "centerLng"
@@ -133,11 +169,14 @@ export async function adminPinsExtRoutes(fastify: FastifyInstance): Promise<void
           center: { lat: number; lng: number };
           level: string;
           parentPinId?: string;
+          allowedSports?: string[];
+          minAge?: number | null;
+          maxAge?: number | null;
         };
       }>,
       reply: FastifyReply,
     ) => {
-      const { name, center, level, parentPinId } = request.body ?? {};
+      const { name, center, level, parentPinId, allowedSports, minAge, maxAge } = request.body ?? {};
 
       if (!name || !center || !level) {
         return reply.status(400).send({
@@ -151,12 +190,19 @@ export async function adminPinsExtRoutes(fastify: FastifyInstance): Promise<void
           error: { code: 'VALIDATION_ERROR', message: 'center.lat, center.lng는 숫자여야 합니다.' },
         });
       }
+      const constraintError = validatePinConstraints({ allowedSports, minAge, maxAge });
+      if (constraintError) {
+        return reply.status(400).send({
+          success: false,
+          error: { code: 'VALIDATION_ERROR', message: constraintError },
+        });
+      }
 
       const slug = generateSlug(name);
 
       const result = await AppDataSource.query(
-        `INSERT INTO pins (name, slug, center, level, parent_pin_id, is_active)
-         VALUES ($1, $2, ST_SetSRID(ST_MakePoint($3, $4), 4326)::geography, $5, $6, true)
+        `INSERT INTO pins (name, slug, center, level, parent_pin_id, is_active, allowed_sports, min_age, max_age)
+         VALUES ($1, $2, ST_SetSRID(ST_MakePoint($3, $4), 4326)::geography, $5, $6, true, $7, $8, $9)
          RETURNING
            id, name, slug, level,
            parent_pin_id AS "parentPinId",
@@ -164,10 +210,13 @@ export async function adminPinsExtRoutes(fastify: FastifyInstance): Promise<void
            is_active AS "isActive",
            user_count AS "userCount",
            metadata,
+           allowed_sports AS "allowedSports",
+           min_age AS "minAge",
+           max_age AS "maxAge",
            created_at AS "createdAt",
            ST_Y(center::geometry) AS "centerLat",
            ST_X(center::geometry) AS "centerLng"`,
-        [name, slug, center.lng, center.lat, level, parentPinId ?? null],
+        [name, slug, center.lng, center.lat, level, parentPinId ?? null, normalizeAllowedSports(allowedSports), minAge ?? null, maxAge ?? null],
       );
 
       return reply.status(201).send({ success: true, data: result[0] });
@@ -189,12 +238,20 @@ export async function adminPinsExtRoutes(fastify: FastifyInstance): Promise<void
     async (
       request: FastifyRequest<{
         Params: { id: string };
-        Body: { name?: string; level?: string; isActive?: boolean; center?: { lat: number; lng: number } };
+        Body: { name?: string; level?: string; isActive?: boolean; center?: { lat: number; lng: number }; allowedSports?: string[] | null; minAge?: number | null; maxAge?: number | null };
       }>,
       reply: FastifyReply,
     ) => {
       const { id } = request.params;
-      const { name, level, isActive, center } = request.body ?? {};
+      const { name, level, isActive, center, allowedSports, minAge, maxAge } = request.body ?? {};
+
+      const constraintError = validatePinConstraints({ allowedSports, minAge, maxAge });
+      if (constraintError) {
+        return reply.status(400).send({
+          success: false,
+          error: { code: 'VALIDATION_ERROR', message: constraintError },
+        });
+      }
 
       const pinRepo = AppDataSource.getRepository(Pin);
       const pin = await pinRepo.findOne({ where: { id } });
@@ -202,11 +259,14 @@ export async function adminPinsExtRoutes(fastify: FastifyInstance): Promise<void
         throw AppError.notFound(ErrorCode.NOT_FOUND, '핀을 찾을 수 없습니다.');
       }
 
-      // 제공된 필드만 업데이트
-      const updates: Partial<Pick<Pin, 'name' | 'isActive'>> & { level?: any } = {};
+      // 제공된 필드만 업데이트 (undefined=미변경, null=제약 해제)
+      const updates: Partial<Pick<Pin, 'name' | 'isActive' | 'minAge' | 'maxAge' | 'allowedSports'>> & { level?: any } = {};
       if (name !== undefined) updates.name = name;
       if (level !== undefined) updates.level = level as any;
       if (isActive !== undefined) updates.isActive = isActive;
+      if (minAge !== undefined) updates.minAge = minAge;
+      if (maxAge !== undefined) updates.maxAge = maxAge;
+      if (allowedSports !== undefined) updates.allowedSports = normalizeAllowedSports(allowedSports) as Pin['allowedSports'];
 
       const hasCenter = center !== undefined;
       if (hasCenter && (typeof center.lat !== 'number' || typeof center.lng !== 'number')) {
@@ -247,6 +307,9 @@ export async function adminPinsExtRoutes(fastify: FastifyInstance): Promise<void
            p.is_active AS "isActive",
            p.user_count AS "userCount",
            p.metadata,
+           p.allowed_sports AS "allowedSports",
+           p.min_age AS "minAge",
+           p.max_age AS "maxAge",
            p.created_at AS "createdAt",
            ST_Y(p.center::geometry) AS "centerLat",
            ST_X(p.center::geometry) AS "centerLng"

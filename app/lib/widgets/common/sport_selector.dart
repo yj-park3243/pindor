@@ -26,7 +26,7 @@ class SportSelector extends StatefulWidget {
 class _SportSelectorState extends State<SportSelector> {
   bool _expanded = false;
 
-  List<SportItem> get _sports => widget.sports ?? allSports;
+  List<SportItem> get _sports => widget.sports ?? activeSports();
 
   SportItem _itemFor(String value) {
     return _sports.firstWhere(
@@ -54,8 +54,7 @@ class _SportSelectorState extends State<SportSelector> {
             ),
             child: Row(
               children: [
-                Icon(selectedItem.icon,
-                    size: 22, color: AppTheme.primaryColor),
+                SportGlyph(selectedItem.value, size: 22),
                 const SizedBox(width: 10),
                 Text(
                   selectedItem.label,
@@ -127,11 +126,7 @@ class _SportSelectorState extends State<SportSelector> {
                             child: Column(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
-                                Icon(sport.icon,
-                                    size: 24,
-                                    color: isSelected
-                                        ? AppTheme.primaryColor
-                                        : AppTheme.textSecondary),
+                                SportGlyph(sport.value, size: 24),
                                 const SizedBox(height: 4),
                                 Text(
                                   sport.label,

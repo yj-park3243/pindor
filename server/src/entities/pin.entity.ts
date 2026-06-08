@@ -7,7 +7,7 @@ import {
   OneToMany,
   JoinColumn,
 } from 'typeorm';
-import { PinLevel } from './enums.js';
+import { PinLevel, SportType } from './enums.js';
 
 @Entity('pins')
 export class Pin {
@@ -58,6 +58,18 @@ export class Pin {
   // 검색용 키워드 (도/시 등): 예) 성남시청 → ['성남', '경기', '경기도']
   @Column({ name: 'search_keywords', type: 'text', array: true, default: () => "'{}'::text[]" })
   searchKeywords!: string[];
+
+  // 핀 접근 제약 (null = 제한 없음 = 전체 허용). design-pin-access-control.md 참조.
+  // 허용 종목: null/빈배열 = 전체 허용. 값이 있으면 해당 종목만 매칭/리그 가능.
+  @Column({ name: 'allowed_sports', type: 'text', array: true, nullable: true })
+  allowedSports!: SportType[] | null;
+
+  // 연령 제약 (생일 기반, 본인인증 birthDate로 검증). null = 제한 없음.
+  @Column({ name: 'min_age', type: 'int', nullable: true })
+  minAge!: number | null;
+
+  @Column({ name: 'max_age', type: 'int', nullable: true })
+  maxAge!: number | null;
 
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt!: Date;

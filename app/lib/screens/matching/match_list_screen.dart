@@ -910,7 +910,9 @@ class _PendingMatchCardState extends ConsumerState<_PendingMatchCard> {
   bool _hasAccepted = false;
   bool _timerStarted = false;
 
-  static const _totalDuration = Duration(minutes: 10);
+  // 진행 바 분모 — 진입 시점 남은 수락 시한으로 세팅(카운트다운과 동일 expiresAt 기준이라 항상 일관).
+  // _startCountdown 에서 expiresAt - now 로 세팅. 기본 10분(fallback).
+  Duration _totalDuration = const Duration(minutes: 10);
 
   @override
   void initState() {
@@ -942,9 +944,15 @@ class _PendingMatchCardState extends ConsumerState<_PendingMatchCard> {
     }
     // fallback: 서버 expiresAt이 없으면 매칭 생성 시각 + 10분 (로컬 타이머 생성 방지)
     if (expiresAt == null) {
-      expiresAt = widget.match.createdAt.add(_totalDuration);
+      expiresAt = widget.match.createdAt.add(const Duration(minutes: 10));
       debugPrint('[Timer] expiresAt not found from server, using fallback: $expiresAt');
     }
+
+    // 진행 바 분모를 "진입 시점 남은 수락 시한(expiresAt - now)"으로 고정.
+    // expiresAt 한 기준만 쓰므로 카운트다운과 항상 일관 — 자동매칭 후보(2분)/요청자(재설정)/
+    // 일반매칭(+5분 연장) 모든 케이스에서 진입 시 바가 꽉 차고 0으로 떨어진다.
+    final total = expiresAt.difference(DateTime.now());
+    if (total.inSeconds > 0) _totalDuration = total;
 
     _updateRemaining(expiresAt);
     _countdownTimer = Timer.periodic(const Duration(seconds: 1), (_) {

@@ -1,0 +1,9 @@
+file 'g1_home.png'
+duration 3
+file 'g2_match_golf.png'
+duration 3
+file 'g3_sport_emoji.png'
+duration 3
+file 'g4_map.png'
+duration 3
+file 'g4_map.png'
