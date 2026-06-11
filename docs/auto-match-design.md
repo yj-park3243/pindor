@@ -7,7 +7,7 @@
 
 대기열(WAITING)에 상대가 없을 때, 사용자가 매칭을 "올려두면" 시스템이 같은 핀·종목·비슷한 점수의
 후보들을 **자동으로 한 명씩 돌면서** 매칭 의사를 묻는다. 후보가 수락하면 요청자에게 최종 확인을 받고
-성사시킨다. 일반(ranked) / 친선(casual) 모두 지원한다.
+성사시킨다. 일반(ranked) / 친선(casual) 모두 지원한다(**능동 자동매칭 요청 경로에 한함** — §5.1 백그라운드 페어링은 항상 일반전으로만 묶음).
 
 - **요청자(A)**: 매칭을 올리고 기다림. 후보를 직접 고르지 않음. "B가 수락함 → 최종 매칭할래?" 확인만.
 - **후보(B)**: "제안 대기"를 켜두면 다른 사람의 자동매칭 후보 풀에 노출됨. 제안이 오면 수락/거절.
@@ -23,7 +23,7 @@ A 자동매칭 시작 (auto MatchRequest, status=WAITING, auto=true)
         │  B 거절/타임아웃(2분)          │ B 수락
         └──────────────────────────────┤
                                         ▼
-                            [REQUESTER_CONFIRM] A에게 최종확인(푸시 + 매칭 상세)
+                            [REQUESTER_CONFIRM] A에게 최종확인(푸시 + 매칭 상세, 타임아웃 10분)
                                         │
                         ┌───────────────┴───────────────┐
                      A 수락                            A 거절
@@ -34,6 +34,9 @@ A 자동매칭 시작 (auto MatchRequest, status=WAITING, auto=true)
 ```
 
 후보 선택 조건(기존 `tryAutoMatch` SQL 재사용 + 확장):
+> 아래 점수범위·친선 분리 조건은 **능동 자동매칭 요청 경로(A의 `/matches/auto/start` → `createOffer`)에만** 적용된다.
+> **백그라운드 페어링(`createPairOffer`)은 미적용** — 점수범위는 `min=0 / max=99999` 고정, `isCasual=false` 고정이며,
+> 상대 근접성은 §5.1의 점수차 단계 cap(`[250, 600, ∞]`)으로만 좁힌다.
 - 같은 `pin_id`, 같은 `sport_type`
 - 점수 범위 내 (`ABS(score - A.score)` 근접순), 친선이면 범위 ±600
 - `is_casual` 일치 (일반/친선 분리)
@@ -51,6 +54,7 @@ A 자동매칭 시작 (auto MatchRequest, status=WAITING, auto=true)
 |---|---|---|---|
 | `auto_match_enabled` | bool | **`false`** | 제안 대기 on/off |
 | `auto_match_schedule` | jsonb | `null` | 요일별 시간대. 예: `{"mon":[["19:00","22:00"]], "sat":[["09:00","12:00"]]}` |
+| `auto_match_daily_limit` | int | `3` | 유저별 하루 수신 제안 상한(`0` = 무제한). 시스템 상한 `AUTO_OFFER_DAILY_CAP`(기본 10)과 함께 적용 |
 
 > **기본값 OFF (opt-in).** 마이그레이션 시 기존 유저 전원 `false`, 컬럼 default 도 `false`.
 > 따라서 배포 직후 후보 풀은 비어 있음 → **§7.1 활성화 유도 UI가 후보 풀 형성의 핵심.**
@@ -98,12 +102,39 @@ A 자동매칭 시작 (auto MatchRequest, status=WAITING, auto=true)
 
 ## 5. 워커 / 스케줄러
 
-기존 `matching-queue.worker.ts` + BullMQ 확장.
+전용 워커 `auto-match.worker.ts` + BullMQ 3큐(`auto-match-offer-next` / `auto-match-offer-timeout` / `auto-match-confirm-timeout`).
 
-- **타진 잡**: A 요청별로 "후보 1명 선택 → offer 생성 → B 푸시 → 2분 타임아웃 잡 등록".
-- **타임아웃 잡**: B 무응답 시 offer를 `B_TIMEOUT` 처리 → 다음 후보 타진 재트리거.
+- **타진 잡**: A 요청별로 "후보 1명 선택 → offer 생성 → B 푸시 → B 응답 타임아웃 잡(기본 2분) 등록".
+- **B 응답 타임아웃 잡**: B 무응답 시 offer를 `B_TIMEOUT` 처리 → 다음 후보 타진 재트리거. 대기 시간 기본 **2분**(`AUTO_OFFER_TIMEOUT_MS`).
+- **A 최종확인 타임아웃 잡**: B 수락 후 A가 기한 내 미확인 시 매칭 취소·후보 해제. 대기 시간 기본 **10분**(`AUTO_CONFIRM_TIMEOUT_MS`, B 수락 시점부터).
 - **만료 잡**: A 요청 `expiresAt` 경과 또는 후보 소진 시 `EXPIRED` + 알림.
-- 동시성: offer 생성 시 후보에 대해 락(Redis) — 두 A가 같은 B를 동시에 잡는 것 방지. B가 응답 전 다른 매칭 성사 시 offer 무효화.
+- 동시성: 페어링 사이클은 Postgres advisory lock 으로 직렬화 — 두 A가 같은 B를 동시에 잡는 것 방지. B가 응답 전 다른 매칭 성사 시 offer 무효화.
+
+### 5.1 백그라운드 페어링 스케줄러
+
+양쪽 다 제안대기 ON 인 대기자를 핀·종목별로 모아 점수 가까운 순으로 페어링한다(`runPairing`).
+
+> **점수범위·친선 미적용**: 백그라운드 페어링이 생성하는 1회성 요청(`createPairOffer`)은 점수범위를
+> `minOpponentScore=0 / maxOpponentScore=99999` 로 고정하고 `isCasual=false`(항상 일반전)로 둔다.
+> 따라서 §2의 "점수 범위 제약 / 친선 분리"는 이 경로에 적용되지 않으며, 상대 근접성은 아래 점수차 단계 cap 으로만 좁힌다.
+
+- **주기**: 기본 **10분**(`AUTO_PAIRING_INTERVAL_MS`). setTimeout 재귀로 중첩 실행 방지.
+- **운영시간**: KST **09–22시** 에만 페어링(새벽 알림 방지). `AUTO_PAIRING_IGNORE_SCHEDULE=true` 면 가드 우회(staging E2E 용).
+- **빈도 게이트**: 운영시간 내라도 매 사이클이 아니라 dice(0~130)가 7/11/19 일 때만 페어(≈2.3%). 제안이 과하게 가는 것 방지.
+- **점수차 단계 확장**: 가까운 쌍부터 묶도록 `[250, 600, ∞]` 단계로 cap 을 넓혀 가며 페어. 가까운 상대 우선, 없으면 넓혀서라도 성사(미페어 방지).
+- **재페어 쿨다운**: 같은 두 사람은 기본 **7일**(`AUTO_PAIR_COOLDOWN_DAYS`) 내 다시 묶이지 않음. 24시간 내 대전한 쌍도 제외.
+- 거리 게이트: 양쪽 favorite_pin center 간 거리가 `MATCH_RADIUS_M` 초과면 페어 불가(인접 핀 매칭).
+
+### 5.2 주요 env 변수
+
+| env | 기본값 | 의미 |
+|---|---|---|
+| `AUTO_OFFER_TIMEOUT_MS` | 2분 | 후보(B) 제안 응답 대기 |
+| `AUTO_CONFIRM_TIMEOUT_MS` | 10분 | 요청자(A) 최종확인 대기(B 수락 후부터) |
+| `AUTO_OFFER_DAILY_CAP` | 10 | 후보 1인당 하루 수신 제안 상한(무한 타진 방지) |
+| `AUTO_PAIR_COOLDOWN_DAYS` | 7 | 같은 두 사람 재페어 쿨다운 |
+| `AUTO_PAIRING_INTERVAL_MS` | 10분 | 백그라운드 페어링 주기 |
+| `AUTO_PAIRING_IGNORE_SCHEDULE` | (미설정) | `true` 면 운영시간·빈도 게이트 우회 |
 
 ## 6. 알림 (기존 타입 재사용/추가)
 
@@ -162,7 +193,7 @@ A 자동매칭 시작 (auto MatchRequest, status=WAITING, auto=true)
 
 - A 최종 거절, B 거절 **둘 다 점수 패널티 없음** (`auto_matched` 분기로 `-5` 스킵).
 - 성사 후 실제 경기 결과는 **기존대로 glicko2 반영**.
-- 악용 방지: A 거절은 패널티 대신 재노출 차단으로만. **B에게 가는 제안 일일 횟수 상한**(예: 1인당 수신 N회/일)으로 무한 타진 방지.
+- 악용 방지: A 거절은 패널티 대신 재노출 차단으로만. **B에게 가는 제안 일일 횟수 상한**(시스템 기본 1인당 **10회/일** = `AUTO_OFFER_DAILY_CAP`, 유저별 `auto_match_daily_limit` 기본 **3**)으로 무한 타진 방지.
 
 ## 9. 엣지 케이스 (테스트에서 반드시 확인)
 
@@ -199,5 +230,5 @@ A 자동매칭 시작 (auto MatchRequest, status=WAITING, auto=true)
 ## 12. 미해결/추후 결정
 
 - 순차 타진(2분 타임아웃) vs 동시 N명 타진 — 초기엔 순차, 체감 느리면 전환 검토.
-- 제안 수신 일일 상한 N 값.
+- 제안 수신 일일 상한 값 미세조정 — 현재 시스템 기본 `AUTO_OFFER_DAILY_CAP=10`, 유저별 `auto_match_daily_limit` 기본 3.
 - 홈 토글과 설정 토글의 상태 동기화 방식(provider invalidate).

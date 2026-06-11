@@ -28,8 +28,8 @@
     ├── 5. 비용 행렬 생성 (최적 페어링)
     ├── 6. 매칭 성사 → PENDING_ACCEPT (10분 타임아웃)
     │       ├── 양측 수락 → CHAT (게임 진행)
-    │       ├── 거절 → displayScore -15점
-    │       └── 10분 미응답 → 자동 취소 (미응답자 -15점)
+    │       ├── 거절 → 거절자 displayScore -5점 (상대가 수락했으면 수락자 +5점)
+    │       └── 10분 미응답 → 자동 취소 (패널티 없음)
     ├── 7. 게임 종료 → Glicko-2 레이팅 업데이트
     └── 8. recentOpponentIds 양측 업데이트 (최근 5명)
 
@@ -69,7 +69,7 @@
 - **glickoRating**: 내부 MMR — 매칭 상대 탐색에만 사용, 비공개
 - **displayScore**: 유저에게 보이는 점수 = round(glickoRating) + 활동 보너스, 공개
 - **currentScore**: deprecated — displayScore와 동기화, 구버전 클라이언트 호환용
-- 거절 시: `displayScore`만 -15점 차감, `glickoRating` 불변
+- 거절 시: `displayScore`만 -5점 차감(`REJECT_PENALTY_POINTS`), `glickoRating` 불변
 - 비활동 시 RD 증가: 매칭 큐 워커 실행 시 마지막 게임 이후 경과일(1 period = 1 day) 기준으로 `decayRD` 자동 적용 (상한 350)
 
 상세 알고리즘: [design-matching-glicko2.md](design-matching-glicko2.md)
@@ -128,6 +128,15 @@
 | 거절 쿨다운 (`rejectionCooldownUntil > now`) | "거절 쿨다운 중입니다. N분 후에 다시 시도해 주세요." |
 | 노쇼 밴 (`matchBanUntil > now`) | "노쇼 패널티로 인해 매칭이 제한되었습니다. N시간 후에 다시 시도해 주세요." |
 
+**거절 쿨다운 계산식** (매칭 거절 시 `rejectionCount` 누적값 기준으로 `rejectionCooldownUntil` 설정):
+
+| 누적 거절 횟수 | 쿨다운 |
+|--------------|--------|
+| 20회 이상 | 60분 |
+| 10회 이상 | 30분 |
+| 5회 이상 | 15분 |
+| 5회 미만 | 없음 |
+
 ### 5.7 제한 규칙 요약 다이어그램
 
 ```
@@ -177,8 +186,8 @@ const timeSlotEndHour = {
   AFTERNOON: 15, LATE_AFTERNOON: 18, EVENING: 21, NIGHT: 24, ANY: 24,
 };
 
-if (requestType === 'INSTANT' || requestType === 'CASUAL') {
-  expiresAt = now + 2시간;
+if (requestType === 'INSTANT') {
+  expiresAt = now + 2시간;  // INSTANT만 2시간 고정 만료 (CASUAL은 해당 안 됨)
 } else if (desiredDate 있음) {
   endHour = timeSlotEndHour[desiredTimeSlot ?? 'ANY'];
   if (endHour >= 24) {
@@ -186,12 +195,22 @@ if (requestType === 'INSTANT' || requestType === 'CASUAL') {
   } else {
     expiresAt = desiredDate + 'T{endHour}:00:00+09:00';
   }
+  // 최소 매칭 윈도우 보장 (MIN_MATCH_WINDOW_MS = 90분)
+  const minExpiry = now + 90분;
+  if (expiresAt < minExpiry) {
+    const endOfDesiredDate = desiredDate + 'T23:59:59+09:00';
+    expiresAt = min(minExpiry, endOfDesiredDate);  // 단, 희망 날짜 자정은 넘기지 않음
+  }
 } else {
-  expiresAt = 오늘 + 'T23:59:59+09:00';
+  expiresAt = '2099-12-31T23:59:59+09:00';  // 날짜 미지정(상관없음) — 사실상 무기한 대기
 }
 ```
 
 **핵심 원칙:** 타임슬롯의 종료 시각이 만료 시각이다. AFTERNOON(12~15시) 선택 시 해당 날짜 15:00 KST에 만료.
+
+**CASUAL 만료 주의:** 2시간 고정 만료는 `requestType === 'INSTANT'`일 때만 적용된다. CASUAL은 별도 분기가 없어 위 로직을 그대로 탄다 — `desiredDate`가 있으면 타임슬롯 종료 시각 기준, `desiredDate`가 없으면 `2099-12-31`(사실상 무기한 대기)로 만료된다.
+
+**최소 90분 보장 (`MIN_MATCH_WINDOW_MS`):** 슬롯 종료가 임박한 시점에 신청해도 최소 90분은 대기열에 머무른다. 예를 들어 오후 슬롯(종료 15:00)을 14:50에 신청하면 15:00이 아니라 16:20(신청 +90분)까지 매칭을 시도한다. 단, 희망 날짜의 자정(23:59:59 KST)은 넘기지 않는다 — 다음날로 넘어가 시간대가 어긋나는 것을 방지.
 
 ---
 
@@ -238,8 +257,8 @@ groupKey = `${pinId}::${sportType}::${desiredDate ?? 'ANY'}`
 
 ### 7.4 소규모 풀 처리
 
-- **4명 이하**: 동적 MMR 범위 필터 비활성화 (하드캡 250점만 적용)
-- **5명 이상**: 표준 동적 범위 필터 적용
+- **6명 이하**: 동적 MMR 범위 필터 비활성화 (하드캡 250점만 적용)
+- **7명 이상**: 표준 동적 범위 필터 적용
 
 ---
 
@@ -283,7 +302,7 @@ function getEffectiveRange(req) {
 ### 8.4 유효 범위 적용
 
 - 양측의 effectiveRange 중 **더 넓은 쪽** 적용 (`max(rangeA, rangeB)`)
-- 소규모 풀(4명 이하)에서는 동적 범위 필터 비활성화
+- 소규모 풀(6명 이하)에서는 동적 범위 필터 비활성화
 
 ---
 
@@ -352,12 +371,13 @@ function calculateMatchCost(reqA, reqB) {
 
 ## 11. 매칭 수락/거절 플로우
 
-| 시나리오 | 결과 | 패널티 |
+| 시나리오 | 결과 | 점수 변동 |
 |----------|------|--------|
 | 양측 수락 (10분 이내) | 매칭 성사 (CHAT) | 없음 |
-| 한쪽 거절 | 매칭 취소 (CANCELLED) | 거절자 displayScore -15점 (glickoRating 불변) |
+| 한쪽 거절 (상대 미응답) | 매칭 취소 (CANCELLED) | 거절자 displayScore -5점 (`REJECT_PENALTY_POINTS`, glickoRating 불변) |
+| 한쪽 거절 (상대 수락) | 매칭 취소 (CANCELLED) | 거절자 -5점, 수락자 +5점 (displayScore, glickoRating 불변) |
 | 양측 미응답 (10분 초과) | 매칭 취소 | 없음 |
-| 한쪽 수락, 한쪽 미응답 | 매칭 취소 | 미응답자 displayScore -15점 (glickoRating 불변) |
+| 한쪽 수락, 한쪽 미응답 (10분 초과) | 매칭 취소 | 없음 (미응답자 패널티 없음) |
 
 ### 화면 잠금
 - PENDING_ACCEPT 상태: 수락 화면 고정, 다른 화면 이동 불가
@@ -423,7 +443,7 @@ function calculateMatchCost(reqA, reqB) {
 
 ### 캐주얼 매칭
 - `isCasual: true` 시 `requestType = CASUAL`, MMR 범위 +-600 자동 설정
-- 만료 시간: 생성 시점 + 2시간
+- 만료 시간: 2시간 고정이 아님 — `desiredDate` 기반(타임슬롯 종료 시각, `desiredDate` 없으면 사실상 무기한). 2시간 만료는 INSTANT 전용 (§6.2 참조)
 
 ---
 
@@ -503,26 +523,26 @@ function calculateMatchCost(reqA, reqB) {
 - [x] 배치 게임 5판 (isPlacement, 점수 비공개) / 배치 유저 비용 0.5배
 - [x] 비용 행렬 + 그리디 최적 페어링 / 최근 상대 5명 제외 (cost +9999)
 - [x] 연패 보호 (lossStreak, 유효 레이팅 -50) / 하드캡 250점
-- [x] 매칭 수락/거절 10분 타임아웃 / 거절 시 displayScore -15점 (glickoRating 불변)
+- [x] 매칭 수락/거절 10분 타임아웃 / 거절 시 거절자 displayScore -5점·수락자 +5점 (glickoRating 불변)
 - [x] 화면 잠금 (PopScope, 앱 시작 리다이렉트) / 포기 제거 (승/패/무만 존재)
 - [x] 활동 보너스 (K계수 가산, 연승, 일간) / displayScore/glickoRating 분리
 - [x] 타임슬롯 8종(+ANY) / 동적 MMR 범위 확장 (waitRatio 기반)
 - [x] 날짜 기반 매칭 제한 (오늘+내일 최대 2개, 같은 날짜 1개)
 - [x] desiredDate 기반 큐 그룹핑 (pinId + sportType + desiredDate)
-- [x] 만료 시간: 타임슬롯 종료 시각 기준 / INSTANT/CASUAL: 2시간
+- [x] 만료 시간: 타임슬롯 종료 시각 기준 / INSTANT: 2시간 (CASUAL은 해당 안 됨 — desiredDate 기반)
 - [x] CONFIRMED + 결과 미입력 시 신규 매칭 차단
 - [x] 차단 관계(UserBlock) 매칭 제외
 - [x] 목록 조회 시 EXPIRED/CANCELLED 기본 숨김
 - [x] BullMQ 이벤트 기반 매칭 큐 + 60초 fallback 폴링
 - [x] 매칭 성사 시 Redis pub/sub 알림 (system_notification + match_lifecycle)
-- [x] 캐주얼 매칭 (isCasual, MMR +-600, 2시간 만료)
+- [x] 캐주얼 매칭 (isCasual, MMR +-600, desiredDate 기반 만료 — 2시간 만료는 INSTANT 전용)
 
 ---
 
 ## 20. 향후 과제 (P2/P3)
 
 - [ ] 시간대별 동적 T_max 조정
-- [ ] 인접 핀 풀링 — 현재 안 함 (단일 핀 정책 유지)
+- [x] 인접 핀 풀링 — 구현 완료 (`tryAutoMatch`: `ST_DWithin(cp.center, rp.center, MATCH_RADIUS_M)`, 반경 7km 이내 핀을 후보로 포함, 점수차 우선·동점 시 가까운 핀 우선)
 - [ ] 시즌 시스템 — 3개월 단위, MMR 소프트 리셋 (중앙값 방향 30% 회귀)
 - [ ] OpenSkill 마이그레이션 검토 (`npm install openskill`) — 팀매칭 지원 시
 - [ ] 팀 매칭 MMR — `0.5 * max(skills) + 0.5 * avg(skills)` + 프리메이드 보정 +50~100
