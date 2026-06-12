@@ -1,7 +1,7 @@
 import 'reflect-metadata';
 import 'dotenv/config';
 import { AppDataSource } from '../config/database.js';
-import { redis } from '../config/redis.js';
+import { redis, bullmqRedis } from '../config/redis.js';
 import {
   MatchRequest,
   Match,
@@ -13,7 +13,9 @@ import {
 import { MatchRequestStatus, MessageType, RoomType } from '../entities/index.js';
 import { In } from 'typeorm';
 import { decayRD } from '../shared/utils/glicko2.js';
+import { calculateDistance, MATCH_RADIUS_M } from '../shared/utils/geo.js';
 import { sendAdminAlert, escapeHtml } from '../shared/services/telegram.service.js';
+import { NotificationService } from '../modules/notifications/notification.service.js';
 
 // ─────────────────────────────────────
 // 대기 중인 매칭 요청 타입 (Glicko-2 + 매너 필드 포함)
@@ -24,6 +26,9 @@ interface WaitingRequest {
   requesterId: string;
   sportsProfileId: string;
   pinId: string;
+  // 핀 center 좌표 (인접 핀 거리 게이트용)
+  pinLat: number;
+  pinLng: number;
   sportType: string;
   desiredDate: string | null;
   desiredTimeSlot: string | null;
@@ -225,6 +230,14 @@ function findOptimalPairs(
       // 성별/나이 호환성 — 즉시 매칭과 동일 정책
       if (!isCompatibleGenderAge(requests[i], requests[j])) continue;
 
+      // 인접 핀 거리 게이트: 두 요청의 핀 center 가 MATCH_RADIUS_M 초과면 매칭 불가.
+      // (그룹은 종목·모드로만 묶이므로 핀 거리는 여기 페어 단계에서 검사한다)
+      const pinDistanceKm = calculateDistance(
+        { lat: Number(requests[i].pinLat), lng: Number(requests[i].pinLng) },
+        { lat: Number(requests[j].pinLat), lng: Number(requests[j].pinLng) },
+      );
+      if (pinDistanceKm * 1000 > MATCH_RADIUS_M) continue;
+
       // 시간대 호환성 확인: 동일 슬롯이거나 한쪽이 ANY/null 일 때만 매칭 허용
       const slotI = requests[i].desiredTimeSlot;
       const slotJ = requests[j].desiredTimeSlot;
@@ -344,6 +357,20 @@ async function updateRecentOpponents(profileId: string, opponentProfileId: strin
 // 매칭 큐 처리 메인 함수
 // ─────────────────────────────────────
 
+// 매칭 성사 알림을 워커가 NotificationService 로 직접 발송(영속).
+// 예전엔 Redis 'system_notification' pub/sub 으로 던지고 match-api 가 구독해
+// 발송했으나, match-api 재시작 순간 메시지가 유실되어(pub/sub 비영속)
+// MATCH_PENDING_ACCEPT 알림이 누락되던 문제를 방지한다.
+// 워커 프로세스엔 io(소켓)가 없어 io=null — FCM 푸시 + DB 알림은 정상 발송된다.
+let notificationService: NotificationService | null = null;
+function getNotificationService(): NotificationService {
+  if (!notificationService) {
+    const pushQueue = new Queue('send-push', { connection: bullmqRedis });
+    notificationService = new NotificationService(null, redis, pushQueue);
+  }
+  return notificationService;
+}
+
 export async function processMatchingQueue(): Promise<boolean> {
   // AppDataSource가 초기화되지 않은 경우 초기화
   if (!AppDataSource.isInitialized) {
@@ -359,6 +386,8 @@ export async function processMatchingQueue(): Promise<boolean> {
       mr.requester_id AS "requesterId",
       mr.sports_profile_id AS "sportsProfileId",
       mr.pin_id AS "pinId",
+      ST_Y(p.center::geometry) AS "pinLat",
+      ST_X(p.center::geometry) AS "pinLng",
       mr.sport_type AS "sportType",
       mr.desired_date AS "desiredDate",
       mr.desired_time_slot AS "desiredTimeSlot",
@@ -383,6 +412,7 @@ export async function processMatchingQueue(): Promise<boolean> {
       mr.max_age AS "maxAge"
     FROM match_requests mr
     JOIN sports_profiles sp ON sp.id = mr.sports_profile_id
+    JOIN pins p ON p.id = mr.pin_id
     LEFT JOIN users u ON u.id = mr.requester_id
     WHERE mr.status = 'WAITING'
       AND COALESCE(mr.is_auto, false) = false
@@ -425,13 +455,13 @@ export async function processMatchingQueue(): Promise<boolean> {
     blockedPairs.add(key);
   }
 
-  // 2-c) (pinId, sportType, isCasual) 기준으로 그룹핑
-  // 같은 모드(랭크/친선)끼리만 매칭되도록 그룹 키에 포함
-  // 날짜·시간대는 ANY-호환 매칭이 필요하므로 페어 단계에서 검사한다.
+  // 2-c) (sportType, isCasual) 기준으로 그룹핑 — 인접 핀 매칭이라 핀ID는 그룹 키에서 제외.
+  // 핀 거리(MATCH_RADIUS_M)는 전이적이지 않으므로 페어 맺는 순간 findOptimalPairs 에서 검사한다.
+  // 같은 모드(랭크/친선)끼리만 매칭되도록 모드는 그룹 키에 포함. 날짜·시간대도 페어 단계 검사.
   const groups = new Map<string, typeof waitingRequests>();
   for (const req of waitingRequests) {
     const casualKey = req.isCasual ? 'CASUAL' : 'RANKED';
-    const key = `${req.pinId}::${req.sportType}::${casualKey}`;
+    const key = `${req.sportType}::${casualKey}`;
     if (!groups.has(key)) {
       groups.set(key, []);
     }
@@ -506,12 +536,17 @@ export async function processMatchingQueue(): Promise<boolean> {
           // 날짜 resolve: 상관없음(null) 요청이면 상대가 지정한 날짜를 채택
           const resolvedDate = pairA.desiredDate ?? pairB.desiredDate ?? null;
 
+          // 인접 핀 매칭: 각자 올린 핀을 따로 기록, 대표 pin_id 는 둘 중 랜덤(50:50).
+          const repPinId = Math.random() < 0.5 ? pairA.pinId : pairB.pinId;
+
           // Match 생성 (PENDING_ACCEPT 상태)
           const match = manager.create(Match, {
             matchRequestId: pairA.id,
             requesterProfileId: pairA.sportsProfileId,
             opponentProfileId: pairB.sportsProfileId,
-            pinId: pairA.pinId,
+            pinId: repPinId,
+            requesterPinId: pairA.pinId,
+            opponentPinId: pairB.pinId,
             sportType: pairA.sportType as any,
             status: 'PENDING_ACCEPT' as any,
             chatRoomId: savedChatRoom.id,
@@ -589,29 +624,26 @@ export async function processMatchingQueue(): Promise<boolean> {
             );
           }
 
-          // 6) 양측에 알림 발송 (Redis pub/sub) + 실시간 매칭 성사 이벤트
+          // 6) 양측에 매칭 성사 알림 — 워커가 직접 발송(영속, pub/sub 유실 방지)
+          await getNotificationService().sendBulk([
+            {
+              userId: pairA.requesterId,
+              type: 'MATCH_PENDING_ACCEPT',
+              title: '매칭 상대를 찾았습니다!',
+              body: '10분 내에 수락 여부를 결정해 주세요.',
+              data: { matchId: createdMatchId, deepLink: `/matches/${createdMatchId}/accept` },
+            },
+            {
+              userId: pairB.requesterId,
+              type: 'MATCH_PENDING_ACCEPT',
+              title: '매칭 상대를 찾았습니다!',
+              body: '10분 내에 수락 여부를 결정해 주세요.',
+              data: { matchId: createdMatchId, deepLink: `/matches/${createdMatchId}/accept` },
+            },
+          ]);
+
+          // 매칭 대기 화면(소켓 룸)에 실시간 성사 이벤트 전달 — 실시간 전용이라 비영속 pub/sub 무방
           await Promise.all([
-            redis.publish(
-              'system_notification',
-              JSON.stringify({
-                userId: pairA.requesterId,
-                type: 'MATCH_PENDING_ACCEPT',
-                title: '매칭 상대를 찾았습니다!',
-                body: '10분 내에 수락 여부를 결정해 주세요.',
-                data: { matchId: createdMatchId, deepLink: `/matches/${createdMatchId}/accept` },
-              }),
-            ),
-            redis.publish(
-              'system_notification',
-              JSON.stringify({
-                userId: pairB.requesterId,
-                type: 'MATCH_PENDING_ACCEPT',
-                title: '매칭 상대를 찾았습니다!',
-                body: '10분 내에 수락 여부를 결정해 주세요.',
-                data: { matchId: createdMatchId, deepLink: `/matches/${createdMatchId}/accept` },
-              }),
-            ),
-            // matchrequest:{requestId} 룸에서 대기 중인 클라이언트에게 실시간 전달
             redis.publish(
               'match_lifecycle',
               JSON.stringify({
@@ -672,6 +704,40 @@ export async function processMatchingQueue(): Promise<boolean> {
               e instanceof Error ? e.message : e,
             );
           }
+
+          // 수락 리마인더 잡 등록 — 중간(5분)+종료직전(1분). 즉시/지연 매칭과 동일하게
+          // 일반 페어링에도 등록해야 리마인더가 발송된다(미등록 시 0건이던 버그 수정).
+          const reminders = [
+            { delay: ACCEPT_REMINDER_HALFWAY_MS, label: '5분' },
+            { delay: ACCEPT_REMINDER_NEAR_END_MS, label: '1분' },
+          ];
+          for (const { delay, label } of reminders) {
+            for (const reminderUserId of [pairA.requesterId, pairB.requesterId]) {
+              try {
+                await acceptTimeoutQueue.add(
+                  'accept-reminder',
+                  {
+                    matchId: createdMatchId,
+                    requesterUserId: pairA.requesterId,
+                    opponentUserId: pairB.requesterId,
+                    requesterRequestId: pairA.id,
+                    opponentRequestId: pairB.id,
+                    reminderUserId,
+                    reminderLabel: label,
+                  } as any,
+                  {
+                    delay,
+                    jobId: `accept-reminder-${createdMatchId}-${reminderUserId}-${label}`,
+                  },
+                );
+              } catch (e) {
+                console.warn(
+                  '[MatchingQueueWorker] accept-reminder 잡 등록 실패:',
+                  e instanceof Error ? e.message : e,
+                );
+              }
+            }
+          }
         }
       } catch (err) {
         // 하나의 페어 매칭 실패가 전체 사이클을 중단시키지 않도록 에러 처리
@@ -700,6 +766,8 @@ const redisConnection = new IORedis(process.env.REDIS_URL || 'redis://localhost:
 // 워커가 만든 매치의 수락 타임아웃 잡 등록용 — match-accept-timeout 워커(server.ts에서 실행)가 처리.
 // import 대신 큐만 직접 생성해 워커 side-effect(이 프로세스에 중복 worker 생성)를 피한다.
 const ACCEPT_TIMEOUT_MS = parseInt(process.env.ACCEPT_TIMEOUT_MS ?? `${10 * 60 * 1000}`, 10);
+const ACCEPT_REMINDER_HALFWAY_MS = Math.floor(ACCEPT_TIMEOUT_MS / 2);
+const ACCEPT_REMINDER_NEAR_END_MS = Math.floor(ACCEPT_TIMEOUT_MS * 0.9);
 const acceptTimeoutQueue = new Queue('match-accept-timeout', { connection: redisConnection });
 
 // 매칭 요청 시 즉시 처리할 큐

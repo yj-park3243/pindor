@@ -52,7 +52,9 @@ export async function adminPostsRoutes(fastify: FastifyInstance): Promise<void> 
         .take(pageSize)
         .getManyAndCount();
 
-      return reply.send({ success: true, data: paginatedResponse(items, total, page, pageSize) });
+      // 블라인드 상태 노출 — 서버는 isDeleted 로 블라인드/삭제를 통일 관리하므로 isBlinded 로 매핑해 내려준다.
+      const mapped = items.map((p) => ({ ...p, isBlinded: p.isDeleted }));
+      return reply.send({ success: true, data: paginatedResponse(mapped, total, page, pageSize) });
     },
   );
 
@@ -207,7 +209,7 @@ export async function adminPostsRoutes(fastify: FastifyInstance): Promise<void> 
         throw AppError.notFound(ErrorCode.NOT_FOUND, '게시글을 찾을 수 없습니다.');
       }
 
-      return reply.send({ success: true, data: post });
+      return reply.send({ success: true, data: { ...post, isBlinded: post.isDeleted } });
     },
   );
 

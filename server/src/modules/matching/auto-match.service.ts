@@ -2,6 +2,7 @@ import { DataSource } from 'typeorm';
 import { Queue } from 'bullmq';
 import { AppError, ErrorCode } from '../../shared/errors/app-error.js';
 import { bullmqRedis } from '../../config/redis.js';
+import { calculateDistance, MATCH_RADIUS_M } from '../../shared/utils/geo.js';
 import {
   User,
   SportsProfile,
@@ -58,6 +59,8 @@ interface CandidateRow {
   gender: string | null;
   birthDate: string | null;
   autoMatchSchedule: Record<string, [string, string][]> | null;
+  // 후보의 홈그라운드 핀 (인접 핀 매칭에서 opponent_pin_id 로 사용)
+  pinId: string | null;
 }
 
 // 백그라운드 페어링 대기자 (제안받기 ON 사용자의 종목 프로필 1건)
@@ -66,6 +69,9 @@ interface PairWaiter {
   userId: string;
   currentScore: number;
   pinId: string;
+  // favorite_pin center 좌표 (인접 핀 거리 게이트용)
+  pinLat: number;
+  pinLng: number;
   sportType: string;
   nickname: string;
   autoMatchSchedule: Record<string, [string, string][]> | null;
@@ -195,13 +201,18 @@ export class AutoMatchService {
         sp.user_id AS "userId",
         COALESCE(sp.current_score, 1000) AS "currentScore",
         u.favorite_pin_id AS "pinId",
+        ST_Y(fp.center::geometry) AS "pinLat",
+        ST_X(fp.center::geometry) AS "pinLng",
         sp.sport_type AS "sportType",
         u.nickname,
         ns.auto_match_schedule AS "autoMatchSchedule"
       FROM notification_settings ns
       JOIN users u ON u.id = ns.user_id
       JOIN sports_profiles sp ON sp.user_id = u.id AND sp.is_active = true
+        AND sp.sport_type::text = u.preferred_sport_type
+      JOIN pins fp ON fp.id = u.favorite_pin_id
       WHERE ns.auto_match_enabled = true
+        AND u.preferred_sport_type IS NOT NULL
         AND u.status = 'ACTIVE'
         AND u.favorite_pin_id IS NOT NULL
         AND NOT EXISTS (
@@ -235,10 +246,10 @@ export class AutoMatchService {
       profileIds,
     );
 
-    // 핀·종목별 그룹핑
+    // 종목별 그룹핑 — 인접 핀 매칭이라 핀ID는 그룹 키에서 제외(거리는 페어 단계에서 검사).
     const groups = new Map<string, PairWaiter[]>();
     for (const w of waiters) {
-      const key = `${w.pinId}::${w.sportType}`;
+      const key = `${w.sportType}`;
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key)!.push(w);
     }
@@ -265,6 +276,13 @@ export class AutoMatchService {
             if (x.userId === y.userId) continue;
             // 점수 오름차순이라 gap 은 단조증가 → cap 초과면 이후 j 도 초과, break
             if (y.currentScore - x.currentScore > cap) break;
+            // 인접 핀 거리 게이트 — favorite_pin center 가 MATCH_RADIUS_M 초과면 페어 불가.
+            // (거리는 단조성이 없으므로 break 가 아니라 continue)
+            const pairDistKm = calculateDistance(
+              { lat: Number(x.pinLat), lng: Number(x.pinLng) },
+              { lat: Number(y.pinLat), lng: Number(y.pinLng) },
+            );
+            if (pairDistKm * 1000 > MATCH_RADIUS_M) continue;
             if (blockedUserPairs.has(this.pairKey(x.userId, y.userId))) continue;
             if (excludedProfilePairs.has(this.pairKey(x.sportsProfileId, y.sportsProfileId))) continue;
 
@@ -363,6 +381,7 @@ export class AutoMatchService {
         gender: null,
         birthDate: null,
         autoMatchSchedule: null,
+        pinId: first.pinId,
       });
     } catch (err) {
       // createOffer(Match/offer/푸시/타임아웃잡) 실패 시 second 요청이 OFFERING 좀비로
@@ -444,11 +463,13 @@ export class AutoMatchService {
        JOIN users bu ON bu.id = $1::uuid
        JOIN sports_profiles bsp
          ON bsp.user_id = bu.id AND bsp.sport_type = mr.sport_type AND bsp.is_active = true
+       JOIN pins mp ON mp.id = mr.pin_id
+       JOIN pins bfp ON bfp.id = bu.favorite_pin_id
        WHERE mr.is_auto = true
          AND mr.status = 'WAITING'
          AND mr.auto_state = 'SEARCHING'
          AND mr.requester_id != $1::uuid
-         AND mr.pin_id = bu.favorite_pin_id
+         AND ST_DWithin(mp.center, bfp.center, $2)
          AND mr.expires_at > NOW()
          AND bsp.current_score >= mr.min_opponent_score
          AND bsp.current_score <= mr.max_opponent_score
@@ -456,7 +477,7 @@ export class AutoMatchService {
            SELECT 1 FROM auto_match_offers o
            WHERE o.request_id = mr.id AND o.candidate_profile_id = bsp.id
          )`,
-      [userId],
+      [userId, MATCH_RADIUS_M],
     );
     for (const row of rows) {
       await this.offerNextQueue.add(
@@ -474,11 +495,13 @@ export class AutoMatchService {
        JOIN users bu ON bu.id = $1::uuid
        JOIN sports_profiles bsp
          ON bsp.user_id = bu.id AND bsp.sport_type = mr.sport_type AND bsp.is_active = true
+       JOIN pins mp ON mp.id = mr.pin_id
+       JOIN pins bfp ON bfp.id = bu.favorite_pin_id
        WHERE COALESCE(mr.is_auto, false) = false
          AND mr.status = 'WAITING'
          AND (mr.auto_state IS NULL OR mr.auto_state NOT IN ('OFFERING', 'REQUESTER_CONFIRM'))
          AND mr.requester_id != $1::uuid
-         AND mr.pin_id = bu.favorite_pin_id
+         AND ST_DWithin(mp.center, bfp.center, $2)
          AND mr.expires_at > NOW()
          AND bsp.current_score >= mr.min_opponent_score
          AND bsp.current_score <= mr.max_opponent_score
@@ -487,7 +510,7 @@ export class AutoMatchService {
            WHERE o.request_id = mr.id AND o.candidate_profile_id = bsp.id
          )
        ORDER BY mr.created_at ASC`,
-      [userId],
+      [userId, MATCH_RADIUS_M],
     );
     for (const row of regularRows) {
       await this.offerWaitingRequestToCandidate(row.requestId);
@@ -503,6 +526,7 @@ export class AutoMatchService {
         u.nickname,
         u.gender,
         u.birth_date AS "birthDate",
+        u.favorite_pin_id AS "pinId",
         ns.auto_match_schedule AS "autoMatchSchedule"
       FROM notification_settings ns
       JOIN users u ON u.id = ns.user_id
@@ -510,8 +534,11 @@ export class AutoMatchService {
         ON sp.user_id = u.id
        AND sp.sport_type = $2::"SportType"
        AND sp.is_active = true
+       AND sp.sport_type::text = u.preferred_sport_type
+      JOIN pins cfp ON cfp.id = u.favorite_pin_id
+      JOIN pins rp ON rp.id = $1::uuid
       WHERE ns.auto_match_enabled = true
-        AND u.favorite_pin_id = $1::uuid
+        AND ST_DWithin(cfp.center, rp.center, $10)
         AND u.id != $3::uuid
         AND u.status = 'ACTIVE'
         AND sp.current_score >= $4
@@ -544,7 +571,7 @@ export class AutoMatchService {
           WHERE o2.candidate_profile_id = sp.id
             AND o2.offered_at > NOW() - INTERVAL '1 day'
         ) < $7
-      ORDER BY ABS(sp.current_score - $8) ASC
+      ORDER BY ABS(sp.current_score - $8) ASC, ST_Distance(cfp.center, rp.center) ASC
       LIMIT 30`,
       [
         request.pinId,
@@ -556,6 +583,7 @@ export class AutoMatchService {
         AUTO_OFFER_DAILY_CAP,
         (request.minOpponentScore + request.maxOpponentScore) / 2,
         request.sportsProfileId,
+        MATCH_RADIUS_M,
       ],
     );
 
@@ -652,11 +680,17 @@ export class AutoMatchService {
       // match_request_id 는 unique 제약 → 한 자동매칭 요청이 후보를 순차로 여러 명
       // 타진하면 중복 위반. 자동매칭은 offer(auto_match_offers)로 요청↔매치를 추적하므로
       // Match.matchRequestId 는 비워둔다(null 은 unique 중복 허용).
+      // 인접 핀 매칭: 요청자(request)·후보(candidate) 각자 핀을 따로 기록, 대표 pin_id 는 둘 중 랜덤.
+      const requesterPinId = request.pinId ?? null;
+      const opponentPinId = candidate.pinId ?? requesterPinId;
+      const representativePinId = Math.random() < 0.5 ? requesterPinId : opponentPinId;
       const match = manager.create(Match, {
         matchRequestId: null,
         requesterProfileId: request.sportsProfileId,
         opponentProfileId: candidate.sportsProfileId,
-        pinId: request.pinId,
+        pinId: representativePinId,
+        requesterPinId,
+        opponentPinId,
         sportType: request.sportType as any,
         status: 'PENDING_ACCEPT' as any,
         autoMatched: true,
@@ -777,6 +811,19 @@ export class AutoMatchService {
       { delay: AUTO_CONFIRM_TIMEOUT_MS, jobId: `auto-confirm-timeout-${matchId}` },
     );
 
+    // A 최종확인 리마인더 — 중간(5분)+종료직전(1분). 일반 매칭 리마인더와 동일한 안내.
+    const confirmReminders = [
+      { delay: Math.floor(AUTO_CONFIRM_TIMEOUT_MS / 2), label: '5분' },
+      { delay: Math.floor(AUTO_CONFIRM_TIMEOUT_MS * 0.9), label: '1분' },
+    ];
+    for (const { delay, label } of confirmReminders) {
+      await this.confirmTimeoutQueue.add(
+        'confirm-reminder',
+        { matchId, reminderLabel: label } as any,
+        { delay, jobId: `auto-confirm-reminder-${matchId}-${label}` },
+      );
+    }
+
     const request = await this.matchRequestRepo.findOne({ where: { id: offer.requestId } });
 
     // A 최종확인 단계 진입 → A 의 acceptance 만료를 "지금부터 AUTO_CONFIRM_TIMEOUT_MS" 로 재설정.
@@ -863,6 +910,27 @@ export class AutoMatchService {
       status: MatchRequestStatus.EXPIRED,
       autoState: AutoMatchState.EXPIRED,
     });
+  }
+
+  // ─────────────────────────────────────
+  // A 최종확인 리마인더 (confirm-reminder 잡 → 워커가 호출)
+  // offer 가 아직 B_ACCEPTED(A 미확인) 일 때만 발송
+  // ─────────────────────────────────────
+  async handleConfirmReminder(matchId: string, label: string): Promise<void> {
+    const offer = await this.offerRepo.findOne({
+      where: { matchId, status: AutoMatchOfferStatus.B_ACCEPTED },
+    });
+    if (!offer) return; // 이미 A 확인/취소됨
+    const request = await this.matchRequestRepo.findOne({ where: { id: offer.requestId } });
+    if (request && this.notificationService) {
+      await this.notificationService.send({
+        userId: request.requesterId,
+        type: 'MATCH_ACCEPT_REMINDER',
+        title: `매칭 최종확인 ${label} 남음`,
+        body: '지금 확인하지 않으면 매칭이 취소됩니다.',
+        data: { matchId, deepLink: `/matches/${matchId}/accept` },
+      });
+    }
   }
 
   // ─────────────────────────────────────

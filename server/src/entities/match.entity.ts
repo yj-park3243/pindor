@@ -29,8 +29,19 @@ export class Match {
   @Column({ name: 'opponent_profile_id', type: 'uuid' })
   opponentProfileId!: string;
 
+  // 대표 핀 — 매칭 상세·채팅의 "장소" 표시용. 인접 핀 매칭 시 두 요청 핀 중 랜덤 선택.
   @Column({ name: 'pin_id', type: 'uuid', nullable: true })
   pinId!: string | null;
+
+  // 각자 매칭을 올린 핀(자동매칭 백그라운드 페어는 각자 favorite_pin).
+  // 점수/랭킹(ranking_entries)·핀 활동은 대표 pin_id 가 아니라 각자 자기 핀에 귀속된다.
+  // 같은 핀 매칭이면 requester_pin_id = opponent_pin_id = pin_id (하위호환).
+  // null 인 기존/구버전 행은 코드에서 pin_id 로 fallback 한다.
+  @Column({ name: 'requester_pin_id', type: 'uuid', nullable: true })
+  requesterPinId!: string | null;
+
+  @Column({ name: 'opponent_pin_id', type: 'uuid', nullable: true })
+  opponentPinId!: string | null;
 
   @Column({ name: 'sport_type', type: 'enum', enum: SportType, enumName: 'SportType' })
   sportType!: SportType;

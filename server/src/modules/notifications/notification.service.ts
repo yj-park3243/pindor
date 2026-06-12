@@ -70,6 +70,8 @@ const ALWAYS_SEND_TYPES = new Set<NotificationType>([
   'MATCH_PENDING_ACCEPT',
   'MATCH_ACCEPTED',
   'MATCH_BOTH_ACCEPTED',
+  // 수락 리마인더도 강제 발송 — 놓치면 동일하게 타임아웃으로 매칭이 깨짐
+  'MATCH_ACCEPT_REMINDER',
 ]);
 
 export class NotificationService {

@@ -10,6 +10,7 @@ import {
   ScoreHistory,
 } from '../entities/index.js';
 import { MatchRequestStatus, ScoreChangeType } from '../entities/index.js';
+import { NotificationService } from '../modules/notifications/notification.service.js';
 
 // ─────────────────────────────────────
 // 매칭 수락 타임아웃 Worker
@@ -31,6 +32,16 @@ export const matchAcceptTimeoutQueue = new Queue<MatchAcceptTimeoutJobData>(
   'match-accept-timeout',
   { connection: bullmqRedis },
 );
+
+// 리마인더를 워커가 직접 영속 발송(DB+FCM)하기 위한 NotificationService — io 없음(워커)
+let notificationService: NotificationService | null = null;
+function getNotificationService(): NotificationService {
+  if (!notificationService) {
+    const pushQueue = new Queue('send-push', { connection: bullmqRedis });
+    notificationService = new NotificationService(null, redis, pushQueue);
+  }
+  return notificationService;
+}
 
 // ─────────────────────────────────────
 // 나이 계산 헬퍼
@@ -115,16 +126,25 @@ async function handleAcceptReminder(
     return;
   }
 
-  await redis.publish(
-    'system_notification',
-    JSON.stringify({
-      userId,
-      type: 'MATCH_ACCEPT_REMINDER',
-      title: `매칭 수락 ${label} 남음`,
-      body: '지금 수락하지 않으면 매칭이 취소됩니다.',
-      data: { matchId, deepLink: `/matches/${matchId}/accept` },
-    }),
-  );
+  // 이 유저가 이미 응답했으면 스킵 — 한쪽 수락 후 +5분 연장된 경우 수락자에겐 리마인더 안 보냄
+  const acceptance = await AppDataSource.getRepository(MatchAcceptance).findOne({
+    where: { matchId, userId },
+  });
+  if (!acceptance || acceptance.accepted !== null) {
+    console.info(
+      `[AcceptReminder] Skipping reminder (${label}) — user already responded: ${matchId}/${userId}`,
+    );
+    return;
+  }
+
+  // 워커가 직접 영속 발송(DB 저장 + FCM) — pub/sub 구독자(match-api) 재시작 시 유실 방지
+  await getNotificationService().send({
+    userId,
+    type: 'MATCH_ACCEPT_REMINDER',
+    title: `매칭 수락 ${label} 남음`,
+    body: '지금 수락하지 않으면 매칭이 취소됩니다.',
+    data: { matchId, deepLink: `/matches/${matchId}/accept` },
+  });
 
   console.info(`[AcceptReminder] Sent reminder (${label}) to user ${userId} for match ${matchId}`);
 }

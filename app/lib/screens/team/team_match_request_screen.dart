@@ -94,9 +94,9 @@ class _TeamMatchRequestScreenState
     try {
       final repo = ref.read(teamRepositoryProvider);
       await repo.createTeamMatchRequest(widget.teamId, {
-        'scheduledDate': DateFormat('yyyy-MM-dd').format(_selectedDate!),
-        'timeSlot': _selectedTimeSlot,
-        'venueName': _venueController.text.trim(),
+        'desiredDate': DateFormat('yyyy-MM-dd').format(_selectedDate!),
+        'desiredTimeSlot': _selectedTimeSlot,
+        'locationName': _venueController.text.trim(),
         'radiusKm': _radiusKm,
         'message': _messageController.text.trim(),
       });

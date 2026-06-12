@@ -1,7 +1,7 @@
 import { DataSource, Not } from 'typeorm';
 import { Queue } from 'bullmq';
 import { AppError, ErrorCode } from '../../shared/errors/app-error.js';
-import { wktPoint } from '../../shared/utils/geo.js';
+import { wktPoint, MATCH_RADIUS_M } from '../../shared/utils/geo.js';
 import { updateGlicko2 } from '../../shared/utils/glicko2.js';
 import type { Glicko2Rating, Glicko2Result } from '../../shared/utils/glicko2.js';
 import type {
@@ -771,8 +771,11 @@ export class MatchingService {
         minAge: number | null;
         maxAge: number | null;
         isPlacement: boolean;
+        pinId: string;
       }>
     >(
+      // 인접 핀 매칭: 같은 핀ID 정확일치 대신, 후보 요청의 핀 center 가 기준 핀($1) center 에서
+      // MATCH_RADIUS_M($10) 이내면 후보로 본다. 점수차 우선, 동점이면 가까운 핀 우선 정렬.
       `SELECT
         sp.id,
         sp.user_id AS "userId",
@@ -785,11 +788,14 @@ export class MatchingService {
         mr.id AS "matchRequestId",
         mr.gender_preference AS "genderPreference",
         mr.min_age AS "minAge",
-        mr.max_age AS "maxAge"
+        mr.max_age AS "maxAge",
+        mr.pin_id AS "pinId"
       FROM match_requests mr
       JOIN sports_profiles sp ON sp.id = mr.sports_profile_id
       JOIN users u ON u.id = mr.requester_id
-      WHERE mr.pin_id = $1::uuid
+      JOIN pins cp ON cp.id = mr.pin_id
+      JOIN pins rp ON rp.id = $1::uuid
+      WHERE ST_DWithin(cp.center, rp.center, $10)
         AND mr.sport_type = $2::"SportType"
         AND mr.status = 'WAITING'
         AND COALESCE(mr.is_auto, false) = false
@@ -815,7 +821,7 @@ export class MatchingService {
           WHERE (ub.blocker_id = $3::uuid AND ub.blocked_id = mr.requester_id)
              OR (ub.blocker_id = mr.requester_id AND ub.blocked_id = $3::uuid)
         )
-      ORDER BY ABS(sp.current_score - $6) ASC
+      ORDER BY ABS(sp.current_score - $6) ASC, ST_Distance(cp.center, rp.center) ASC
       LIMIT 50`,
       [
         opts.pinId,
@@ -827,6 +833,7 @@ export class MatchingService {
         opts.desiredDate ?? null,
         opts.isCasual === true,
         opts.desiredTimeSlot ?? null,
+        MATCH_RADIUS_M,
       ],
     );
 
@@ -930,6 +937,7 @@ export class MatchingService {
       gender: string | null;
       birthDate: Date | null;
       matchRequestId: string;
+      pinId?: string | null;
     },
     opts: {
       sportType: string;
@@ -974,12 +982,19 @@ export class MatchingService {
       const resolvedDate =
         (reqMr as any)?.desiredDate ?? (oppMr as any)?.desiredDate ?? null;
 
+      // 인접 핀 매칭: 요청자/상대 각자 올린 핀을 따로 기록하고, 대표 pin_id 는 둘 중 랜덤(50:50).
+      const requesterPinId = pinId ?? null;
+      const opponentPinId = bestCandidate.pinId ?? requesterPinId;
+      const representativePinId = Math.random() < 0.5 ? requesterPinId : opponentPinId;
+
       // 매칭 생성 (ChatRoom 없이 PENDING_ACCEPT 상태)
       const match = manager.create(Match, {
         matchRequestId: requestId,
         requesterProfileId: requesterProfile.id,
         opponentProfileId: bestCandidate.id,
-        pinId: pinId ?? null,
+        pinId: representativePinId,
+        requesterPinId,
+        opponentPinId,
         sportType: opts.sportType as any,
         status: 'PENDING_ACCEPT' as any,
         desiredDate: resolvedDate,
@@ -1289,15 +1304,20 @@ export class MatchingService {
         ]);
       }
 
-      // 핀 활동 기록 (양측 유저)
+      // 핀 활동 기록 — 인접 핀 매칭은 각 참가자를 자기가 올린 핀에 기록(같은 핀이면 동일).
       try {
         const matchForPin = await this.matchRepo.findOne({ where: { id: matchId } });
         if (matchForPin?.pinId) {
           const { PinsService } = await import('../pins/pins.service.js');
           const pinsService = new PinsService();
-          const allAcceptances = await this.matchAcceptanceRepo.find({ where: { matchId } });
-          const userIds = allAcceptances.map((a) => a.userId);
-          await pinsService.recordActivities(matchForPin.pinId, userIds);
+          const reqPinId = matchForPin.requesterPinId ?? matchForPin.pinId;
+          const oppPinId = matchForPin.opponentPinId ?? matchForPin.pinId;
+          const [reqProf, oppProf] = await Promise.all([
+            this.sportsProfileRepo.findOne({ where: { id: matchForPin.requesterProfileId }, select: { userId: true } as any }),
+            this.sportsProfileRepo.findOne({ where: { id: matchForPin.opponentProfileId }, select: { userId: true } as any }),
+          ]);
+          if (reqProf?.userId) await pinsService.recordActivities(reqPinId, [reqProf.userId]);
+          if (oppProf?.userId) await pinsService.recordActivities(oppPinId, [oppProf.userId]);
         }
       } catch { /* 활동 기록 실패해도 매칭에 영향 없음 */ }
 

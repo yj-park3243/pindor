@@ -476,11 +476,16 @@ export class GamesService {
         if (match.pinId) {
           const rankingEntryRepoDisputed = this.dataSource.getRepository(RankingEntry);
           const sportType = (match.requesterProfile as any).sportType;
-          for (const profile of [match.requesterProfile, match.opponentProfile]) {
+          // 인접 핀 매칭: 각 참가자를 자기가 올린 핀에 기록(같은 핀이면 동일).
+          const disputedTargets = [
+            { profile: match.requesterProfile, entryPinId: match.requesterPinId ?? match.pinId },
+            { profile: match.opponentProfile, entryPinId: match.opponentPinId ?? match.pinId },
+          ];
+          for (const { profile, entryPinId } of disputedTargets) {
             const profileId = (profile as any).id;
             const profileScore = (profile as any).currentScore ?? 1000;
             const existing = await rankingEntryRepoDisputed.findOne({
-              where: { pinId: match.pinId, sportsProfileId: profileId, sportType: sportType as any },
+              where: { pinId: entryPinId, sportsProfileId: profileId, sportType: sportType as any },
             });
             if (existing) {
               await rankingEntryRepoDisputed.update(existing.id, {
@@ -488,7 +493,7 @@ export class GamesService {
               });
             } else {
               await rankingEntryRepoDisputed.save(rankingEntryRepoDisputed.create({
-                pinId: match.pinId,
+                pinId: entryPinId,
                 sportsProfileId: profileId,
                 sportType: sportType as any,
                 score: profileScore,
@@ -705,6 +710,11 @@ export class GamesService {
     let requesterBaseScore: number;
     let opponentBaseScore: number;
 
+    // 인접 핀 매칭: 점수/랭킹은 각자 올린 핀에 귀속한다. 같은 핀이면 reqPinId=oppPinId=pinId(하위호환).
+    // null(구버전 행)이면 대표 pin_id 로 fallback.
+    const reqPinId = match.requesterPinId ?? match.pinId;
+    const oppPinId = match.opponentPinId ?? match.pinId;
+
     if (isCasual) {
       requesterBaseScore = requesterProfile.casualScore ?? 1000;
       opponentBaseScore = opponentProfile.casualScore ?? 1000;
@@ -716,14 +726,14 @@ export class GamesService {
       const [reqPinEntry, oppPinEntry] = await Promise.all([
         rankingEntryRepoForScore.findOne({
           where: {
-            pinId: match.pinId,
+            pinId: reqPinId,
             sportsProfileId: requesterProfile.id,
             sportType: sportTypeForScore as any,
           },
         }),
         rankingEntryRepoForScore.findOne({
           where: {
-            pinId: match.pinId,
+            pinId: oppPinId,
             sportsProfileId: opponentProfile.id,
             sportType: sportTypeForScore as any,
           },
@@ -941,7 +951,7 @@ export class GamesService {
           // 요청자 ranking_entry upsert
           const existingReqEntry = await rankingEntryRepo.findOne({
             where: {
-              pinId: match.pinId,
+              pinId: reqPinId,
               sportsProfileId: requesterProfile.id,
               sportType: sportType as any,
             },
@@ -954,7 +964,7 @@ export class GamesService {
             });
           } else {
             const newReqEntry = rankingEntryRepo.create({
-              pinId: match.pinId,
+              pinId: reqPinId,
               sportsProfileId: requesterProfile.id,
               sportType: sportType as any,
               score: finalDisplayScoreA,
@@ -968,7 +978,7 @@ export class GamesService {
           // 상대방 ranking_entry upsert
           const existingOppEntry = await rankingEntryRepo.findOne({
             where: {
-              pinId: match.pinId,
+              pinId: oppPinId,
               sportsProfileId: opponentProfile.id,
               sportType: sportType as any,
             },
@@ -981,7 +991,7 @@ export class GamesService {
             });
           } else {
             const newOppEntry = rankingEntryRepo.create({
-              pinId: match.pinId,
+              pinId: oppPinId,
               sportsProfileId: opponentProfile.id,
               sportType: sportType as any,
               score: finalDisplayScoreB,
@@ -1015,23 +1025,32 @@ export class GamesService {
           reqNewCurrentScore = reqMaxResult?.maxScore ?? finalDisplayScoreA;
           oppNewCurrentScore = oppMaxResult?.maxScore ?? finalDisplayScoreB;
 
-          // 해당 핀+스포츠의 등수 즉시 재계산 (점수 높은 순)
-          const allEntries = await rankingEntryRepo.find({
-            where: { pinId: match.pinId, sportType: sportType as any },
-            order: { score: 'DESC' },
-          });
-          for (let i = 0; i < allEntries.length; i++) {
-            const newRank = i + 1;
-            const newTier = calculateTierByRank(newRank, allEntries.length);
-            await rankingEntryRepo.update(allEntries[i].id, { rank: newRank, tier: newTier });
-            // 현재 유저들의 티어도 갱신
-            if (allEntries[i].sportsProfileId === requesterProfile.id) {
-              newTierRequester = newTier;
+          // 핀별 등수/티어 즉시 재계산(점수 높은 순). 인접 핀 매칭이면 reqPin·oppPin 각각 재계산하되,
+          // 요청자 티어는 reqPin 결과만, 상대 티어는 oppPin 결과만 반영한다(핀 교차 덮어쓰기 방지).
+          const recalcPinRanks = async (
+            recalcPinId: string,
+            applyRequester: boolean,
+            applyOpponent: boolean,
+          ) => {
+            const allEntries = await rankingEntryRepo.find({
+              where: { pinId: recalcPinId, sportType: sportType as any },
+              order: { score: 'DESC' },
+            });
+            for (let i = 0; i < allEntries.length; i++) {
+              const newRank = i + 1;
+              const newTier = calculateTierByRank(newRank, allEntries.length);
+              await rankingEntryRepo.update(allEntries[i].id, { rank: newRank, tier: newTier });
+              if (applyRequester && allEntries[i].sportsProfileId === requesterProfile.id) {
+                newTierRequester = newTier;
+              }
+              if (applyOpponent && allEntries[i].sportsProfileId === opponentProfile.id) {
+                newTierOpponent = newTier;
+              }
             }
-            if (allEntries[i].sportsProfileId === opponentProfile.id) {
-              newTierOpponent = newTier;
-            }
-          }
+          };
+          const samePin = reqPinId === oppPinId;
+          await recalcPinRanks(reqPinId, true, samePin);
+          if (!samePin) await recalcPinRanks(oppPinId, false, true);
         }
 
         // 일반: 요청자 점수 + Glicko-2 + 부가 통계 업데이트
@@ -1170,28 +1189,33 @@ export class GamesService {
     // Redis 핀 랭킹 캐시 전체 재빌드 (DB ranking_entries 최신 데이터로 동기화)
     // 두 유저만 ZADD하면 다른 유저는 캐시에 누락되어 stale 데이터가 노출됨
     if (!isCasual && match.pinId) {
-      const cacheKey = `ranking:${match.pinId}:${requesterProfile.sportType}`;
-      try {
-        const allEntries = await this.dataSource
-          .getRepository(RankingEntry)
-          .find({
-            where: {
-              pinId: match.pinId,
-              sportType: requesterProfile.sportType as any,
-            },
-          });
-        await redis.del(cacheKey);
-        if (allEntries.length > 0) {
-          const args: (string | number)[] = [];
-          for (const e of allEntries) {
-            args.push(e.score, e.sportsProfileId);
+      // 인접 핀 매칭: 두 유저의 핀이 다를 수 있으므로 reqPin·oppPin 캐시를 각각 재빌드(같은 핀이면 1회).
+      const rebuildPinCache = async (cachePinId: string) => {
+        const cacheKey = `ranking:${cachePinId}:${requesterProfile.sportType}`;
+        try {
+          const allEntries = await this.dataSource
+            .getRepository(RankingEntry)
+            .find({
+              where: {
+                pinId: cachePinId,
+                sportType: requesterProfile.sportType as any,
+              },
+            });
+          await redis.del(cacheKey);
+          if (allEntries.length > 0) {
+            const args: (string | number)[] = [];
+            for (const e of allEntries) {
+              args.push(e.score, e.sportsProfileId);
+            }
+            await redis.zadd(cacheKey, ...args);
+            await redis.expire(cacheKey, 86400);
           }
-          await redis.zadd(cacheKey, ...args);
-          await redis.expire(cacheKey, 86400);
+        } catch (cacheErr) {
+          console.warn('[GamesService] ranking cache rebuild failed:', cacheErr);
         }
-      } catch (cacheErr) {
-        console.warn('[GamesService] ranking cache rebuild failed:', cacheErr);
-      }
+      };
+      await rebuildPinCache(reqPinId);
+      if (oppPinId !== reqPinId) await rebuildPinCache(oppPinId);
     }
 
     // 알림 발송

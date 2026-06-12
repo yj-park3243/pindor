@@ -59,6 +59,13 @@ export function startAutoMatchWorkers() {
     'auto-match-confirm-timeout',
     async (job) => {
       const svc = await getService();
+      if (job.name === 'confirm-reminder') {
+        await svc.handleConfirmReminder(
+          job.data.matchId as string,
+          (job.data as any).reminderLabel as string,
+        );
+        return;
+      }
       await svc.handleConfirmTimeout(job.data.matchId as string);
     },
     { connection: bullmqRedis, concurrency: 4 },

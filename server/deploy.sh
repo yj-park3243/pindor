@@ -51,6 +51,7 @@ if [ "$PM2_RUNNING" -gt 0 ]; then
   # API를 마지막에 reload (Worker가 먼저 준비되도록)
   $SSH "pm2 reload match-worker --update-env 2>/dev/null" && echo "  ✓ match-worker"
   $SSH "pm2 reload match-queue --update-env 2>/dev/null" && echo "  ✓ match-queue"
+  $SSH "pm2 reload match-auto-queue --update-env 2>/dev/null" && echo "  ✓ match-auto-queue"
   $SSH "pm2 reload match-api --update-env 2>/dev/null" && echo "  ✓ match-api"
 else
   # 실행 중이 아니면 ecosystem.config.cjs로 시작
