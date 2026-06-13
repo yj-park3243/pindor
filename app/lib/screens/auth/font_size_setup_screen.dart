@@ -8,7 +8,9 @@ import '../../providers/font_scale_provider.dart';
 
 /// 글자 크기 설정 화면 (신규 가입 플로우 2/4)
 class FontSizeSetupScreen extends ConsumerStatefulWidget {
-  const FontSizeSetupScreen({super.key});
+  /// 온보딩 플로우(true)인지, 설정 화면에서 진입(false)인지.
+  final bool isOnboarding;
+  const FontSizeSetupScreen({super.key, this.isOnboarding = true});
 
   @override
   ConsumerState<FontSizeSetupScreen> createState() =>
@@ -24,7 +26,7 @@ class _FontSizeSetupScreenState extends ConsumerState<FontSizeSetupScreen> {
       backgroundColor: const Color(0xFF0A0A0A),
       appBar: AppBar(
         title: const Text('글자 크기 설정'),
-        automaticallyImplyLeading: false,
+        automaticallyImplyLeading: !widget.isOnboarding,
         backgroundColor: const Color(0xFF0A0A0A),
         elevation: 0,
       ),
@@ -34,17 +36,19 @@ class _FontSizeSetupScreenState extends ConsumerState<FontSizeSetupScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // 진행 표시 바 (2/4)
-              const _StepProgressBar(currentStep: 2, totalSteps: 4),
-              const SizedBox(height: 6),
-              const Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  Text('2/4',
-                      style: TextStyle(
-                          fontSize: 12, color: AppTheme.textSecondary)),
-                ],
-              ),
+              // 진행 표시 바 (온보딩에서만 표시)
+              if (widget.isOnboarding) ...[
+                const _StepProgressBar(currentStep: 2, totalSteps: 4),
+                const SizedBox(height: 6),
+                const Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    Text('2/4',
+                        style: TextStyle(
+                            fontSize: 12, color: AppTheme.textSecondary)),
+                  ],
+                ),
+              ],
               const SizedBox(height: 20),
 
               const Text(
@@ -178,14 +182,20 @@ class _FontSizeSetupScreenState extends ConsumerState<FontSizeSetupScreen> {
                 height: 54,
                 child: ElevatedButton(
                   onPressed: () async {
-                    await ref
-                        .read(authStateProvider.notifier)
-                        .advanceSetupStep(2);
-                    if (context.mounted) {
-                      context.go(AppRoutes.sportProfileSetup);
+                    if (widget.isOnboarding) {
+                      await ref
+                          .read(authStateProvider.notifier)
+                          .advanceSetupStep(2);
+                      if (context.mounted) {
+                        context.go(AppRoutes.sportProfileSetup);
+                      }
+                    } else {
+                      // 설정에서 진입 — 글자크기는 슬라이더에서 즉시 저장됨, 뒤로
+                      if (context.mounted) context.pop();
                     }
                   },
-                  child: const Text('다음', style: TextStyle(fontSize: 16)),
+                  child: Text(widget.isOnboarding ? '다음' : '완료',
+                      style: const TextStyle(fontSize: 16)),
                 ),
               ),
               const SizedBox(height: 16),

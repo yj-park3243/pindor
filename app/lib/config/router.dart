@@ -204,9 +204,11 @@ final routerProvider = Provider<GoRouter>((ref) {
       // 신규 유저(가입 온보딩 미완료) 가입 단계 처리.
       // 본인인증은 가입 단계와 분리 — 나중에 온디맨드로 진행한다.
       if (isAuthenticated && isNewUser) {
+        // 글자크기 단계는 온보딩에서 제거됨(설정에서 변경). 글자크기 자리(인덱스 1)를
+        // 종목으로 대체해, 신규 유저는 물론 기존 setupStep=1(글자크기 대기) 유저도 종목으로 보낸다.
         final setupRoutes = [
           AppRoutes.profileSetup,
-          AppRoutes.fontSizeSetup,
+          AppRoutes.sportProfileSetup,
           AppRoutes.sportProfileSetup,
           AppRoutes.locationSetup,
         ];
@@ -522,6 +524,11 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: 'notifications',
             builder: (context, state) => const NotificationSettingsScreen(),
+          ),
+          GoRoute(
+            path: 'font-size',
+            builder: (context, state) =>
+                const FontSizeSetupScreen(isOnboarding: false),
           ),
           GoRoute(
             path: 'auto-match-schedule',

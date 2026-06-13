@@ -167,9 +167,11 @@ class _ProfileSetupScreenState extends ConsumerState<ProfileSetupScreen> {
       );
 
       ref.read(authStateProvider.notifier).updateUser(user);
-      await ref.read(authStateProvider.notifier).advanceSetupStep(1);
+      // 글자크기 단계는 온보딩에서 제거됨(설정에서 변경). 글자크기 자리(setupStep=1)를
+      // 건너뛰고 종목 단계 값(2)으로 올린 뒤 종목 설정으로 직행한다.
+      await ref.read(authStateProvider.notifier).advanceSetupStep(2);
 
-      if (mounted) context.go(AppRoutes.fontSizeSetup);
+      if (mounted) context.go(AppRoutes.sportProfileSetup);
     } on ApiException catch (e) {
       if (e.statusCode == 409 || e.code == 'NICKNAME_TAKEN') {
         setState(() => _nicknameError = '이미 사용 중인 닉네임입니다.');

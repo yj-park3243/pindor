@@ -136,6 +136,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           _buildSettingsCard([
             _buildListTile(
               context,
+              icon: Icons.text_fields_rounded,
+              iconColor: const Color(0xFF7C4DFF),
+              title: '글자 크기',
+              onTap: () => context.push('/profile/settings/font-size'),
+            ),
+            const Divider(height: 1, indent: 56, endIndent: 16),
+            _buildListTile(
+              context,
               icon: Icons.cleaning_services_rounded,
               iconColor: Colors.orange,
               title: '캐시 삭제',
