@@ -12,6 +12,7 @@ import '../../screens/profile/profile_screen.dart';
 import '../../widgets/common/app_toast.dart';
 import '../../widgets/common/sport_selector.dart';
 import '../../core/network/api_client.dart';
+import '../../core/utils/notification_gate.dart';
 
 /// "오늘 대결 나가고 싶다" 즉시 매칭 화면
 /// 즐겨찾기 핀이 기본 선택, 종목도 기본값 적용
@@ -76,6 +77,7 @@ class _QuickMatchScreenState extends ConsumerState<QuickMatchScreen> {
       }
     } catch (e) {
       if (mounted) {
+        if (await NotificationGate.handleNoDeviceToken(context, e)) return;
         AppToast.error(extractErrorMessage(e, '매칭 요청에 실패했습니다.'));
       }
     } finally {

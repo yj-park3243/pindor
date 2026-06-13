@@ -6,6 +6,7 @@ import '../../core/auth/verification_gate.dart';
 import '../../models/notification.dart';
 import '../../repositories/notification_repository.dart';
 import '../../widgets/common/app_toast.dart';
+import '../../core/utils/notification_gate.dart';
 
 const _accent = Color(0xFF7C4DFF);
 const _days = [
@@ -101,11 +102,20 @@ class _AutoMatchScheduleScreenState extends ConsumerState<AutoMatchScheduleScree
       autoMatchDailyLimit: _dailyLimit,
       clearSchedule: schedule == null,
     );
+    final prev = _base;
     _base = next;
     try {
       await ref.read(notificationRepositoryProvider).updateSettings(next);
-    } catch (_) {
-      if (mounted) AppToast.error('저장에 실패했어요. 다시 시도해 주세요.');
+    } catch (e) {
+      _base = prev; // 저장 실패 → 메모리 상태 롤백
+      if (mounted) {
+        if (await NotificationGate.handleNoDeviceToken(context, e)) {
+          // 토큰 없어 자동매칭 켜기 실패 → 토글 원위치
+          setState(() => _enabled = prev?.autoMatchEnabled ?? false);
+          return;
+        }
+        AppToast.error('저장에 실패했어요. 다시 시도해 주세요.');
+      }
     }
   }
 

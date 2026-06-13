@@ -13,6 +13,7 @@ import '../../providers/sport_preference_provider.dart';
 import '../../providers/matching_provider.dart';
 import '../../widgets/common/app_toast.dart';
 import '../../widgets/common/sport_selector.dart';
+import '../../core/utils/notification_gate.dart';
 
 /// 매칭 요청 생성 화면
 /// 핀 탭에서 핀 선택 후 진입 — pinId, sportType은 쿼리 파라미터로 받음
@@ -404,6 +405,11 @@ class _CreateMatchScreenState extends ConsumerState<CreateMatchScreen> {
         if (e is ApiException) {
           if (e.code == 'KCP_005') {
             await handleVerificationError(context, e);
+            return;
+          }
+          if (e.code == 'MATCH_012') {
+            // 푸시 토큰 없음 → 알림 권한 요청 + 토큰 재등록 유도
+            await NotificationGate.handleNoDeviceToken(context, e);
             return;
           }
           if (e.code == 'COMMON_001') {
