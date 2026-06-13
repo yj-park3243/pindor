@@ -39,6 +39,7 @@ export enum ErrorCode {
   MATCH_REJECTION_COOLDOWN = 'MATCH_009',
   MATCH_ACCEPT_EXPIRED = 'MATCH_010',
   MATCH_ALREADY_RESPONDED = 'MATCH_011',
+  MATCH_NO_DEVICE_TOKEN = 'MATCH_012',
 
   // 경기 (GAME_)
   GAME_NOT_FOUND = 'GAME_001',
@@ -169,6 +170,7 @@ export class AppError extends Error {
       [ErrorCode.MATCH_REJECTION_COOLDOWN]: '거절 쿨다운 중입니다. 잠시 후 다시 시도해 주세요.',
       [ErrorCode.MATCH_ACCEPT_EXPIRED]: '매칭 수락 시간이 만료되었습니다.',
       [ErrorCode.MATCH_ALREADY_RESPONDED]: '이미 응답한 매칭입니다.',
+      [ErrorCode.MATCH_NO_DEVICE_TOKEN]: '푸시 알림이 켜져 있어야 매칭을 이용할 수 있어요. 기기 알림을 허용해 주세요.',
       [ErrorCode.GAME_NOT_FOUND]: '경기를 찾을 수 없습니다.',
       [ErrorCode.GAME_RESULT_ALREADY_SUBMITTED]: '이미 결과가 제출되었습니다.',
       [ErrorCode.GAME_ALREADY_CONFIRMED]: '이미 인증된 경기입니다.',

@@ -28,6 +28,7 @@ import {
   Report,
   NoshowReport,
   MannerRating,
+  DeviceToken,
 } from '../../entities/index.js';
 import { MatchRequestStatus, RequestType, ScoreChangeType, MannerRatingSource, AutoMatchOfferStatus } from '../../entities/index.js';
 import { sendAdminAlert, escapeHtml } from '../../shared/services/telegram.service.js';
@@ -174,6 +175,14 @@ export class MatchingService {
         `거절 쿨다운 중입니다. ${remainingMinutes}분 후에 다시 시도해 주세요.`,
         { cooldownUntil: (user as any).rejectionCooldownUntil, remainingMinutes },
       );
+    }
+
+    // 푸시 알림(활성 디바이스 토큰) 없으면 매칭 신청 차단 — 알림을 못 받으면 성사가 불가능
+    const activeTokenCount = await this.dataSource
+      .getRepository(DeviceToken)
+      .count({ where: { userId, isActive: true } });
+    if (activeTokenCount === 0) {
+      throw AppError.badRequest(ErrorCode.MATCH_NO_DEVICE_TOKEN);
     }
 
     // 노쇼 밴 체크: 해당 종목 스포츠 프로필의 matchBanUntil(영구/장기) +

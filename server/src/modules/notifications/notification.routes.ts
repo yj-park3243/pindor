@@ -236,6 +236,16 @@ export async function notificationRoutes(fastify: FastifyInstance): Promise<void
         if (!candidateUser?.isVerified) {
           throw AppError.forbidden(ErrorCode.VERIFICATION_REQUIRED, '본인인증이 필요합니다.');
         }
+        // 활성 디바이스 토큰 없으면 자동매칭 켜기 차단 — 제안 푸시를 못 받으면 후보로서 무의미
+        const activeTokenCount = await AppDataSource.getRepository(DeviceToken).count({
+          where: { userId, isActive: true },
+        });
+        if (activeTokenCount === 0) {
+          throw AppError.badRequest(
+            ErrorCode.MATCH_NO_DEVICE_TOKEN,
+            '푸시 알림이 켜져 있어야 자동매칭을 켤 수 있어요. 기기 알림을 허용해 주세요.',
+          );
+        }
       }
 
       const updateData: Partial<NotificationSettings> = {};

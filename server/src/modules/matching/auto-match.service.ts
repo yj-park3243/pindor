@@ -215,6 +215,10 @@ export class AutoMatchService {
         AND u.preferred_sport_type IS NOT NULL
         AND u.status = 'ACTIVE'
         AND u.favorite_pin_id IS NOT NULL
+        AND EXISTS (
+          SELECT 1 FROM device_tokens dt
+          WHERE dt.user_id = u.id AND dt.is_active = true
+        )
         AND NOT EXISTS (
           SELECT 1 FROM matches m
           WHERE (m.requester_profile_id = sp.id OR m.opponent_profile_id = sp.id)
@@ -541,6 +545,10 @@ export class AutoMatchService {
         AND ST_DWithin(cfp.center, rp.center, $10)
         AND u.id != $3::uuid
         AND u.status = 'ACTIVE'
+        AND EXISTS (
+          SELECT 1 FROM device_tokens dt
+          WHERE dt.user_id = u.id AND dt.is_active = true
+        )
         AND sp.current_score >= $4
         AND sp.current_score <= $5
         AND NOT EXISTS (
