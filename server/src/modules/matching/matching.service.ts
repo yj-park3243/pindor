@@ -765,6 +765,15 @@ export class MatchingService {
       isCasual?: boolean;
     },
   ): Promise<number> {
+    // 운영시간(KST 09~22)에만 즉시 매칭 — 새벽 매칭은 유저가 수락 못 해 만료된다.
+    // 후보 0 을 반환하면 요청은 WAITING 으로 남아 운영시간에 페어링된다(processMatchingQueue/runPairing 과 동일 정책).
+    if (process.env.AUTO_PAIRING_IGNORE_SCHEDULE !== 'true') {
+      const kstHour = (new Date().getUTCHours() + 9) % 24;
+      if (kstHour < 9 || kstHour >= 22) {
+        return 0;
+      }
+    }
+
     // 1) 같은 Pin + 같은 종목 + WAITING 상태 + 점수 범위 내 후보 조회
     const rawCandidates = await this.dataSource.query<
       Array<{

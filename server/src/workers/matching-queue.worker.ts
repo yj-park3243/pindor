@@ -372,6 +372,15 @@ function getNotificationService(): NotificationService {
 }
 
 export async function processMatchingQueue(): Promise<boolean> {
+  // 운영시간(KST 09~22시)에만 페어링 — 새벽에 매칭되면 유저가 수락 못 해 만료된다.
+  // 자동매칭(auto-match.service runPairing)과 동일 정책. staging E2E 는 AUTO_PAIRING_IGNORE_SCHEDULE=true 로 우회.
+  if (process.env.AUTO_PAIRING_IGNORE_SCHEDULE !== 'true') {
+    const kstHour = (new Date().getUTCHours() + 9) % 24;
+    if (kstHour < 9 || kstHour >= 22) {
+      return false;
+    }
+  }
+
   // AppDataSource가 초기화되지 않은 경우 초기화
   if (!AppDataSource.isInitialized) {
     await AppDataSource.initialize();
