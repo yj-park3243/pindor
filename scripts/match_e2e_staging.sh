@@ -76,7 +76,9 @@ if [ -z "$INLIST" ]; then
   exit 1
 fi
 ssh $SSHO "$STG" "cd spots-server && set -a && source .env && set +a && DB=\$(echo \"\$DATABASE_URL\" | cut -d'?' -f1) && \
-  psql \"\$DB\" -c \"UPDATE notification_settings SET auto_match_enabled=true, auto_match_daily_limit=0 WHERE user_id IN ($INLIST);\""
+  psql \"\$DB\" -c \"UPDATE notification_settings SET auto_match_enabled=true, auto_match_daily_limit=0 WHERE user_id IN ($INLIST);\" \
+  -c \"INSERT INTO device_tokens (user_id, token, platform, is_active) SELECT id, 'e2e-fcm-' || id::text, 'IOS', true FROM users WHERE id IN ($INLIST) ON CONFLICT (token) DO NOTHING;\" \
+  -c \"UPDATE users SET preferred_sport_type='GOLF' WHERE id IN ($INLIST) AND preferred_sport_type IS NULL;\""
 
 echo "=== [8/9] 페어링 트리거 + 검증 ==="
 ssh $SSHO "$STG" "cd spots-server && AUTO_PAIRING_IGNORE_SCHEDULE=true npx tsx trigger_pairing.ts 2>&1 | grep -E 'runPairing'"
