@@ -79,6 +79,9 @@ class _MatchAcceptScreenState extends ConsumerState<MatchAcceptScreen> {
     }
     _fetchMatchFromServer();
     _listenMatchStatus();
+    // 소켓 미연결 시에도 상대 수락/거절/타임아웃을 감지하도록 폴링 fallback 시작.
+    // (소켓만 구독하면 끊긴 채 이 화면에 머물 때 상대 응답을 놓치고 만료로만 빠져나옴 — 목록 카드와 동일하게)
+    ref.read(matchAcceptProvider(widget.matchId).notifier).startPolling();
   }
 
   @override
@@ -87,6 +90,7 @@ class _MatchAcceptScreenState extends ConsumerState<MatchAcceptScreen> {
     _statusSub?.cancel();
     _notiSub?.cancel();
     _countdownTimer?.cancel();
+    ref.read(matchAcceptProvider(widget.matchId).notifier).stopPolling();
     super.dispose();
   }
 

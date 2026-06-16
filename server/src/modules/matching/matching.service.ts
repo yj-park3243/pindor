@@ -2481,7 +2481,14 @@ export class MatchingService {
     }
     if (dto.venueName) updateData.venueName = dto.venueName;
 
-    await this.matchRepo.update(matchId, updateData);
+    // CHAT 일 때만 CONFIRMED 로 전이 — 동시 confirm/cancel lost-update 방지(조건부 UPDATE).
+    const confirmRes = await this.matchRepo.update({ id: matchId, status: 'CHAT' as any }, updateData);
+    if ((confirmRes.affected ?? 0) === 0) {
+      throw AppError.badRequest(
+        ErrorCode.MATCH_INVALID_STATUS,
+        '채팅 상태에서만 경기를 확정할 수 있습니다.',
+      );
+    }
 
     // 위치 업데이트 (PostGIS)
     if (dto.venueLatitude && dto.venueLongitude) {
@@ -2522,11 +2529,20 @@ export class MatchingService {
     // 매칭 취소 시 항상 패널티 적용 (취소자 -30, 상대방 +15)
     const shouldPenalize = true;
 
-    await this.matchRepo.update(matchId, {
-      status: 'CANCELLED' as any,
-      cancelledBy: userId,
-      cancelReason: dto.reason,
-    });
+    // 취소 가능 상태(COMPLETED/CANCELLED 아님)일 때만 전이 — 동시 confirm/cancel·중복취소
+    // lost-update 와 이미 종결된 매치에 패널티가 잘못 적용되는 것 방지(조건부 UPDATE).
+    const cancelRes = await this.matchRepo
+      .createQueryBuilder()
+      .update(Match)
+      .set({ status: 'CANCELLED' as any, cancelledBy: userId, cancelReason: dto.reason })
+      .where('id = :id AND status NOT IN (:...exclude)', { id: matchId, exclude: ['COMPLETED', 'CANCELLED'] })
+      .execute();
+    if ((cancelRes.affected ?? 0) === 0) {
+      throw AppError.badRequest(
+        ErrorCode.MATCH_INVALID_STATUS,
+        '이미 완료되었거나 취소된 매칭입니다.',
+      );
+    }
 
     // matchRequest 상태도 EXPIRED로 변경 (중복 매칭 요청 방지)
     if (match.matchRequestId) {
