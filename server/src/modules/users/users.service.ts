@@ -2,9 +2,10 @@ import { DataSource } from 'typeorm';
 import { AppError, ErrorCode } from '../../shared/errors/app-error.js';
 import { updateUserHomeLocation } from '../../shared/utils/geo.js';
 import { getTierInfo } from '../../shared/utils/elo.js';
-import { User, SportsProfile, Game, UserStatus } from '../../entities/index.js';
+import { User, SportsProfile, Game, UserStatus, MatchRequest, Match, MatchRequestStatus, MatchStatus, SportType } from '../../entities/index.js';
 import type { UpdateUserDto, UpdateLocationDto } from './users.schema.js';
 import { sendAdminAlert, escapeHtml } from '../../shared/services/telegram.service.js';
+import { ProfilesService } from '../profiles/profiles.service.js';
 
 export class UsersService {
   constructor(private dataSource: DataSource) {}
@@ -151,6 +152,33 @@ export class UsersService {
       ...(dto.birthDate && { birthDate: new Date(dto.birthDate) }),
       ...(dto.preferredSportType !== undefined && { preferredSportType: dto.preferredSportType }),
     });
+
+    // 선호 종목을 변경하면 그 종목으로 곧바로 매칭(특히 자동매칭)이 돌 수 있도록,
+    // 해당 종목의 활성 프로필이 없으면 기본 점수·배치 단계로 자동 생성한다.
+    // (자동매칭 후보 SQL 은 preferred_sport_type 과 같은 종목의 활성 프로필이 있어야 후보로 잡는다)
+    if (
+      dto.preferredSportType &&
+      Object.values(SportType).includes(dto.preferredSportType as SportType)
+    ) {
+      const profileRepo = this.dataSource.getRepository(SportsProfile);
+      const exists = await profileRepo.findOne({
+        where: { userId, sportType: dto.preferredSportType as SportType, isActive: true },
+      });
+      if (!exists) {
+        const u = await userRepo.findOne({ where: { id: userId } });
+        try {
+          await new ProfilesService(this.dataSource).createProfile(userId, {
+            sportType: dto.preferredSportType as SportType,
+            displayName: u?.nickname ?? undefined,
+          });
+        } catch (err) {
+          console.error(
+            '[updateMe] 선호 종목 프로필 자동 생성 실패:',
+            err instanceof Error ? err.message : err,
+          );
+        }
+      }
+    }
 
     const updated = await userRepo.findOne({
       where: { id: userId },
@@ -340,11 +368,40 @@ export class UsersService {
     // 닉네임 마스킹 전에 원본 닉네임 보관 → 텔레그램 알림용
     const before = await userRepo.findOne({ where: { id: userId } });
 
-    await userRepo.update(userId, {
-      status: UserStatus.WITHDRAWN,
-      email: null,
-      phoneNumber: null,
-      nickname: `탈퇴회원_${Date.now()}`,
+    await this.dataSource.transaction(async (manager) => {
+      // 1. 회원 탈퇴 처리
+      await manager.getRepository(User).update(userId, {
+        status: UserStatus.WITHDRAWN,
+        email: null,
+        phoneNumber: null,
+        nickname: `탈퇴회원_${Date.now()}`,
+      });
+
+      // 2. 진행 중인 match_requests 취소 (requester_id 직접 참조)
+      await manager.getRepository(MatchRequest).update(
+        { requesterId: userId, status: MatchRequestStatus.WAITING },
+        { status: MatchRequestStatus.CANCELLED },
+      );
+
+      // 3. 진행 중인 matches 취소 (sports_profile을 통한 참조)
+      //    - 서브쿼리로 해당 user의 sports_profile id 목록을 조회해 한 번에 update
+      await manager.query(
+        `UPDATE matches
+           SET status = $1, cancel_reason = '탈퇴회원 자동 정리', updated_at = NOW()
+         WHERE status IN ($2, $3, $4)
+           AND (
+             requester_profile_id IN (SELECT id FROM sports_profiles WHERE user_id = $5::uuid)
+             OR
+             opponent_profile_id  IN (SELECT id FROM sports_profiles WHERE user_id = $5::uuid)
+           )`,
+        [
+          MatchStatus.CANCELLED,
+          MatchStatus.PENDING_ACCEPT,
+          MatchStatus.CHAT,
+          MatchStatus.CONFIRMED,
+          userId,
+        ],
+      );
     });
 
     void sendAdminAlert(

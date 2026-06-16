@@ -2877,8 +2877,11 @@ export class MatchingService {
     // 요청자(requester)에게 노출하지 않는다. 후보가 먼저 "상대를 찾았습니다"를 보고 수락하면
     // onCandidateAccepted 가 요청자에게 알림 → 그때 요청자가 확인한다.
     // (요청자·후보 둘 다 동시에 수락 화면이 뜨는 것 방지)
+    // 동시 모드(simultaneous)는 요청자도 동시에 제안받아 수락해야 하므로 억제하지 않는다.
+    // 순차 자동매칭만 "후보 먼저 수락 → 요청자 나중"이라 요청자 화면을 잠시 가린다.
     if (
       (match as any).autoMatched === true &&
+      (match as any).simultaneous !== true &&
       (match.status as string) === 'PENDING_ACCEPT' &&
       isRequester &&
       (opponentAcceptance == null || opponentAcceptance.accepted == null)

@@ -77,6 +77,12 @@ export class Match {
   @Column({ name: 'auto_matched', type: 'boolean', default: false })
   autoMatched!: boolean;
 
+  // 동시 모드(일반 매칭요청에 자동매칭 후보를 동시 제안) 여부. 순차(후보 먼저/요청자 나중)와 달리
+  // 양쪽 동시 제안·동일 시한·둘 다 수락 시 즉시 성사. getActiveMatch 억제 해제·만료 정리·거절 복구가
+  // 이 플래그로 분기한다.
+  @Column({ name: 'simultaneous', type: 'boolean', default: false })
+  simultaneous!: boolean;
+
   @Column({ name: 'chat_room_id', type: 'uuid', nullable: true, unique: true })
   chatRoomId!: string | null;
 

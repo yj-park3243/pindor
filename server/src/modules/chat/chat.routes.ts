@@ -13,7 +13,7 @@ const sendMessageSchema = z.object({
 const getMessagesQuerySchema = z.object({
   cursor: z.string().optional(),
   after: z.string().optional(), // ISO 날짜 — 이 시간 이후 메시지만 조회 (증분 fetch)
-  limit: z.coerce.number().min(1).max(100).default(50),
+  limit: z.coerce.number().min(1).max(200).default(50),
 });
 
 export async function chatRoutes(fastify: FastifyInstance): Promise<void> {
@@ -54,7 +54,7 @@ export async function chatRoutes(fastify: FastifyInstance): Promise<void> {
           properties: {
             cursor: { type: 'string' },
             after: { type: 'string', description: 'ISO 날짜 — 이 시간 이후 메시지만 조회' },
-            limit: { type: 'integer', minimum: 1, maximum: 100, default: 50 },
+            limit: { type: 'integer', minimum: 1, maximum: 200, default: 50 },
           },
         },
       },

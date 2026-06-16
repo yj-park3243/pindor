@@ -164,14 +164,8 @@ export class AutoMatchService {
         console.info(`[AutoMatch] runPairing skipped — 운영시간 외 (KST ${kstHour}시)`);
         return;
       }
-      // 매칭 제안 빈도 조절 — 매 사이클이 아니라 0~130 중 7/11/19 일 때만 페어(≈2.3%).
-      // 제안이 너무 자주 가지 않도록 확률 게이트를 둔다(staging 은 IGNORE 로 항상 통과).
-      const dice = Math.floor(Math.random() * 131);
-      if (dice !== 7 && dice !== 11 && dice !== 19) {
-        console.info(`[AutoMatch] runPairing skipped — 확률 미당첨 (dice=${dice})`);
-        return;
-      }
-      console.info(`[AutoMatch] runPairing 당첨 (dice=${dice}) — 페어링 진행`);
+      // 확률 게이트는 _runPairing 의 페어 단위로 이동 — 전체 1회로 싹 다/아무것도 안 하는 게 아니라
+      // 성립한 각 쌍마다 dice 를 굴려 당첨된 쌍만 매칭 요청을 보낸다.
     }
     // 동시 실행 직렬화 — 잡 중첩/다중 워커 시 둘 다 같은 대기자를 '활성 없음'으로 읽어
     // 같은 유저가 2개 PENDING_ACCEPT 매치에 중복 페어링되는 TOCTOU 를 막는다.
@@ -289,6 +283,13 @@ export class AutoMatchService {
             if (pairDistKm * 1000 > MATCH_RADIUS_M) continue;
             if (blockedUserPairs.has(this.pairKey(x.userId, y.userId))) continue;
             if (excludedProfilePairs.has(this.pairKey(x.sportsProfileId, y.sportsProfileId))) continue;
+
+            // 매칭 제안 빈도 조절 — 성립한 '각 쌍마다' 확률 게이트(dice 7/11/19, ≈2.3%).
+            // 전체 1회가 아니라 쌍 단위라, 한 사이클에 일부 쌍만 제안이 나간다(staging 은 IGNORE 로 항상 통과).
+            if (process.env.AUTO_PAIRING_IGNORE_SCHEDULE !== 'true') {
+              const dice = Math.floor(Math.random() * 131);
+              if (dice !== 7 && dice !== 11 && dice !== 19) continue; // 이 쌍 미당첨 — 다음 후보로
+            }
 
             // 페어 성립 — 점수 낮은 x 에게 먼저 제안, y 가 최종확인
             usedProfiles.add(x.sportsProfileId);
@@ -452,6 +453,16 @@ export class AutoMatchService {
     }
     const candidate = await this.pickCandidate(request);
     if (!candidate) return; // 제안대기 후보 없음 → 워커 일반 매칭에 맡김
+    // 원자적 선점: 두 후보가 거의 동시에 같은 요청을 집어 2개 PENDING_ACCEPT(더블부킹)되는 것 방지.
+    // status=WAITING 이고 다른 오퍼가 진행중이 아닐 때만 OFFERING 으로 전환, affected=0이면 abort.
+    const claim = await this.dataSource.query(
+      `UPDATE match_requests SET auto_state = 'OFFERING'
+       WHERE id = $1 AND status = 'WAITING'
+         AND (auto_state IS NULL OR auto_state NOT IN ('OFFERING', 'REQUESTER_CONFIRM'))
+       RETURNING id`,
+      [requestId],
+    );
+    if (claim.length === 0) return; // 다른 경로가 이미 이 요청을 선점함
     await this.createOffer(request, candidate);
     console.info(`[MatchService] 일반 요청 ${requestId} → 제안대기 후보 ${candidate.userId} 에게 오퍼 생성`);
   }
@@ -683,6 +694,12 @@ export class AutoMatchService {
   // 후보(B)에게 제안 생성 — Match(PENDING_ACCEPT, auto_matched) + acceptance 2개 + offer
   // ─────────────────────────────────────
   private async createOffer(request: MatchRequest, candidate: CandidateRow): Promise<void> {
+    // 동시 모드: 일반 매칭요청(isAuto=false)에 자동매칭 후보를 붙인 경우.
+    // 후보 먼저/요청자 나중(순차)이 아니라 양쪽에 동시에 같은 시한으로 제안하고,
+    // 각자 수락해 둘 다 수락하면 성사한다(acceptMatch bothAccepted). onCandidateAccepted(순차
+    // 전환)는 동시 모드에서 no-op 이고, onConfirmed 가 OFFERED 상태에서 요청을 MATCHED 마감한다.
+    // 자동매칭끼리(isAuto=true)는 기존 순차(후보 먼저/요청자 최종확인) 유지.
+    const simultaneous = !request.isAuto;
     let matchId = '';
     await this.dataSource.transaction(async (manager) => {
       // match_request_id 는 unique 제약 → 한 자동매칭 요청이 후보를 순차로 여러 명
@@ -702,13 +719,19 @@ export class AutoMatchService {
         sportType: request.sportType as any,
         status: 'PENDING_ACCEPT' as any,
         autoMatched: true,
+        simultaneous,
       });
       const savedMatch = await manager.save(Match, match);
       matchId = savedMatch.id;
 
-      // A 는 B 수락 후부터 응답 → 만료를 넉넉히. B 는 짧게(2분).
-      const aExpiresAt = new Date(Date.now() + AUTO_OFFER_TIMEOUT_MS + AUTO_CONFIRM_TIMEOUT_MS);
-      const bExpiresAt = new Date(Date.now() + AUTO_OFFER_TIMEOUT_MS);
+      // 순차: A 는 B 수락 후부터 응답 → 만료 넉넉히(OFFER+CONFIRM), B 는 짧게(OFFER).
+      // 동시: 양쪽이 같은 시한(CONFIRM)으로 동시에 응답.
+      const aExpiresAt = simultaneous
+        ? new Date(Date.now() + AUTO_CONFIRM_TIMEOUT_MS)
+        : new Date(Date.now() + AUTO_OFFER_TIMEOUT_MS + AUTO_CONFIRM_TIMEOUT_MS);
+      const bExpiresAt = simultaneous
+        ? new Date(Date.now() + AUTO_CONFIRM_TIMEOUT_MS)
+        : new Date(Date.now() + AUTO_OFFER_TIMEOUT_MS);
 
       await manager.save(MatchAcceptance, [
         manager.create(MatchAcceptance, {
@@ -738,7 +761,8 @@ export class AutoMatchService {
       });
     });
 
-    // B 에게만 제안 푸시 (A 는 B 수락 후 onCandidateAccepted 에서)
+    // 순차: B 에게만 제안 푸시 (A 는 B 수락 후 onCandidateAccepted 에서).
+    // 동시: 양쪽에 동시 제안 푸시 — 각자 수락하면 둘 다 수락 시 바로 성사.
     const requester = await this.userRepo.findOne({
       where: { id: request.requesterId },
       select: { nickname: true } as any,
@@ -748,16 +772,28 @@ export class AutoMatchService {
         userId: candidate.userId,
         type: 'AUTO_MATCH_OFFER',
         title: '자동 매칭 제안이 도착했어요!',
-        body: `${(requester as any)?.nickname ?? '상대'}님과 매칭할까요? 수락하면 상대가 최종 확인합니다.`,
+        body: simultaneous
+          ? `${(requester as any)?.nickname ?? '상대'}님과 매칭할까요? 수락하면 바로 성사됩니다.`
+          : `${(requester as any)?.nickname ?? '상대'}님과 매칭할까요? 수락하면 상대가 최종 확인합니다.`,
         data: { matchId, deepLink: `/matches/${matchId}/accept` },
       });
+      if (simultaneous) {
+        await this.notificationService.send({
+          userId: request.requesterId,
+          type: 'AUTO_MATCH_OFFER',
+          title: '자동 매칭 제안이 도착했어요!',
+          body: `${(candidate as any)?.nickname ?? '상대'}님과 매칭할까요? 수락하면 바로 성사됩니다.`,
+          data: { matchId, deepLink: `/matches/${matchId}/accept` },
+        });
+      }
     }
 
-    // B 응답 타임아웃 등록
+    // 타임아웃 등록 — 순차: B 응답(OFFER). 동시: 양쪽 미수락 만료(CONFIRM).
+    // handleOfferTimeout 은 offer 가 OFFERED 일 때만 매치를 취소(성사 시 affected=0)하므로 안전.
     await this.offerTimeoutQueue.add(
       'offer-timeout',
       { matchId, requestId: request.id, candidateUserId: candidate.userId },
-      { delay: AUTO_OFFER_TIMEOUT_MS, jobId: `auto-offer-timeout-${matchId}` },
+      { delay: simultaneous ? AUTO_CONFIRM_TIMEOUT_MS : AUTO_OFFER_TIMEOUT_MS, jobId: `auto-offer-timeout-${matchId}` },
     );
   }
 
@@ -803,6 +839,11 @@ export class AutoMatchService {
       where: { matchId, status: AutoMatchOfferStatus.OFFERED },
     });
     if (!offer) return;
+
+    // 동시 모드(일반 요청 기반): 후보 먼저/요청자 나중으로 넘기지 않는다.
+    // 양쪽이 동시에 제안받아 각자 독립 수락하고, 둘 다 수락하면 acceptMatch 가 바로 성사시킨다.
+    const reqForMode = await this.matchRequestRepo.findOne({ where: { id: offer.requestId } });
+    if (reqForMode && !reqForMode.isAuto) return;
 
     await this.offerRepo.update(offer.id, {
       status: AutoMatchOfferStatus.B_ACCEPTED,
@@ -864,15 +905,25 @@ export class AutoMatchService {
   // A 최종 수락 → 성사 (matching.acceptMatch 양측 수락 후 호출)
   // ─────────────────────────────────────
   async onConfirmed(matchId: string): Promise<void> {
-    const offer = await this.offerRepo.findOne({
-      where: { matchId, status: AutoMatchOfferStatus.B_ACCEPTED },
-    });
-    if (!offer) return;
+    // 순차: B_ACCEPTED(A 최종확인) 후 호출. 동시: OFFERED 상태에서 양쪽 수락 완료 후 호출.
+    const offer = await this.offerRepo.findOne({ where: { matchId } });
+    if (
+      !offer ||
+      (offer.status !== AutoMatchOfferStatus.B_ACCEPTED &&
+        offer.status !== AutoMatchOfferStatus.OFFERED)
+    ) {
+      return;
+    }
     await this.offerRepo.update(offer.id, { status: AutoMatchOfferStatus.A_CONFIRMED });
-    await this.matchRequestRepo.update(offer.requestId, {
-      status: MatchRequestStatus.MATCHED,
-      autoState: AutoMatchState.MATCHED,
-    });
+    // EXPIRED/CANCELLED 된 요청을 되살려 유령 성사하지 않도록 WAITING 일 때만 MATCHED 로 마감.
+    // (동시 모드 만료 후 좀비 Match 가 늦게 수락되는 케이스 방어)
+    const upd = await this.matchRequestRepo.update(
+      { id: offer.requestId, status: MatchRequestStatus.WAITING },
+      { status: MatchRequestStatus.MATCHED, autoState: AutoMatchState.MATCHED },
+    );
+    if ((upd.affected ?? 0) === 0) {
+      console.warn(`[AutoMatch] onConfirmed: 요청이 WAITING 아님 — 성사 마감 skip (matchId=${matchId})`);
+    }
   }
 
   // ─────────────────────────────────────
@@ -906,6 +957,15 @@ export class AutoMatchService {
     // 없으면 autoState 를 비운 채(=offerWaitingRequestToCandidate 가 no-op) 워커 일반 매칭에 맡긴다.
     // (거절한 후보는 NOT EXISTS auto_match_offers 로 중복 제외되므로 다음 후보가 선택된다)
     if (!request.isAuto) {
+      // 동시 모드: 요청자(A)가 거절했으면 원본 일반요청을 종결한다(WAITING 으로 남아 즉시 재매칭되는
+      // 좀비/이중매칭 방지). 후보(B) 거절·타임아웃이면 autoState 만 비우고 다음 후보를 재타진.
+      if (reason === AutoMatchOfferStatus.A_REJECTED) {
+        await this.matchRequestRepo.update(request.id, {
+          status: MatchRequestStatus.CANCELLED,
+          autoState: null as any,
+        });
+        return;
+      }
       await this.matchRequestRepo.update(request.id, { autoState: null as any });
       await this.offerWaitingRequestToCandidate(request.id);
       return;

@@ -14,9 +14,9 @@ rsync -az --delete \
   -e "ssh -i $KEY -o StrictHostKeyChecking=no" \
   "$LOCAL_DIR/" "$HOST:spots-server/"
 
-echo ">>> pm2 reload..."
+echo ">>> pm2 restart (tsx 는 reload 로 코드 미반영 — restart 필요)..."
 ssh -i "$KEY" -o StrictHostKeyChecking=no "$HOST" \
-  "pm2 reload match-worker match-queue match-auto-queue match-api --update-env" >/dev/null 2>&1
+  "pm2 restart match-worker match-queue match-auto-queue match-api --update-env" >/dev/null 2>&1
 
 echo ">>> health..."
 for i in $(seq 1 10); do

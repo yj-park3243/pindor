@@ -41,7 +41,7 @@ else
 fi
 
 # 4) PM2 무중단 배포 — 프로세스별 순차 reload
-echo ">>> PM2 무중단 reload..."
+echo ">>> PM2 restart (tsx 는 reload 로 코드 미반영 — restart 필요)..."
 
 # PM2가 실행 중인지 확인
 PM2_RUNNING=$($SSH "pm2 list --no-color 2>&1 | grep -c 'online'" 2>/dev/null || echo "0")
@@ -49,10 +49,11 @@ PM2_RUNNING=$($SSH "pm2 list --no-color 2>&1 | grep -c 'online'" 2>/dev/null || 
 if [ "$PM2_RUNNING" -gt 0 ]; then
   # 실행 중이면 개별 프로세스 순차 reload (--update-env로 환경변수 갱신)
   # API를 마지막에 reload (Worker가 먼저 준비되도록)
-  $SSH "pm2 reload match-worker --update-env 2>/dev/null" && echo "  ✓ match-worker"
-  $SSH "pm2 reload match-queue --update-env 2>/dev/null" && echo "  ✓ match-queue"
-  $SSH "pm2 reload match-auto-queue --update-env 2>/dev/null" && echo "  ✓ match-auto-queue"
-  $SSH "pm2 reload match-api --update-env 2>/dev/null" && echo "  ✓ match-api"
+  # tsx 포크는 pm2 reload 로 새 소스가 반영되지 않아 restart 사용 (deploy-prod.sh 와 통일)
+  $SSH "pm2 restart match-worker --update-env 2>/dev/null" && echo "  ✓ match-worker"
+  $SSH "pm2 restart match-queue --update-env 2>/dev/null" && echo "  ✓ match-queue"
+  $SSH "pm2 restart match-auto-queue --update-env 2>/dev/null" && echo "  ✓ match-auto-queue"
+  $SSH "pm2 restart match-api --update-env 2>/dev/null" && echo "  ✓ match-api"
 else
   # 실행 중이 아니면 ecosystem.config.cjs로 시작
   echo "  PM2 프로세스 없음 — 신규 시작..."

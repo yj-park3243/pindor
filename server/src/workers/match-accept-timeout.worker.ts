@@ -300,35 +300,31 @@ async function handleDelayedMatch(
       ? calculateAge(new Date((opponentProfile.user as any).birthDate))
       : null;
 
-    await redis.publish(
-      'system_notification',
-      JSON.stringify({
-        userId: requesterUserId,
-        type: 'MATCH_PENDING_ACCEPT',
-        title: '매칭 상대를 찾았습니다!',
-        body: `상대: ${(opponentProfile.user as any).nickname}. 수락하시겠습니까?`,
-        data: {
-          matchId: savedMatch.id,
-          opponentNickname: (opponentProfile.user as any).nickname,
-          deepLink: `/matches/${savedMatch.id}/accept`,
-        },
-      }),
-    );
+    // 양쪽 "수락하세요" 알림 — NotificationService 로 직접 영속(DB+FCM). pub/sub 은 비영속이라
+    // match-api 재시작 중 publish 시 유실되어 두 사람이 MATCHED 로 묶인 채 방치되다 -5점까지 받는다.
+    await getNotificationService().send({
+      userId: requesterUserId,
+      type: 'MATCH_PENDING_ACCEPT',
+      title: '매칭 상대를 찾았습니다!',
+      body: `상대: ${(opponentProfile.user as any).nickname}. 수락하시겠습니까?`,
+      data: {
+        matchId: savedMatch.id,
+        opponentNickname: (opponentProfile.user as any).nickname,
+        deepLink: `/matches/${savedMatch.id}/accept`,
+      },
+    });
 
-    await redis.publish(
-      'system_notification',
-      JSON.stringify({
-        userId: opponentUserId,
-        type: 'MATCH_PENDING_ACCEPT',
-        title: '매칭 상대를 찾았습니다!',
-        body: `상대: ${(requesterProfile.user as any).nickname}. 수락하시겠습니까?`,
-        data: {
-          matchId: savedMatch.id,
-          opponentNickname: (requesterProfile.user as any).nickname,
-          deepLink: `/matches/${savedMatch.id}/accept`,
-        },
-      }),
-    );
+    await getNotificationService().send({
+      userId: opponentUserId,
+      type: 'MATCH_PENDING_ACCEPT',
+      title: '매칭 상대를 찾았습니다!',
+      body: `상대: ${(requesterProfile.user as any).nickname}. 수락하시겠습니까?`,
+      data: {
+        matchId: savedMatch.id,
+        opponentNickname: (requesterProfile.user as any).nickname,
+        deepLink: `/matches/${savedMatch.id}/accept`,
+      },
+    });
   });
 
   console.info(
