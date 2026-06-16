@@ -597,8 +597,10 @@ export class MatchingService {
       requesterGender: (user as any).gender,
       requesterBirthDate: (user as any).birthDate,
       genderPreference: dto.genderPreference ?? 'ANY',
-      minAge: dto.minAge,
-      maxAge: dto.maxAge,
+      // ageRange(상대 나이밴드)로 계산된 resolved 값 전달 — dto.minAge/maxAge 는 undefined 라
+      // 즉시매칭에서 나이 제한이 빠져 밴드 밖 상대와 성사되던 버그 수정(워커는 DB resolved 값 사용).
+      minAge: resolvedMinAge ?? undefined,
+      maxAge: resolvedMaxAge ?? undefined,
       desiredDate: dto.desiredDate ? new Date(dto.desiredDate) : null,
       desiredTimeSlot: dto.desiredTimeSlot ?? null,
       isCasual,
