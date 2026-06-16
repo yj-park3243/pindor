@@ -150,7 +150,9 @@ function getEffectiveRange(req: WaitingRequest): number {
 }
 
 // ─────────────────────────────────────
-// 24시간 내 최근 상대 여부 확인
+// 최근 상대 여부 — recent_opponent_ids(직전 N명, 시각 없음) 포함 여부.
+// 시간 만료가 없어 실제로는 '직전 N명 재매칭 억제'다(주석상 24h 아님). 데드락 방지 완화는
+// 페어 cost 단계에서 소규모 풀/대기 시간으로 처리한다.
 // ─────────────────────────────────────
 
 function isRecentOpponent(a: WaitingRequest, b: WaitingRequest): boolean {
@@ -291,9 +293,13 @@ function findOptimalPairs(
       const mannerAdj = mannerCostAdjustment(requests[i], requests[j]);
       cost += mannerAdj;
 
-      // 최근 상대 패널티: 24시간 내 동일 상대 재매칭 → +9999 비용
+      // 최근 상대 패널티: 직전 상대(recent_opponent_ids) 재매칭은 큰 비용으로 후순위로 민다.
+      // 단 recent_opponent_ids 에는 시각이 없어 사실상 '직전 5명 영구 금지'라, 소규모 풀(후보 부족)이거나
+      // 오래(만료 절반 이상) 대기한 경우엔 +500 으로 완화해 영구 미매칭(데드락)을 막는다 —
+      // 다른 정상 후보가 있으면 그쪽이 우선되고, 없을 때만 직전 상대와 재매칭된다. (군산역 같은 소수 종목 풀)
       if (isRecentOpponent(requests[i], requests[j])) {
-        cost += 9999;
+        const maxWait = Math.max(getWaitRatio(requests[i]), getWaitRatio(requests[j]));
+        cost += (smallPool || maxWait >= 0.5) ? 500 : 9999;
       }
 
       // 배치 게임 보너스: 배치 중인 플레이어는 비용 절반 (더 넓은 범위 수용)
@@ -348,9 +354,11 @@ async function updateRecentOpponents(profileId: string, opponentProfileId: strin
   await AppDataSource.query(
     `UPDATE sports_profiles
      SET recent_opponent_ids = (
-       SELECT array_agg(id) FROM (
-         SELECT unnest(array_prepend($2::uuid, COALESCE(recent_opponent_ids, '{}'::uuid[]))) AS id
-         LIMIT 5
+       -- dedupe(같은 상대 중복 제거) + 최신순 앞 5개. 중복이 들어가 실효 윈도우가 줄어드는 것 방지.
+       SELECT (array_agg(id ORDER BY ord))[1:5] FROM (
+         SELECT DISTINCT ON (id) id, ord
+         FROM unnest(array_prepend($2::uuid, COALESCE(recent_opponent_ids, '{}'::uuid[]))) WITH ORDINALITY AS u(id, ord)
+         ORDER BY id, ord
        ) sub
      )
      WHERE id = $1`,

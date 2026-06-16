@@ -920,15 +920,16 @@ export class GamesService {
         const reqGamesAfter = (requesterProfile.gamesPlayed ?? 0) + 1;
         const oppGamesAfter = (opponentProfile.gamesPlayed ?? 0) + 1;
 
-        // recentOpponentIds: 최신 상대 profileId를 앞에 추가하고 최대 5개 유지
-        const reqRecentOpponents = [
+        // recentOpponentIds: 최신 상대 profileId를 앞에 추가하고 최대 5명 유지.
+        // Set 으로 중복 제거 — 같은 상대가 2번 들어가 실효 윈도우가 줄어드는 것 방지.
+        const reqRecentOpponents = [...new Set([
           opponentProfile.id,
           ...(requesterProfile.recentOpponentIds ?? []),
-        ].slice(0, 5);
-        const oppRecentOpponents = [
+        ])].slice(0, 5);
+        const oppRecentOpponents = [...new Set([
           requesterProfile.id,
           ...(opponentProfile.recentOpponentIds ?? []),
-        ].slice(0, 5);
+        ])].slice(0, 5);
 
         // lossStreak: 패배 시 +1, 승리/무승부 시 리셋
         const reqLossStreak = resultForRequester === 'LOSS'
