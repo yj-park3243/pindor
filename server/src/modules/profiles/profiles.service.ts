@@ -87,6 +87,9 @@ export class ProfilesService {
         gHandicap: dto.gHandicap !== undefined ? dto.gHandicap : null,
         initialScore,
         currentScore: initialScore,
+        // 매치메이킹은 glicko_rating 축으로 통일 — 자가보고 실력(initialScore)을 glicko 초기값에도 반영해야
+        // 큐 워커 페어링(glicko 기준)에 실력이 들어간다. RD 는 신규라 엔티티 default(350) 유지.
+        glickoRating: initialScore,
         tier,
         extraData: dto.extraData ?? {},
         updatedAt: now,

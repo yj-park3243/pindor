@@ -590,6 +590,7 @@ export class MatchingService {
       minOpponentScore: dto.minOpponentScore,
       maxOpponentScore: dto.maxOpponentScore,
       requesterScore: sportsProfile.currentScore,
+      requesterGlicko: (sportsProfile as any).glickoRating ?? 1000,
       requesterRd: (sportsProfile as any).glickoRd ?? 350,
       requesterIsPlacement: (sportsProfile as any).isPlacement ?? false,
       requesterUserId: userId,
@@ -777,6 +778,7 @@ export class MatchingService {
       minOpponentScore: number;
       maxOpponentScore: number;
       requesterScore: number;
+      requesterGlicko: number;
       requesterRd?: number;
       requesterIsPlacement?: boolean;
       requesterUserId: string;
@@ -798,6 +800,13 @@ export class MatchingService {
         return 0;
       }
     }
+
+    // 점수축을 glicko_rating(매치메이킹 MMR)로 통일 — 큐 워커 findOptimalPairs 와 동일 축.
+    // min/max_opponent_score 는 current 기준 절대값이므로, 요청자 기준 상대 폭(아래/위)을
+    // glicko 축으로 평행이동해 보존한다. (current 와 glicko 가 수백점 벌어져도 의미 유지)
+    const reqGlicko = opts.requesterGlicko;
+    const glickoMin = reqGlicko - (opts.requesterScore - opts.minOpponentScore);
+    const glickoMax = reqGlicko + (opts.maxOpponentScore - opts.requesterScore);
 
     // 1) 같은 Pin + 같은 종목 + WAITING 상태 + 점수 범위 내 후보 조회
     const rawCandidates = await this.dataSource.query<
@@ -844,8 +853,8 @@ export class MatchingService {
         AND COALESCE(mr.is_auto, false) = false
         AND mr.requester_id != $3::uuid
         AND mr.expires_at > NOW()
-        AND sp.current_score >= $4
-        AND sp.current_score <= $5
+        AND sp.glicko_rating >= $4
+        AND sp.glicko_rating <= $5
         AND (
           mr.desired_date = $7::date
           OR mr.desired_date IS NULL
@@ -864,15 +873,15 @@ export class MatchingService {
           WHERE (ub.blocker_id = $3::uuid AND ub.blocked_id = mr.requester_id)
              OR (ub.blocker_id = mr.requester_id AND ub.blocked_id = $3::uuid)
         )
-      ORDER BY ABS(sp.current_score - $6) ASC, ST_Distance(cp.center, rp.center) ASC
+      ORDER BY ABS(sp.glicko_rating - $6) ASC, ST_Distance(cp.center, rp.center) ASC
       LIMIT 50`,
       [
         opts.pinId,
         opts.sportType,
         opts.requesterUserId,
-        opts.minOpponentScore,
-        opts.maxOpponentScore,
-        opts.requesterScore,
+        glickoMin,
+        glickoMax,
+        reqGlicko,
         opts.desiredDate ?? null,
         opts.isCasual === true,
         opts.desiredTimeSlot ?? null,

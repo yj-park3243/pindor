@@ -264,14 +264,19 @@ function findOptimalPairs(
 
       const ratingDiff = Math.abs(adjustedRatingI - adjustedRatingJ);
 
-      // 배치 단계 캡 (한쪽이라도 isPlacement=true): 100 포인트로 좁힘.
-      // 안정화 안 된 점수끼리 과한 차이로 매칭되는 것 차단.
+      // 배치 단계 캡 (한쪽이라도 isPlacement=true): 기본 100 으로 좁히되, 대기 시간이 길수록
+      // 250 까지 팽창시킨다. 배치 중 glicko RD 발산으로 점수차가 벌어진 신규끼리 영구 미매칭되는
+      // 데드락(소수 종목 풀)을 방지 — 만료 직전엔 일반 캡(250)과 같아져 반드시 짝이 잡힌다.
       const PLACEMENT_CAP = 100;
       const anyPlacement = requests[i].isPlacement || requests[j].isPlacement;
-      const hardCap = anyPlacement ? PLACEMENT_CAP : 250;
+      let hardCap = anyPlacement ? PLACEMENT_CAP : 250;
+      if (anyPlacement) {
+        const maxWait = Math.max(getWaitRatio(requests[i]), getWaitRatio(requests[j]));
+        hardCap = Math.round(PLACEMENT_CAP + (250 - PLACEMENT_CAP) * expansionFactor(maxWait));
+      }
       if (ratingDiff > hardCap) continue;
       if (anyPlacement) {
-        effectiveRange = Math.min(effectiveRange, PLACEMENT_CAP);
+        effectiveRange = Math.min(effectiveRange, hardCap);
       }
 
       // 소규모 풀(≤6명)이 아닌 경우에만 동적 범위 필터 적용
