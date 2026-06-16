@@ -37,6 +37,13 @@ const AUTO_INFLIGHT_GRACE_MS = parseInt(
 
 export const matchExpiryQueue = new Queue<MatchExpiryJobData>('match-expiry', {
   connection: bullmqRedis,
+  // 타임아웃 잡 유실(좀비) 방어 — 핸들러 일시 오류 시 재시도. auto-match 큐와 동일 옵션.
+  defaultJobOptions: {
+    attempts: 3,
+    backoff: { type: 'exponential' as const, delay: 30000 },
+    removeOnComplete: 100,
+    removeOnFail: 50,
+  },
 });
 
 export const matchExpiryWorker = new Worker<MatchExpiryJobData>(

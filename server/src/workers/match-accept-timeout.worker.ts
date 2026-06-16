@@ -30,7 +30,17 @@ const ACCEPT_REMINDER_NEAR_END_MS = Math.floor(ACCEPT_TIMEOUT_MS * 0.9);
 
 export const matchAcceptTimeoutQueue = new Queue<MatchAcceptTimeoutJobData>(
   'match-accept-timeout',
-  { connection: bullmqRedis },
+  {
+    connection: bullmqRedis,
+    // 핸들러 일시 오류(DB deadlock/커넥션 부족/워커 재시작)로 잡이 fail→유실되어 Match 가
+    // PENDING_ACCEPT 좀비로 고착되는 것을 방어 — auto-match 큐와 동일 옵션.
+    defaultJobOptions: {
+      attempts: 3,
+      backoff: { type: 'exponential' as const, delay: 30000 },
+      removeOnComplete: 100,
+      removeOnFail: 50,
+    },
+  },
 );
 
 // 리마인더를 워커가 직접 영속 발송(DB+FCM)하기 위한 NotificationService — io 없음(워커)
@@ -216,6 +226,18 @@ async function handleDelayedMatch(
   const expiresAt = new Date(Date.now() + ACCEPT_TIMEOUT_MS);
 
   await AppDataSource.transaction(async (manager) => {
+    // 동시 생성 더블부킹 방지: 양측 요청을 락하고 둘 다 WAITING 인지 재확인한다.
+    // (트랜잭션 밖 사전확인만으로는 워커끼리/즉시매칭과 경쟁 시 같은 페어로 2매치가 날 수 있음)
+    const lockedReqs = await manager
+      .createQueryBuilder(MatchRequest, 'mr')
+      .setLock('pessimistic_write')
+      .where('mr.id IN (:...ids)', { ids: [requesterRequestId, opponentRequestId] })
+      .getMany();
+    if (lockedReqs.length !== 2 || lockedReqs.some((r) => r.status !== MatchRequestStatus.WAITING)) {
+      console.info('[DelayedMatch] 락 후 한쪽이 WAITING 아님 — 생성 중단');
+      return;
+    }
+
     // 매칭 생성 (PENDING_ACCEPT)
     const match = manager.create(Match, {
       matchRequestId: requesterRequestId,

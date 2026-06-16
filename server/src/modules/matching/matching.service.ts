@@ -150,6 +150,31 @@ export class MatchingService {
   // ─────────────────────────────────────
 
   async createMatchRequest(userId: string, dto: CreateMatchRequestDto) {
+    // 같은 유저의 동시 신청(더블탭/클라 재시도)을 advisory lock 으로 직렬화한다.
+    // 중복검사~INSERT 가 락 밖이라 두 호출이 동시에 '활성 없음'을 읽고 2요청·2매치(더블부킹)를
+    // 만드는 것을 방지 — 첫 호출이 INSERT 후 락 해제, 두 번째는 그때 INSERT 를 보고 차단된다.
+    return this.withUserLock(userId, () => this._createMatchRequest(userId, dto));
+  }
+
+  // 유저 단위 advisory xact lock 래퍼 — qr 트랜잭션 종료(commit/rollback) 시 락 자동 해제.
+  private async withUserLock<T>(userId: string, fn: () => Promise<T>): Promise<T> {
+    const qr = this.dataSource.createQueryRunner();
+    await qr.connect();
+    await qr.startTransaction();
+    try {
+      await qr.query(`SELECT pg_advisory_xact_lock(hashtext($1::text)::bigint)`, [userId]);
+      const result = await fn();
+      await qr.commitTransaction();
+      return result;
+    } catch (e) {
+      await qr.rollbackTransaction();
+      throw e;
+    } finally {
+      await qr.release();
+    }
+  }
+
+  private async _createMatchRequest(userId: string, dto: CreateMatchRequestDto) {
     // 거절 쿨다운 체크
     const user = await this.userRepo.findOne({
       where: { id: userId },
@@ -964,6 +989,17 @@ export class MatchingService {
     },
   ): Promise<void> {
     await this.dataSource.transaction(async (manager) => {
+      // 동시 생성 더블부킹 방지: 양측 요청을 락하고 둘 다 WAITING 인지 재확인한다.
+      // (즉시매칭/워커가 같은 후보를 동시에 집어 한 후보가 2매치에 묶이는 것을 차단)
+      const lockedReqs = await manager
+        .createQueryBuilder(MatchRequest, 'mr')
+        .setLock('pessimistic_write')
+        .where('mr.id IN (:...ids)', { ids: [requestId, bestCandidate.matchRequestId] })
+        .getMany();
+      if (lockedReqs.length !== 2 || lockedReqs.some((r) => (r.status as any) !== MatchRequestStatus.WAITING)) {
+        return; // 이미 다른 경로가 선점(MATCHED/취소) → 생성 중단
+      }
+
       // 요청자 프로필 가져오기
       const requesterProfile = await manager.findOne(SportsProfile, {
         where: { userId: opts.requesterUserId, sportType: opts.sportType as any },
