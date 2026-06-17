@@ -247,7 +247,7 @@ class _AutoMatchPromoCard extends ConsumerWidget {
             child: ElevatedButton(
               key: const Key('autoMatchEnableButton'),
               onPressed: () async {
-                await context.push(AppRoutes.autoMatchSchedule);
+                await context.push(AppRoutes.autoMatchSettings);
                 ref.invalidate(autoMatchEnabledProvider);
               },
               style: ElevatedButton.styleFrom(
@@ -304,7 +304,7 @@ class _AutoMatchPromoCard extends ConsumerWidget {
           GestureDetector(
             key: const Key('autoMatchScheduleButton'),
             onTap: () async {
-            await context.push(AppRoutes.autoMatchSchedule);
+            await context.push(AppRoutes.autoMatchSettings);
             ref.invalidate(autoMatchEnabledProvider);
           },
             child: const Padding(

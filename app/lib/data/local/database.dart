@@ -31,7 +31,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase() : super(_openConnection());
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -53,6 +53,12 @@ class AppDatabase extends _$AppDatabase {
           if (from < 3) {
             await customStatement(
               'ALTER TABLE messages ADD COLUMN extra_data TEXT',
+            );
+          }
+          // v3 → v4: pins 테이블에 allowed_sports 컬럼 추가
+          if (from < 4) {
+            await customStatement(
+              'ALTER TABLE pins ADD COLUMN allowed_sports TEXT',
             );
           }
         },

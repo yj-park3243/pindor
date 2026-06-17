@@ -14,6 +14,7 @@ export { MatchRequest } from './match-request.entity.js';
 export { Match } from './match.entity.js';
 export { MatchAcceptance } from './match-acceptance.entity.js';
 export { AutoMatchOffer } from './auto-match-offer.entity.js';
+export { AutoMatchTarget } from './auto-match-target.entity.js';
 export { Game } from './game.entity.js';
 export { ResultConfirmation } from './result-confirmation.entity.js';
 export { ChatRoom } from './chat-room.entity.js';

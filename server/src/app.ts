@@ -38,6 +38,7 @@ import { adminLeaguesRoutes } from './modules/admin/admin-leagues.routes.js';
 import { adminPostsRoutes } from './modules/admin/admin-posts.routes.js';
 import { adminReportsExtRoutes } from './modules/admin/admin-reports-ext.routes.js';
 import { adminNotificationsRoutes } from './modules/admin/admin-notifications.routes.js';
+import { adminPushCampaignsRoutes } from './modules/admin/admin-push-campaigns.routes.js';
 import { adminTeamsRoutes } from './modules/admin/admin-teams.routes.js';
 import { teamsRoutes } from './modules/teams/teams.routes.js';
 import { reportsRoutes } from './modules/reports/reports.routes.js';
@@ -353,6 +354,7 @@ export async function createApp(): Promise<FastifyInstance> {
   await fastify.register(adminPostsRoutes, { prefix: V1_PREFIX });
   await fastify.register(adminReportsExtRoutes, { prefix: V1_PREFIX });
   await fastify.register(adminNotificationsRoutes, { prefix: V1_PREFIX });
+  await fastify.register(adminPushCampaignsRoutes, { prefix: V1_PREFIX });
   await fastify.register(adminTeamsRoutes, { prefix: V1_PREFIX });
   await fastify.register(teamsRoutes, { prefix: V1_PREFIX });
   await fastify.register(reportsRoutes, { prefix: V1_PREFIX });

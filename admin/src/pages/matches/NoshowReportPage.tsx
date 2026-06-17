@@ -297,10 +297,12 @@ export function NoshowReportPage() {
             <Select
               placeholder="처리 상태"
               style={{ width: '100%' }}
-              allowClear
-              value={status}
-              onChange={(v) => { setStatus(v); setPage(1); }}
-              options={Object.entries(STATUS_CONFIG).map(([value, { label }]) => ({ value, label }))}
+              value={status ?? ''}
+              onChange={(v) => { setStatus(v === '' ? undefined : v); setPage(1); }}
+              options={[
+                { value: '', label: '전체' },
+                ...Object.entries(STATUS_CONFIG).map(([value, { label }]) => ({ value, label })),
+              ]}
             />
           </Col>
           {selectedRowKeys.length > 0 && (

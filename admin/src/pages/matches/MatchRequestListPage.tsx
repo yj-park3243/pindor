@@ -218,16 +218,18 @@ export function MatchRequestListPage() {
             <Select
               placeholder="종목"
               style={{ width: '100%' }}
-              allowClear
-              value={sportType}
+              value={sportType ?? ''}
               onChange={(v) => {
-                setSportType(v);
+                setSportType(v === '' ? undefined : (v as SportType));
                 setPage(1);
               }}
-              options={Object.entries(SPORT_TYPE_CONFIG).map(([value, { label }]) => ({
-                value,
-                label,
-              }))}
+              options={[
+                { value: '', label: '전체' },
+                ...Object.entries(SPORT_TYPE_CONFIG).map(([value, { label }]) => ({
+                  value,
+                  label,
+                })),
+              ]}
             />
           </Col>
         </Row>

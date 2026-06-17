@@ -24,6 +24,7 @@ import { ScreenAnalyticsPage } from '@/pages/screen-analytics/ScreenAnalyticsPag
 import { AdminAccountPage } from '@/pages/settings/AdminAccountPage';
 import { SystemSettingsPage } from '@/pages/settings/SystemSettingsPage';
 import { VersionCheckLogsPage } from '@/pages/settings/VersionCheckLogsPage';
+import { PushCampaignsPage } from '@/pages/settings/PushCampaignsPage';
 import { TeamListPage } from '@/pages/teams/TeamListPage';
 import { TeamDetailPage } from '@/pages/teams/TeamDetailPage';
 import { TeamMatchListPage } from '@/pages/teams/TeamMatchListPage';
@@ -171,6 +172,14 @@ export function App() {
           element={
             <RequireRole roles={['SUPER_ADMIN', 'ADMIN']}>
               <VersionCheckLogsPage />
+            </RequireRole>
+          }
+        />
+        <Route
+          path={ROUTES.SETTINGS_PUSH_CAMPAIGNS}
+          element={
+            <RequireRole roles={['SUPER_ADMIN', 'ADMIN']}>
+              <PushCampaignsPage />
             </RequireRole>
           }
         />

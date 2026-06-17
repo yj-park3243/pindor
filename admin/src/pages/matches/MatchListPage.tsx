@@ -232,24 +232,28 @@ export function MatchListPage() {
             <Select
               placeholder="상태"
               style={{ width: '100%' }}
-              allowClear
-              value={status}
-              onChange={(v) => { setStatus(v); setPage(1); }}
-              options={Object.entries(MATCH_STATUS_CONFIG).map(([value, { label }]) => ({
-                value, label,
-              }))}
+              value={status ?? ''}
+              onChange={(v) => { setStatus(v === '' ? undefined : (v as MatchStatus)); setPage(1); }}
+              options={[
+                { value: '', label: '전체' },
+                ...Object.entries(MATCH_STATUS_CONFIG).map(([value, { label }]) => ({
+                  value, label,
+                })),
+              ]}
             />
           </Col>
           <Col xs={12} sm={6} lg={4}>
             <Select
               placeholder="종목"
               style={{ width: '100%' }}
-              allowClear
-              value={sportType}
-              onChange={(v) => { setSportType(v); setPage(1); }}
-              options={Object.entries(SPORT_TYPE_CONFIG).map(([value, { label }]) => ({
-                value, label,
-              }))}
+              value={sportType ?? ''}
+              onChange={(v) => { setSportType(v === '' ? undefined : (v as SportType)); setPage(1); }}
+              options={[
+                { value: '', label: '전체' },
+                ...Object.entries(SPORT_TYPE_CONFIG).map(([value, { label }]) => ({
+                  value, label,
+                })),
+              ]}
             />
           </Col>
         </Row>

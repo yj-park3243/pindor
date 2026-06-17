@@ -143,24 +143,28 @@ export function ReportListPage() {
             <Select
               placeholder="상태"
               style={{ width: '100%' }}
-              allowClear
-              value={status}
-              onChange={(v) => { setStatus(v); setPage(1); }}
-              options={Object.entries(REPORT_STATUS_CONFIG).map(([value, { label }]) => ({
-                value, label,
-              }))}
+              value={status ?? ''}
+              onChange={(v) => { setStatus(v === '' ? undefined : (v as ReportStatus)); setPage(1); }}
+              options={[
+                { value: '', label: '전체' },
+                ...Object.entries(REPORT_STATUS_CONFIG).map(([value, { label }]) => ({
+                  value, label,
+                })),
+              ]}
             />
           </Col>
           <Col xs={12} sm={6} lg={4}>
             <Select
               placeholder="신고 유형"
               style={{ width: '100%' }}
-              allowClear
-              value={targetType}
-              onChange={(v) => { setTargetType(v); setPage(1); }}
-              options={Object.entries(REPORT_TARGET_TYPE_CONFIG).map(([value, { label }]) => ({
-                value, label,
-              }))}
+              value={targetType ?? ''}
+              onChange={(v) => { setTargetType(v === '' ? undefined : (v as ReportTargetType)); setPage(1); }}
+              options={[
+                { value: '', label: '전체' },
+                ...Object.entries(REPORT_TARGET_TYPE_CONFIG).map(([value, { label }]) => ({
+                  value, label,
+                })),
+              ]}
             />
           </Col>
         </Row>

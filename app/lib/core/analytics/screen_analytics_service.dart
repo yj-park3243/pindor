@@ -68,7 +68,6 @@ class ScreenAnalyticsService {
       '/profile/notifications': 'notification_list',
       '/profile/settings': 'settings',
       '/profile/settings/notifications': 'notification_settings',
-      '/profile/settings/auto-match-schedule': 'auto_match_schedule',
       '/profile/settings/blocked-users': 'blocked_users',
       '/profile/inquiry': 'inquiry',
       '/profile/secret': 'secret',

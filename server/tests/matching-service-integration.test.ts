@@ -106,6 +106,7 @@ async function createWaiter(pinId: string, rating = 1000): Promise<Waiter> {
       status: 'ACTIVE' as any,
       isVerified: true,
       favoritePinId: pinId,
+      preferredSportType: 'GOLF',
     }) as any,
   );
   await profRepo.save(

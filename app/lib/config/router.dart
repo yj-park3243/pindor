@@ -40,7 +40,7 @@ import '../screens/profile/sports_profile_screen.dart';
 import '../screens/profile/notification_list_screen.dart';
 import '../screens/profile/settings_screen.dart';
 import '../screens/profile/notification_settings_screen.dart';
-import '../screens/profile/auto_match_schedule_screen.dart';
+import '../screens/profile/auto_match_settings_screen.dart';
 import '../screens/profile/inquiry_screen.dart';
 import '../screens/profile/secret_screen.dart';
 import '../screens/dev/ad_test_screen.dart';
@@ -114,8 +114,8 @@ class AppRoutes {
   static const String notifications = '/profile/notifications';
   static const String settings = '/profile/settings';
   static const String notificationSettings = '/profile/settings/notifications';
-  static const String autoMatchSchedule =
-      '/profile/settings/auto-match-schedule';
+  static const String autoMatchSettings =
+      '/profile/settings/auto-match-settings';
   static const String blockedUsers = '/profile/settings/blocked-users';
   static const String inquiry = '/profile/inquiry';
   static const String secret = '/profile/secret';
@@ -531,8 +531,8 @@ final routerProvider = Provider<GoRouter>((ref) {
                 const FontSizeSetupScreen(isOnboarding: false),
           ),
           GoRoute(
-            path: 'auto-match-schedule',
-            builder: (context, state) => const AutoMatchScheduleScreen(),
+            path: 'auto-match-settings',
+            builder: (context, state) => const AutoMatchSettingsScreen(),
           ),
           GoRoute(
             path: 'blocked-users',

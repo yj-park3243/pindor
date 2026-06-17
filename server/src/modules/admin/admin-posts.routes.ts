@@ -18,6 +18,7 @@ export async function adminPostsRoutes(fastify: FastifyInstance): Promise<void> 
         Querystring: {
           category?: string;
           pinId?: string;
+          sportType?: string;
           search?: string;
           page?: number;
           pageSize?: number;
@@ -25,7 +26,7 @@ export async function adminPostsRoutes(fastify: FastifyInstance): Promise<void> 
       }>,
       reply: FastifyReply,
     ) => {
-      const { category, pinId, search } = request.query;
+      const { category, pinId, sportType, search } = request.query;
       const { page, pageSize, skip } = parsePageParams(request.query);
 
       const postRepo = AppDataSource.getRepository(Post);
@@ -39,6 +40,9 @@ export async function adminPostsRoutes(fastify: FastifyInstance): Promise<void> 
       }
       if (pinId) {
         qb.andWhere('post.pinId = :pinId', { pinId });
+      }
+      if (sportType) {
+        qb.andWhere('post.sportType = :sportType', { sportType });
       }
       if (search) {
         qb.andWhere('(post.title ILIKE :search OR post.content ILIKE :search)', {

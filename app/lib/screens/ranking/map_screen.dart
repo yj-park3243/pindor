@@ -6,10 +6,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_naver_map/flutter_naver_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
+import '../../config/sports.dart';
 import '../../config/theme.dart';
 import '../../core/utils/location_utils.dart';
 import '../../core/utils/permission_helper.dart';
 import '../../models/pin.dart';
+import '../../models/sport_hotspot.dart';
+import '../../providers/hotspot_provider.dart';
 import '../../providers/pin_provider.dart';
 import '../../widgets/map/sport_marker.dart';
 import '../../widgets/map/map_zoom_buttons.dart';
@@ -23,7 +26,18 @@ class MapScreen extends ConsumerStatefulWidget {
   /// 진입 시 강제로 포커싱할 핀 ID (selectedPinProvider보다 우선)
   final String? focusPinId;
 
-  const MapScreen({super.key, this.focusPinId});
+  /// true = 복수 핀 선택 모드. 완료 시 Navigator.pop(List<String> pinIds).
+  final bool selectionMode;
+
+  /// 선택 모드 진입 시 미리 선택된 핀 ID 목록
+  final List<String> initialSelectedPinIds;
+
+  const MapScreen({
+    super.key,
+    this.focusPinId,
+    this.selectionMode = false,
+    this.initialSelectedPinIds = const [],
+  });
 
   @override
   ConsumerState<MapScreen> createState() => _MapScreenState();
@@ -40,6 +54,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   List<Pin>? _lastPins;
   bool _didAutoNavigateToFavoritePin = false;
 
+  // ─── 선택 모드 전용 상태 ───
+  final List<String> _selectedPinIds = [];
+  static const _maxSelectable = 3;
+
   // 클러스터링 관련
   double _currentZoom = 11.0;
   static final Map<int, NOverlayImage> _clusterIconCache = {};
@@ -52,6 +70,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   @override
   void initState() {
     super.initState();
+    _selectedPinIds.addAll(widget.initialSelectedPinIds);
     _initLocation();
   }
 
@@ -192,6 +211,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   // ─── 마커 ─────────────────────────────────────────────────────────
 
   void _onPinTap(Pin pin) {
+    if (widget.selectionMode) {
+      _togglePinSelection(pin);
+      return;
+    }
     setState(() => _selectedPin = pin);
     _mapController?.updateCamera(
       NCameraUpdate.scrollAndZoomTo(
@@ -200,6 +223,32 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       ),
     );
     _showPinDetail(pin);
+  }
+
+  void _togglePinSelection(Pin pin) {
+    setState(() {
+      if (_selectedPinIds.contains(pin.id)) {
+        _selectedPinIds.remove(pin.id);
+      } else {
+        if (_selectedPinIds.length >= _maxSelectable) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('핀은 최대 3개까지 선택할 수 있습니다.'),
+              duration: Duration(seconds: 2),
+            ),
+          );
+          return;
+        }
+        _selectedPinIds.add(pin.id);
+      }
+    });
+    // 선택 상태 변경 시 마커 재렌더
+    final pins = _lastPins;
+    if (pins != null && mounted && _mapReady) {
+      final sport = ref.read(mapSportProvider);
+      final hs = ref.read(hotspotsProvider(sport)).valueOrNull;
+      _addPinMarkers(pins, hotspots: hs, sport: sport);
+    }
   }
 
   void _showPinDetail(Pin pin) {
@@ -234,7 +283,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     );
   }
 
-  void _addPinMarkers(List<Pin> pins) async {
+  void _addPinMarkers(List<Pin> pins, {Map<String, SportHotspot>? hotspots, String? sport}) async {
     if (!_mapReady || _mapController == null || !mounted) return;
     if (_isAddingMarkers) return; // 이전 작업 진행 중이면 스킵
     _isAddingMarkers = true;
@@ -251,7 +300,17 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       } on MissingPluginException catch (_) {
         return;
       }
-      final clusters = _computeClusters(pins);
+
+      // 선택 종목을 허용하지 않는 핀은 마커·클러스터에서 제외
+      final visiblePins = (sport != null && sport.isNotEmpty)
+          ? pins.where((p) {
+              final allowed = p.allowedSports;
+              if (allowed == null || allowed.isEmpty) return true;
+              return allowed.contains(sport);
+            }).toList()
+          : pins;
+
+      final clusters = _computeClusters(visiblePins);
 
       for (final item in clusters) {
         // 매 반복마다 취소 조건 체크
@@ -282,26 +341,82 @@ class _MapScreenState extends ConsumerState<MapScreen> {
           }
         } else {
           final pin = item.pin!;
-          final isSelected = pin.id == _selectedPin?.id;
-          final width = (pin.name.length * 14.0 + 32).clamp(70.0, 220.0);
-          const height = 46.0;
+          final isSelected = widget.selectionMode
+              ? _selectedPinIds.contains(pin.id)
+              : pin.id == _selectedPin?.id;
+          final hotspot = hotspots?[pin.id];
+          final tier = hotspot?.tier ?? 'NONE'; // NONE = 신호 없음 → 기본 말풍선
+          final waiters = (hotspot?.active ?? 0) + (hotspot?.autoWaiters ?? 0);
+          final autoWaiters = hotspot?.autoWaiters ?? 0;
+
+          // 위젯 크기 계산
+          // HOT: 이름 + "N명 대기중" 두 줄이므로 높이를 넉넉하게
+          // DENSE: 이모지 + 이름 한 줄
+          // FAINT/NONE: 기존 말풍선
+          double width;
+          final double height;
+          if (tier == 'HOT') {
+            width = (pin.name.length * 12.0 + 60).clamp(90.0, 230.0);
+            height = 62.0;
+          } else if (tier == 'DENSE') {
+            width = (pin.name.length * 12.0 + 50).clamp(80.0, 220.0);
+            height = 46.0;
+          } else {
+            width = (pin.name.length * 14.0 + 32).clamp(70.0, 220.0);
+            height = 46.0;
+          }
+          // 선택 모드 체크 아이콘(✓) 폭 여유 — 없으면 말풍선이 우측으로 오버플로우(RIGHT OVERFLOWED)
+          if (widget.selectionMode && isSelected) width += 26.0;
 
           if (!mounted || !_isAddingMarkers) return;
 
-          // 캐시 우선 — 같은 (label, isSelected) 면 fromWidget 을 호출하지 않는다.
-          final cacheKey = '${pin.name}|$isSelected';
+          // 캐시키에 tier/sport/선택여부/뱃지수를 포함해 캐시 혼용 방지
+          final cacheKey = '${pin.name}|$isSelected|$tier|${sport ?? ''}|$waiters|$autoWaiters|${widget.selectionMode}';
           NOverlayImage? icon = _pinIconCache[cacheKey];
           if (icon == null) {
             try {
               if (!mounted) return;
+              final Widget markerWidget;
+              if (tier == 'HOT' || tier == 'DENSE' || tier == 'FAINT') {
+                markerWidget = SportHotspotMarker(
+                  label: pin.name,
+                  sportType: sport ?? '',
+                  tier: tier,
+                  waiters: waiters,
+                  autoWaiters: autoWaiters,
+                  isSelected: isSelected,
+                  showSelectionCheck: widget.selectionMode,
+                );
+              } else {
+                // 신호 없음 — 기존 기본 말풍선
+                markerWidget = SportPinMarker(
+                  label: pin.name,
+                  isSelected: isSelected,
+                  autoWaiters: autoWaiters,
+                  showSelectionCheck: widget.selectionMode,
+                );
+              }
+              // 자동매칭 뱃지가 말풍선 밖(top:-8, right:-8)으로 떠 캔버스에서 잘리므로,
+              // 뱃지가 있으면 캔버스를 키우고 마커를 하단 중심에 정렬한다
+              // (anchor 0.5,1.0 유지 → 삼각형 꼬리가 핀 위치에 정확히 닿음).
+              final double padTop = autoWaiters > 0 ? 14.0 : 0.0;
+              final double padRight = autoWaiters > 0 ? 32.0 : 0.0;
               icon = await NOverlayImage.fromWidget(
                 widget: SizedBox(
-                  width: width, height: height,
-                  child: SportPinMarker(label: pin.name, isSelected: isSelected),
+                  width: width + padRight,
+                  height: height + padTop,
+                  child: Align(
+                    alignment: Alignment.bottomCenter,
+                    child: SizedBox(width: width, height: height, child: markerWidget),
+                  ),
                 ),
-                size: Size(width, height),
+                size: Size(width + padRight, height + padTop),
                 context: context,
               );
+              // 캐시키에 변동값(waiters/autoWaiters)이 들어가 무한 증가하므로 상한(LRU)을 둔다.
+              if (_pinIconCache.length >= 400) {
+                _pinIconCache.remove(_pinIconCache.keys.first); // 삽입순서 Map → 가장 오래된 키
+              }
               _pinIconCache[cacheKey] = icon;
             } catch (e) {
               debugPrint('[MapScreen] NOverlayImage 생성 실패: $e');
@@ -338,6 +453,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   /// 발화 시점에 핀 탭(/map) 라우트에서 벗어났으면 띄우지 않는다.
   void _tryAutoOpenFavoriteSheet(List<Pin> pins) {
     if (_didAutoNavigateToFavoritePin) return;
+    if (widget.selectionMode) return; // 선택 모드에서는 자동 시트 열지 않음
 
     Pin? target;
     if (widget.focusPinId != null) {
@@ -415,14 +531,69 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   @override
   Widget build(BuildContext context) {
     final pinsAsync = ref.watch(allPinsProvider);
+    final selectedSport = ref.watch(mapSportProvider);
+    final hotspotsAsync = ref.watch(hotspotsProvider(selectedSport));
 
+    // 핀 또는 핫스팟이 갱신되면 마커 재렌더
     ref.listen(allPinsProvider, (_, next) {
       next.whenData((pins) {
-        if (mounted && _mapReady) _addPinMarkers(pins);
+        if (mounted && _mapReady) {
+          final hs = ref.read(hotspotsProvider(ref.read(mapSportProvider))).valueOrNull;
+          _addPinMarkers(pins, hotspots: hs, sport: ref.read(mapSportProvider));
+        }
       });
+    });
+    ref.listen(hotspotsProvider(selectedSport), (_, next) {
+      next.whenData((hotspots) {
+        final pins = _lastPins ?? pinsAsync.valueOrNull;
+        if (pins != null && mounted && _mapReady) {
+          _addPinMarkers(pins, hotspots: hotspots, sport: selectedSport);
+        }
+      });
+    });
+    ref.listen(mapSportProvider, (_, next) {
+      // 종목 칩 변경 → 마커 즉시 재렌더 (핫스팟은 위 listen에서 처리)
+      final pins = _lastPins ?? pinsAsync.valueOrNull;
+      if (pins != null && mounted && _mapReady) {
+        final hs = ref.read(hotspotsProvider(next)).valueOrNull;
+        _addPinMarkers(pins, hotspots: hs, sport: next);
+      }
     });
 
     return Scaffold(
+      // 선택 모드일 때 AppBar 추가
+      appBar: widget.selectionMode
+          ? AppBar(
+              backgroundColor: const Color(0xFF0A0A0A),
+              elevation: 0,
+              leading: BackButton(
+                color: Colors.white,
+                onPressed: () => Navigator.of(context).pop(<String>[]),
+              ),
+              title: Text(
+                '자동매칭 핀 선택 ${_selectedPinIds.length}/$_maxSelectable',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () =>
+                      Navigator.of(context).pop(List<String>.from(_selectedPinIds)),
+                  child: Text(
+                    '완료 (${_selectedPinIds.length})',
+                    style: const TextStyle(
+                      color: Color(0xFF7C4DFF),
+                      fontWeight: FontWeight.w700,
+                      fontSize: 15,
+                    ),
+                  ),
+                ),
+              ],
+            )
+          : null,
       body: Stack(
         children: [
           Builder(builder: (context) {
@@ -459,7 +630,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
               if (!mounted) return;
               // 2) 마커 (async, 백그라운드에서 진행 — 자동 바텀시트는 _addPinMarkers 내부에서 처리)
               final pins = pinsAsync.valueOrNull;
-              if (pins != null && pins.isNotEmpty) _addPinMarkers(pins);
+              final hs = hotspotsAsync.valueOrNull;
+              if (pins != null && pins.isNotEmpty) _addPinMarkers(pins, hotspots: hs, sport: selectedSport);
               // 3) 카메라 강제 — favoritePin은 initialCameraPosition에서 이미 처리됨.
               //    favoritePin이 없을 때만 GPS 위치로 카메라 보정.
               //    (favoritePin이 있으면 _addPinMarkers가 _onPinTap을 통해 카메라 이동 + 바텀시트 동시 처리)
@@ -474,7 +646,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
               if ((_currentZoom - newZoom).abs() > 0.5) {
                 _currentZoom = newZoom;
                 final pins = _lastPins ?? pinsAsync.valueOrNull;
-                if (pins != null && mounted) _addPinMarkers(pins);
+                final hs = hotspotsAsync.valueOrNull;
+                if (pins != null && mounted) _addPinMarkers(pins, hotspots: hs, sport: selectedSport);
               }
             },
             );
@@ -483,42 +656,61 @@ class _MapScreenState extends ConsumerState<MapScreen> {
           // 상단 오버레이
           SafeArea(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-              child: Row(
+              padding: const EdgeInsets.fromLTRB(0, 12, 0, 0),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Container(
-                    width: 44, height: 44,
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        begin: Alignment.topLeft, end: Alignment.bottomRight,
-                        colors: [AppTheme.primaryColor, AppTheme.primaryDark],
-                      ),
-                      borderRadius: BorderRadius.circular(12),
-                      boxShadow: [BoxShadow(color: AppTheme.primaryColor.withValues(alpha: 0.3), blurRadius: 8, offset: const Offset(0, 2))],
-                    ),
-                    child: const Center(child: Text('P', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w900))),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: GestureDetector(
-                      onTap: () {
-                        final pins = pinsAsync.valueOrNull;
-                        if (pins != null) _showSearchSheet(pins);
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(12),
-                          boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.1), blurRadius: 10, offset: const Offset(0, 2))],
+                  // 검색바 행
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 44, height: 44,
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(
+                              begin: Alignment.topLeft, end: Alignment.bottomRight,
+                              colors: [AppTheme.primaryColor, AppTheme.primaryDark],
+                            ),
+                            borderRadius: BorderRadius.circular(12),
+                            boxShadow: [BoxShadow(color: AppTheme.primaryColor.withValues(alpha: 0.3), blurRadius: 8, offset: const Offset(0, 2))],
+                          ),
+                          child: const Center(child: Text('P', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w900))),
                         ),
-                        child: const Row(children: [
-                          Icon(Icons.search_rounded, color: AppTheme.textSecondary, size: 18),
-                          SizedBox(width: 8),
-                          Text('지역 검색', style: TextStyle(color: AppTheme.textDisabled, fontSize: 14)),
-                        ]),
-                      ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: GestureDetector(
+                            onTap: () {
+                              final pins = pinsAsync.valueOrNull;
+                              if (pins != null) _showSearchSheet(pins);
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(12),
+                                boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.1), blurRadius: 10, offset: const Offset(0, 2))],
+                              ),
+                              child: const Row(children: [
+                                Icon(Icons.search_rounded, color: AppTheme.textSecondary, size: 18),
+                                SizedBox(width: 8),
+                                Text('지역 검색', style: TextStyle(color: AppTheme.textDisabled, fontSize: 14)),
+                              ]),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
+                  ),
+
+                  // 종목 가로 스크롤 칩 행
+                  const SizedBox(height: 8),
+                  _SportChipRow(
+                    selected: selectedSport,
+                    onSelected: (sport) {
+                      ref.read(mapSportProvider.notifier).state = sport;
+                    },
                   ),
                 ],
               ),
@@ -531,7 +723,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
               top: 0, left: 0, right: 0,
               child: SafeArea(
                 child: Padding(
-                  padding: const EdgeInsets.only(top: 68),
+                  padding: const EdgeInsets.only(top: 108),
                   child: Center(
                     child: GestureDetector(
                       onTap: () => Geolocator.openAppSettings(),
@@ -561,7 +753,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
               top: 0, left: 0, right: 0,
               child: SafeArea(
                 child: Padding(
-                  padding: const EdgeInsets.only(top: 68),
+                  padding: const EdgeInsets.only(top: 108),
                   child: Center(
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
@@ -583,7 +775,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
               top: 0, left: 0, right: 0,
               child: SafeArea(
                 child: Padding(
-                  padding: const EdgeInsets.only(top: 68),
+                  padding: const EdgeInsets.only(top: 108),
                   child: Center(
                     child: GestureDetector(
                       onTap: () => ref.invalidate(allPinsProvider),
@@ -609,7 +801,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
           // 현재 위치 버튼
           Positioned(
-            right: 16, top: MediaQuery.of(context).padding.top + 68,
+            right: 16, top: MediaQuery.of(context).padding.top + 108,
             child: FloatingActionButton.small(
               heroTag: 'location',
               onPressed: _goToMyLocation,
@@ -630,7 +822,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
           // 핀 개수 표시
           if (pinsAsync.valueOrNull != null)
             Positioned(
-              left: 16, top: MediaQuery.of(context).padding.top + 72,
+              left: 16, top: MediaQuery.of(context).padding.top + 112,
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                 decoration: BoxDecoration(
@@ -644,6 +836,65 @@ class _MapScreenState extends ConsumerState<MapScreen> {
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+/// 지도 상단 종목 가로 스크롤 칩 행
+class _SportChipRow extends StatelessWidget {
+  final String selected;
+  final void Function(String sport) onSelected;
+
+  const _SportChipRow({required this.selected, required this.onSelected});
+
+  @override
+  Widget build(BuildContext context) {
+    final sports = activeSports();
+    return SizedBox(
+      height: 36,
+      child: ListView.separated(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        scrollDirection: Axis.horizontal,
+        itemCount: sports.length,
+        separatorBuilder: (_, __) => const SizedBox(width: 6),
+        itemBuilder: (context, index) {
+          final sport = sports[index];
+          final isSelected = sport.value == selected;
+          return GestureDetector(
+            onTap: () => onSelected(sport.value),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: BoxDecoration(
+                color: isSelected ? AppTheme.primaryColor : const Color(0xFF1E1E1E),
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(
+                  color: isSelected ? AppTheme.primaryColor : const Color(0xFF444444),
+                  width: 1.5,
+                ),
+                boxShadow: isSelected
+                    ? [BoxShadow(color: AppTheme.primaryColor.withValues(alpha: 0.3), blurRadius: 6, offset: const Offset(0, 2))]
+                    : [BoxShadow(color: Colors.black.withValues(alpha: 0.25), blurRadius: 4)],
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(sportEmoji(sport.value), style: const TextStyle(fontSize: 13, height: 1.1)),
+                  const SizedBox(width: 5),
+                  Text(
+                    sport.label,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: isSelected ? Colors.white : AppTheme.textSecondary,
+                      height: 1.1,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
       ),
     );
   }

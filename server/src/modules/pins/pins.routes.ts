@@ -87,6 +87,28 @@ export async function pinsRoutes(fastify: FastifyInstance): Promise<void> {
     },
   );
 
+  // ─── GET /pins/hotspots ── (종목별 핀 핫스팟: 지도 마커 강조용)
+  fastify.get(
+    '/pins/hotspots',
+    {
+      onRequest: [fastify.authenticate],
+      schema: {
+        tags: ['Pins'],
+        summary: '종목별 핀 핫스팟 (활성매칭/자동매칭/인구)',
+        security: [{ bearerAuth: [] }],
+        querystring: {
+          type: 'object',
+          properties: { sport: { type: 'string', description: '종목 코드 (예: BOWLING)' } },
+          required: ['sport'],
+        },
+      },
+    },
+    async (request: FastifyRequest<{ Querystring: { sport: string } }>, reply: FastifyReply) => {
+      const data = await pinsService.getSportHotspots(request.query.sport);
+      return reply.send({ success: true, data });
+    },
+  );
+
   // ─── POST /pins/favorite ───
   fastify.post(
     '/pins/favorite',
@@ -163,6 +185,24 @@ export async function pinsRoutes(fastify: FastifyInstance): Promise<void> {
     },
     async (request: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) => {
       const data = await pinsService.getPin(request.params.id, request.user.userId);
+      return reply.send({ success: true, data });
+    },
+  );
+
+  // ─── GET /pins/:id/sport-stats ── (핀 상세: 종목별 매칭/자동/인구, 7km 합산)
+  fastify.get(
+    '/pins/:id/sport-stats',
+    {
+      onRequest: [fastify.authenticate],
+      schema: {
+        tags: ['Pins'],
+        summary: '핀 종목별 현황 (7km 합산)',
+        security: [{ bearerAuth: [] }],
+        params: { type: 'object', properties: { id: { type: 'string', format: 'uuid' } } },
+      },
+    },
+    async (request: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) => {
+      const data = await pinsService.getPinSportStats(request.params.id);
       return reply.send({ success: true, data });
     },
   );

@@ -9,7 +9,7 @@ import {
   User,
 } from '../../entities/index.js';
 import { AppError, ErrorCode } from '../../shared/errors/app-error.js';
-import { findNearbyPins } from '../../shared/utils/geo.js';
+import { findNearbyPins, MATCH_RADIUS_M } from '../../shared/utils/geo.js';
 import { calculateAge } from '../../shared/utils/age.js';
 import type {
   NearbyPinsQuery,
@@ -18,6 +18,14 @@ import type {
   UpdatePostDto,
   CreateCommentDto,
 } from './pins.schema.js';
+
+/**
+ * 게시판 분리 기준.
+ * - false → 종목 단위로 통합 운영. 핀과 무관하게 같은 종목 글이 한 게시판에 모인다.
+ * - true  → 핀별로 게시판을 분리(과거 동작). 글의 pinId는 작성 시 항상 저장되므로
+ *           이 값만 true로 바꾸면 별도 마이그레이션 없이 핀별 분리가 복원된다.
+ */
+const SEPARATE_POSTS_BY_PIN = false;
 
 export class PinsService {
   constructor(private notificationService?: any) {}
@@ -28,7 +36,7 @@ export class PinsService {
 
   // 스키마 변경 시 이 값을 올려서 클라이언트 캐시를 강제 무효화
   // (v4: 버전 산식을 '전체 DONG' 기준 + 활성 카운트로 변경 — 비활성화/삭제도 감지)
-  private static readonly SCHEMA_VERSION = 'v4';
+  private static readonly SCHEMA_VERSION = 'v5'; // v5: allPins 에 allowedSports 추가(지도 마커 종목 필터)
 
   async getPinVersion(): Promise<string> {
     // 전체 DONG 핀의 MAX(updated_at) + 전체 COUNT + 활성 COUNT 조합.
@@ -128,17 +136,19 @@ export class PinsService {
       id: string; name: string; slug: string; level: string;
       centerLat: number; centerLng: number; userCount: number;
       searchKeywords: string[] | null;
+      allowedSports: string[] | null;
     }>>(
       `SELECT p.id, p.name, p.slug, p.level,
               ST_Y(p.center::geometry) AS "centerLat",
               ST_X(p.center::geometry) AS "centerLng",
               (COUNT(pa.user_id) + COALESCE(MAX(b.boost), 0))::int AS "userCount",
-              p.search_keywords AS "searchKeywords"
+              p.search_keywords AS "searchKeywords",
+              p.allowed_sports AS "allowedSports"
        FROM pins p
        LEFT JOIN pin_activities pa ON pa.pin_id = p.id
        LEFT JOIN pin_user_count_boost b ON b.pin_id = p.id
        WHERE p.is_active = TRUE AND p.level = 'DONG'
-       GROUP BY p.id, p.name, p.slug, p.level, p.center, p.search_keywords
+       GROUP BY p.id, p.name, p.slug, p.level, p.center, p.search_keywords, p.allowed_sports
        ORDER BY p.name ASC`
     );
 
@@ -150,6 +160,7 @@ export class PinsService {
       center: { lat: pin.centerLat, lng: pin.centerLng },
       userCount: pin.userCount,
       searchKeywords: pin.searchKeywords ?? [],
+      allowedSports: pin.allowedSports ?? null, // 지도 마커 종목 필터용 (null=전종목 허용)
     }));
   }
 
@@ -259,8 +270,11 @@ export class PinsService {
       .createQueryBuilder('post')
       .leftJoinAndSelect('post.author', 'author')
       .leftJoinAndSelect('post.images', 'images', 'images.sortOrder = 0')
-      .where('post.pinId = :pinId', { pinId })
-      .andWhere('post.isDeleted = false');
+      .where('post.isDeleted = false');
+
+    if (SEPARATE_POSTS_BY_PIN) {
+      qb.andWhere('post.pinId = :pinId', { pinId });
+    }
 
     if (blockedIds.length > 0) {
       qb.andWhere('post.authorId NOT IN (:...blockedIds)', { blockedIds });
@@ -343,15 +357,18 @@ export class PinsService {
     const postRepo = AppDataSource.getRepository(Post);
     const postLikeRepo = AppDataSource.getRepository(PostLike);
 
-    const post = await postRepo
+    const qb = postRepo
       .createQueryBuilder('post')
       .leftJoinAndSelect('post.author', 'author')
       .leftJoinAndSelect('post.images', 'images')
       .where('post.id = :postId', { postId })
-      .andWhere('post.pinId = :pinId', { pinId })
-      .andWhere('post.isDeleted = false')
-      .orderBy('images.sortOrder', 'ASC')
-      .getOne();
+      .andWhere('post.isDeleted = false');
+
+    if (SEPARATE_POSTS_BY_PIN) {
+      qb.andWhere('post.pinId = :pinId', { pinId });
+    }
+
+    const post = await qb.orderBy('images.sortOrder', 'ASC').getOne();
 
     if (!post) throw AppError.notFound(ErrorCode.POST_NOT_FOUND);
 
@@ -466,7 +483,7 @@ export class PinsService {
     const postRepo = AppDataSource.getRepository(Post);
 
     const post = await postRepo.findOne({
-      where: { id: postId, pinId, isDeleted: false },
+      where: { id: postId, isDeleted: false, ...(SEPARATE_POSTS_BY_PIN ? { pinId } : {}) },
     });
 
     if (!post) throw AppError.notFound(ErrorCode.POST_NOT_FOUND);
@@ -490,7 +507,7 @@ export class PinsService {
     const postRepo = AppDataSource.getRepository(Post);
 
     const post = await postRepo.findOne({
-      where: { id: postId, pinId, isDeleted: false },
+      where: { id: postId, isDeleted: false, ...(SEPARATE_POSTS_BY_PIN ? { pinId } : {}) },
     });
 
     if (!post) throw AppError.notFound(ErrorCode.POST_NOT_FOUND);
@@ -513,7 +530,7 @@ export class PinsService {
     const commentRepo = AppDataSource.getRepository(Comment);
 
     const post = await postRepo.findOne({
-      where: { id: postId, pinId, isDeleted: false },
+      where: { id: postId, isDeleted: false, ...(SEPARATE_POSTS_BY_PIN ? { pinId } : {}) },
     });
 
     if (!post) throw AppError.notFound(ErrorCode.POST_NOT_FOUND);
@@ -565,9 +582,9 @@ export class PinsService {
         title: `${commenterName}님이 댓글을 남겼습니다`,
         body: dto.content.substring(0, 100),
         data: {
-          pinId,
+          pinId: post.pinId,
           postId,
-          deepLink: `/pins/${pinId}/posts/${postId}`,
+          deepLink: `/pins/${post.pinId}/posts/${postId}`,
         },
       });
     }
@@ -672,7 +689,7 @@ export class PinsService {
     const postLikeRepo = AppDataSource.getRepository(PostLike);
 
     const post = await postRepo.findOne({
-      where: { id: postId, pinId, isDeleted: false },
+      where: { id: postId, isDeleted: false, ...(SEPARATE_POSTS_BY_PIN ? { pinId } : {}) },
     });
 
     if (!post) throw AppError.notFound(ErrorCode.POST_NOT_FOUND);
@@ -852,5 +869,139 @@ export class PinsService {
       order: { createdAt: 'DESC' },
     });
     return activities.map((a) => a.pin).filter(Boolean);
+  }
+
+  // ─────────────────────────────────────
+  // 종목 핫스팟 집계 (지도 시각화) — docs/sport-hotspot-automatch-plan.md §5.1·7
+  // ─────────────────────────────────────
+
+  /** (A) 인구 밀집 임계 — 이 이상이면 '사람 많은 핀'(DENSE). D2 절대수 기준, 운영 데이터로 튜닝. */
+  private static readonly HOTSPOT_DENSE_MIN = 5;
+
+  /**
+   * 선택 종목 기준 핀별 핫스팟 신호 (지도 마커 3단계용). 핀 직접 귀속으로 전체 핀을 한 번에 집계.
+   * - active: 대기중 매칭요청(일반+자동, status=WAITING) — (B)
+   * - autoWaiters: 자동매칭 대기자 — auto_match_targets(활성·auto_match_enabled, 진행중 매치 보유 유저 제외) 기준
+   * - population: 홈그라운드 등록(pin_activities) ∩ 해당 종목 활성 프로필 — (A), D8
+   * tier: HOT(active+auto≥1) / DENSE(인구≥임계) / FAINT(인구≥1). 신호 없는 핀은 제외.
+   */
+  async getSportHotspots(sportType: string): Promise<{
+    sport: string;
+    pins: Array<{ pinId: string; active: number; autoWaiters: number; population: number; tier: 'HOT' | 'DENSE' | 'FAINT' }>;
+  }> {
+    const activeRows = await AppDataSource.query<Array<{ pinId: string; cnt: number }>>(
+      `SELECT pin_id AS "pinId", COUNT(*)::int AS cnt
+         FROM match_requests
+        WHERE status = 'WAITING' AND expires_at > NOW()
+          AND sport_type::text = $1 AND pin_id IS NOT NULL
+        GROUP BY pin_id`,
+      [sportType],
+    );
+    const autoRows = await AppDataSource.query<Array<{ pinId: string; cnt: number }>>(
+      `SELECT amt.pin_id AS "pinId", COUNT(DISTINCT amt.user_id)::int AS cnt
+         FROM auto_match_targets amt
+         JOIN users u ON u.id = amt.user_id AND u.status = 'ACTIVE'
+         JOIN notification_settings ns ON ns.user_id = amt.user_id AND ns.auto_match_enabled = true
+        WHERE amt.sport_type::text = $1
+          AND NOT EXISTS (
+            SELECT 1 FROM matches m
+            JOIN sports_profiles msp ON (msp.id = m.requester_profile_id OR msp.id = m.opponent_profile_id)
+            WHERE msp.user_id = amt.user_id
+              AND m.status IN ('PENDING_ACCEPT', 'CHAT', 'CONFIRMED')
+          )
+        GROUP BY amt.pin_id`,
+      [sportType],
+    );
+    const popRows = await AppDataSource.query<Array<{ pinId: string; cnt: number }>>(
+      `SELECT pa.pin_id AS "pinId", COUNT(DISTINCT pa.user_id)::int AS cnt
+         FROM pin_activities pa
+         JOIN sports_profiles sp ON sp.user_id = pa.user_id
+              AND sp.is_active = true AND sp.sport_type::text = $1
+        GROUP BY pa.pin_id`,
+      [sportType],
+    );
+
+    const acc = new Map<string, { active: number; autoWaiters: number; population: number }>();
+    const bump = (pinId: string, key: 'active' | 'autoWaiters' | 'population', cnt: number) => {
+      const e = acc.get(pinId) ?? { active: 0, autoWaiters: 0, population: 0 };
+      e[key] = cnt;
+      acc.set(pinId, e);
+    };
+    for (const r of activeRows) bump(r.pinId, 'active', r.cnt);
+    for (const r of autoRows) bump(r.pinId, 'autoWaiters', r.cnt);
+    for (const r of popRows) bump(r.pinId, 'population', r.cnt);
+
+    const pins: Array<{ pinId: string; active: number; autoWaiters: number; population: number; tier: 'HOT' | 'DENSE' | 'FAINT' }> = [];
+    for (const [pinId, e] of acc) {
+      let tier: 'HOT' | 'DENSE' | 'FAINT';
+      if (e.active + e.autoWaiters >= 1) tier = 'HOT';
+      else if (e.population >= PinsService.HOTSPOT_DENSE_MIN) tier = 'DENSE';
+      else continue; // FAINT 제거 — 인구 DENSE_MIN 미만 핀은 핫스팟 강조 없이 기본 말풍선
+      pins.push({ pinId, active: e.active, autoWaiters: e.autoWaiters, population: e.population, tier });
+    }
+    return { sport: sportType, pins };
+  }
+
+  /**
+   * 핀 상세용 종목별 현황. 핀 반경 7km 합산(인접핀 정책과 일치).
+   * 신호(active/autoWaiters/population 중 하나라도 >0)가 있는 종목만, 활성도 내림차순으로 반환.
+   */
+  async getPinSportStats(pinId: string): Promise<{
+    pinId: string;
+    stats: Array<{ sportType: string; active: number; autoWaiters: number; population: number }>;
+  }> {
+    const activeRows = await AppDataSource.query<Array<{ sportType: string; cnt: number }>>(
+      `SELECT mr.sport_type::text AS "sportType", COUNT(*)::int AS cnt
+         FROM match_requests mr
+         JOIN pins mp ON mp.id = mr.pin_id
+        WHERE mr.status = 'WAITING' AND mr.expires_at > NOW()
+          AND ST_DWithin(mp.center, (SELECT center FROM pins WHERE id = $1::uuid), $2)
+        GROUP BY mr.sport_type`,
+      [pinId, MATCH_RADIUS_M],
+    );
+    const autoRows = await AppDataSource.query<Array<{ sportType: string; cnt: number }>>(
+      `SELECT amt.sport_type::text AS "sportType", COUNT(DISTINCT amt.user_id)::int AS cnt
+         FROM auto_match_targets amt
+         JOIN users u ON u.id = amt.user_id AND u.status = 'ACTIVE'
+         JOIN notification_settings ns ON ns.user_id = amt.user_id AND ns.auto_match_enabled = true
+         JOIN pins tp ON tp.id = amt.pin_id
+        WHERE ST_DWithin(tp.center, (SELECT center FROM pins WHERE id = $1::uuid), $2)
+          AND NOT EXISTS (
+            SELECT 1 FROM matches m
+            JOIN sports_profiles msp ON (msp.id = m.requester_profile_id OR msp.id = m.opponent_profile_id)
+            WHERE msp.user_id = amt.user_id
+              AND m.status IN ('PENDING_ACCEPT', 'CHAT', 'CONFIRMED')
+          )
+        GROUP BY amt.sport_type`,
+      [pinId, MATCH_RADIUS_M],
+    );
+    const popRows = await AppDataSource.query<Array<{ sportType: string; cnt: number }>>(
+      `SELECT sp.sport_type::text AS "sportType", COUNT(DISTINCT pa.user_id)::int AS cnt
+         FROM pin_activities pa
+         JOIN pins pp ON pp.id = pa.pin_id
+         JOIN sports_profiles sp ON sp.user_id = pa.user_id AND sp.is_active = true
+        WHERE ST_DWithin(pp.center, (SELECT center FROM pins WHERE id = $1::uuid), $2)
+        GROUP BY sp.sport_type`,
+      [pinId, MATCH_RADIUS_M],
+    );
+
+    const acc = new Map<string, { active: number; autoWaiters: number; population: number }>();
+    const bump = (st: string, key: 'active' | 'autoWaiters' | 'population', cnt: number) => {
+      const e = acc.get(st) ?? { active: 0, autoWaiters: 0, population: 0 };
+      e[key] = cnt;
+      acc.set(st, e);
+    };
+    for (const r of activeRows) bump(r.sportType, 'active', r.cnt);
+    for (const r of autoRows) bump(r.sportType, 'autoWaiters', r.cnt);
+    for (const r of popRows) bump(r.sportType, 'population', r.cnt);
+
+    const stats = [...acc.entries()]
+      .map(([sportType, e]) => ({ sportType, ...e }))
+      .filter((s) => s.active + s.autoWaiters + s.population > 0)
+      .sort(
+        (a, b) =>
+          b.active + b.autoWaiters - (a.active + a.autoWaiters) || b.population - a.population,
+      );
+    return { pinId, stats };
   }
 }

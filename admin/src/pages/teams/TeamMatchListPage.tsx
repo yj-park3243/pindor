@@ -130,32 +130,36 @@ export function TeamMatchListPage() {
             <Select
               placeholder="상태 필터"
               style={{ width: '100%' }}
-              allowClear
-              value={status}
+              value={status ?? ''}
               onChange={(v) => {
-                setStatus(v);
+                setStatus(v === '' ? undefined : v);
                 setPage(1);
               }}
-              options={Object.entries(TEAM_MATCH_STATUS_CONFIG).map(([value, { label }]) => ({
-                value,
-                label,
-              }))}
+              options={[
+                { value: '', label: '전체' },
+                ...Object.entries(TEAM_MATCH_STATUS_CONFIG).map(([value, { label }]) => ({
+                  value,
+                  label,
+                })),
+              ]}
             />
           </Col>
           <Col xs={12} sm={8} lg={5}>
             <Select
               placeholder="종목 필터"
               style={{ width: '100%' }}
-              allowClear
-              value={sportType}
+              value={sportType ?? ''}
               onChange={(v) => {
-                setSportType(v);
+                setSportType(v === '' ? undefined : (v as SportType));
                 setPage(1);
               }}
-              options={Object.entries(SPORT_TYPE_CONFIG).map(([value, { label }]) => ({
-                value,
-                label,
-              }))}
+              options={[
+                { value: '', label: '전체' },
+                ...Object.entries(SPORT_TYPE_CONFIG).map(([value, { label }]) => ({
+                  value,
+                  label,
+                })),
+              ]}
             />
           </Col>
         </Row>

@@ -144,27 +144,27 @@ export function VersionCheckLogsPage() {
         <Space>
           <Select
             placeholder="플랫폼"
-            allowClear
-            value={platform}
+            value={platform ?? ''}
             onChange={(v) => {
-              setPlatform(v);
+              setPlatform(v === '' ? undefined : v);
               setPage(1);
             }}
             options={[
+              { value: '', label: '전체 플랫폼' },
               { value: 'IOS', label: 'iOS' },
               { value: 'ANDROID', label: 'Android' },
             ]}
             style={{ width: 120 }}
           />
-          <Select
+          <Select<boolean | ''>
             placeholder="위치 유무"
-            allowClear
-            value={hasLocation}
+            value={hasLocation ?? ''}
             onChange={(v) => {
-              setHasLocation(v);
+              setHasLocation(v === '' ? undefined : v);
               setPage(1);
             }}
             options={[
+              { value: '', label: '위치 전체' },
               { value: true, label: '위치 있음' },
               { value: false, label: '위치 없음' },
             ]}

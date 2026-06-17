@@ -148,28 +148,32 @@ export function InquiryListPage() {
         <Row gutter={16}>
           <Col span={6}>
             <Select
-              allowClear
               placeholder="상태 필터"
               style={{ width: '100%' }}
-              value={status}
-              onChange={(v) => { setStatus(v); setPage(1); }}
-              options={(Object.keys(STATUS_CONFIG) as InquiryStatus[]).map((k) => ({
-                value: k,
-                label: STATUS_CONFIG[k].label,
-              }))}
+              value={status ?? ''}
+              onChange={(v) => { setStatus(v === '' ? undefined : (v as InquiryStatus)); setPage(1); }}
+              options={[
+                { value: '', label: '전체' },
+                ...(Object.keys(STATUS_CONFIG) as InquiryStatus[]).map((k) => ({
+                  value: k,
+                  label: STATUS_CONFIG[k].label,
+                })),
+              ]}
             />
           </Col>
           <Col span={6}>
             <Select
-              allowClear
               placeholder="카테고리 필터"
               style={{ width: '100%' }}
-              value={category}
-              onChange={(v) => { setCategory(v); setPage(1); }}
-              options={(Object.keys(CATEGORY_LABEL) as InquiryCategory[]).map((k) => ({
-                value: k,
-                label: CATEGORY_LABEL[k],
-              }))}
+              value={category ?? ''}
+              onChange={(v) => { setCategory(v === '' ? undefined : (v as InquiryCategory)); setPage(1); }}
+              options={[
+                { value: '', label: '전체' },
+                ...(Object.keys(CATEGORY_LABEL) as InquiryCategory[]).map((k) => ({
+                  value: k,
+                  label: CATEGORY_LABEL[k],
+                })),
+              ]}
             />
           </Col>
         </Row>

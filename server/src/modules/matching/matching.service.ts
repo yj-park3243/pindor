@@ -1282,6 +1282,26 @@ export class MatchingService {
         return; // 상대 미수락 → 대기
       }
 
+      // 더블부킹 방어(자동매칭 복수구독): 양측 중 누구든 이미 다른 진행 매치(CHAT/CONFIRMED)를
+      // 가지면 이 매치를 성사시키지 않는다(유저당 1건). 트랜잭션 내 확인이라 먼저 커밋된 성사를 본다.
+      // (완전한 동시-커밋 레이스는 user advisory lock 영역 — 흔한 시간차 케이스를 차단)
+      const dupActive = await manager.query(
+        `SELECT 1 FROM matches m2
+           JOIN sports_profiles sp
+             ON (sp.id = m2.requester_profile_id OR sp.id = m2.opponent_profile_id)
+          WHERE m2.id <> $1::uuid
+            AND m2.status IN ('CHAT', 'CONFIRMED')
+            AND sp.user_id IN (
+              SELECT user_id FROM sports_profiles WHERE id IN ($2::uuid, $3::uuid)
+            )
+          LIMIT 1`,
+        [matchId, (lockedMatch as any).requesterProfileId, (lockedMatch as any).opponentProfileId],
+      );
+      if (dupActive.length > 0) {
+        matchInvalid = true;
+        return;
+      }
+
       bothAccepted = true;
         // ChatRoom 생성
         const chatRoom = manager.create(ChatRoom, { roomType: 'MATCH' as any });

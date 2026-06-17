@@ -278,22 +278,24 @@ export function PinListPage() {
             <Select
               placeholder="레벨"
               style={{ width: '100%' }}
-              allowClear
-              value={level}
-              onChange={(v) => { setLevel(v); setPage(1); }}
-              options={Object.entries(PIN_LEVEL_CONFIG).map(([value, { label }]) => ({
-                value, label,
-              }))}
+              value={level ?? ''}
+              onChange={(v) => { setLevel(v === '' ? undefined : (v as PinLevel)); setPage(1); }}
+              options={[
+                { value: '', label: '전체' },
+                ...Object.entries(PIN_LEVEL_CONFIG).map(([value, { label }]) => ({
+                  value, label,
+                })),
+              ]}
             />
           </Col>
           <Col xs={12} sm={6} lg={4}>
-            <Select
+            <Select<boolean | ''>
               placeholder="활성 상태"
               style={{ width: '100%' }}
-              allowClear
-              value={isActive}
-              onChange={(v) => { setIsActiveFilter(v); setPage(1); }}
+              value={isActive ?? ''}
+              onChange={(v) => { setIsActiveFilter(v === '' ? undefined : v); setPage(1); }}
               options={[
+                { value: '', label: '전체' },
                 { value: true, label: '활성' },
                 { value: false, label: '비활성' },
               ]}

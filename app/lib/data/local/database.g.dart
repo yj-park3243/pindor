@@ -356,6 +356,12 @@ class $PinsTable extends Pins with TableInfo<$PinsTable, Pin> {
   late final GeneratedColumn<DateTime> cachedAt = GeneratedColumn<DateTime>(
       'cached_at', aliasedName, false,
       type: DriftSqlType.dateTime, requiredDuringInsert: true);
+  static const VerificationMeta _allowedSportsMeta =
+      const VerificationMeta('allowedSports');
+  @override
+  late final GeneratedColumn<String> allowedSports = GeneratedColumn<String>(
+      'allowed_sports', aliasedName, true,
+      type: DriftSqlType.string, requiredDuringInsert: false);
   @override
   List<GeneratedColumn> get $columns => [
         id,
@@ -369,7 +375,8 @@ class $PinsTable extends Pins with TableInfo<$PinsTable, Pin> {
         userCount,
         activeMatchRequests,
         createdAt,
-        cachedAt
+        cachedAt,
+        allowedSports
       ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -450,6 +457,12 @@ class $PinsTable extends Pins with TableInfo<$PinsTable, Pin> {
     } else if (isInserting) {
       context.missing(_cachedAtMeta);
     }
+    if (data.containsKey('allowed_sports')) {
+      context.handle(
+          _allowedSportsMeta,
+          allowedSports.isAcceptableOrUnknown(
+              data['allowed_sports']!, _allowedSportsMeta));
+    }
     return context;
   }
 
@@ -483,6 +496,8 @@ class $PinsTable extends Pins with TableInfo<$PinsTable, Pin> {
           .read(DriftSqlType.dateTime, data['${effectivePrefix}created_at'])!,
       cachedAt: attachedDatabase.typeMapping
           .read(DriftSqlType.dateTime, data['${effectivePrefix}cached_at'])!,
+      allowedSports: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}allowed_sports']),
     );
   }
 
@@ -505,6 +520,9 @@ class Pin extends DataClass implements Insertable<Pin> {
   final int? activeMatchRequests;
   final DateTime createdAt;
   final DateTime cachedAt;
+
+  /// 허용 종목 목록 (JSON 직렬화된 List<String>, null = 전종목 허용)
+  final String? allowedSports;
   const Pin(
       {required this.id,
       required this.name,
@@ -517,7 +535,8 @@ class Pin extends DataClass implements Insertable<Pin> {
       required this.userCount,
       this.activeMatchRequests,
       required this.createdAt,
-      required this.cachedAt});
+      required this.cachedAt,
+      this.allowedSports});
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
@@ -539,6 +558,9 @@ class Pin extends DataClass implements Insertable<Pin> {
     }
     map['created_at'] = Variable<DateTime>(createdAt);
     map['cached_at'] = Variable<DateTime>(cachedAt);
+    if (!nullToAbsent || allowedSports != null) {
+      map['allowed_sports'] = Variable<String>(allowedSports);
+    }
     return map;
   }
 
@@ -560,6 +582,9 @@ class Pin extends DataClass implements Insertable<Pin> {
           : Value(activeMatchRequests),
       createdAt: Value(createdAt),
       cachedAt: Value(cachedAt),
+      allowedSports: allowedSports == null && nullToAbsent
+          ? const Value.absent()
+          : Value(allowedSports),
     );
   }
 
@@ -580,6 +605,7 @@ class Pin extends DataClass implements Insertable<Pin> {
           serializer.fromJson<int?>(json['activeMatchRequests']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
       cachedAt: serializer.fromJson<DateTime>(json['cachedAt']),
+      allowedSports: serializer.fromJson<String?>(json['allowedSports']),
     );
   }
   @override
@@ -598,6 +624,7 @@ class Pin extends DataClass implements Insertable<Pin> {
       'activeMatchRequests': serializer.toJson<int?>(activeMatchRequests),
       'createdAt': serializer.toJson<DateTime>(createdAt),
       'cachedAt': serializer.toJson<DateTime>(cachedAt),
+      'allowedSports': serializer.toJson<String?>(allowedSports),
     };
   }
 
@@ -613,7 +640,8 @@ class Pin extends DataClass implements Insertable<Pin> {
           int? userCount,
           Value<int?> activeMatchRequests = const Value.absent(),
           DateTime? createdAt,
-          DateTime? cachedAt}) =>
+          DateTime? cachedAt,
+          Value<String?> allowedSports = const Value.absent()}) =>
       Pin(
         id: id ?? this.id,
         name: name ?? this.name,
@@ -629,6 +657,8 @@ class Pin extends DataClass implements Insertable<Pin> {
             : this.activeMatchRequests,
         createdAt: createdAt ?? this.createdAt,
         cachedAt: cachedAt ?? this.cachedAt,
+        allowedSports:
+            allowedSports.present ? allowedSports.value : this.allowedSports,
       );
   Pin copyWithCompanion(PinsCompanion data) {
     return Pin(
@@ -651,6 +681,9 @@ class Pin extends DataClass implements Insertable<Pin> {
           : this.activeMatchRequests,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
       cachedAt: data.cachedAt.present ? data.cachedAt.value : this.cachedAt,
+      allowedSports: data.allowedSports.present
+          ? data.allowedSports.value
+          : this.allowedSports,
     );
   }
 
@@ -668,7 +701,8 @@ class Pin extends DataClass implements Insertable<Pin> {
           ..write('userCount: $userCount, ')
           ..write('activeMatchRequests: $activeMatchRequests, ')
           ..write('createdAt: $createdAt, ')
-          ..write('cachedAt: $cachedAt')
+          ..write('cachedAt: $cachedAt, ')
+          ..write('allowedSports: $allowedSports')
           ..write(')'))
         .toString();
   }
@@ -686,7 +720,8 @@ class Pin extends DataClass implements Insertable<Pin> {
       userCount,
       activeMatchRequests,
       createdAt,
-      cachedAt);
+      cachedAt,
+      allowedSports);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -702,7 +737,8 @@ class Pin extends DataClass implements Insertable<Pin> {
           other.userCount == this.userCount &&
           other.activeMatchRequests == this.activeMatchRequests &&
           other.createdAt == this.createdAt &&
-          other.cachedAt == this.cachedAt);
+          other.cachedAt == this.cachedAt &&
+          other.allowedSports == this.allowedSports);
 }
 
 class PinsCompanion extends UpdateCompanion<Pin> {
@@ -718,6 +754,7 @@ class PinsCompanion extends UpdateCompanion<Pin> {
   final Value<int?> activeMatchRequests;
   final Value<DateTime> createdAt;
   final Value<DateTime> cachedAt;
+  final Value<String?> allowedSports;
   final Value<int> rowid;
   const PinsCompanion({
     this.id = const Value.absent(),
@@ -732,6 +769,7 @@ class PinsCompanion extends UpdateCompanion<Pin> {
     this.activeMatchRequests = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.cachedAt = const Value.absent(),
+    this.allowedSports = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   PinsCompanion.insert({
@@ -747,6 +785,7 @@ class PinsCompanion extends UpdateCompanion<Pin> {
     this.activeMatchRequests = const Value.absent(),
     required DateTime createdAt,
     required DateTime cachedAt,
+    this.allowedSports = const Value.absent(),
     this.rowid = const Value.absent(),
   })  : id = Value(id),
         name = Value(name),
@@ -768,6 +807,7 @@ class PinsCompanion extends UpdateCompanion<Pin> {
     Expression<int>? activeMatchRequests,
     Expression<DateTime>? createdAt,
     Expression<DateTime>? cachedAt,
+    Expression<String>? allowedSports,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -784,6 +824,7 @@ class PinsCompanion extends UpdateCompanion<Pin> {
         'active_match_requests': activeMatchRequests,
       if (createdAt != null) 'created_at': createdAt,
       if (cachedAt != null) 'cached_at': cachedAt,
+      if (allowedSports != null) 'allowed_sports': allowedSports,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -801,6 +842,7 @@ class PinsCompanion extends UpdateCompanion<Pin> {
       Value<int?>? activeMatchRequests,
       Value<DateTime>? createdAt,
       Value<DateTime>? cachedAt,
+      Value<String?>? allowedSports,
       Value<int>? rowid}) {
     return PinsCompanion(
       id: id ?? this.id,
@@ -815,6 +857,7 @@ class PinsCompanion extends UpdateCompanion<Pin> {
       activeMatchRequests: activeMatchRequests ?? this.activeMatchRequests,
       createdAt: createdAt ?? this.createdAt,
       cachedAt: cachedAt ?? this.cachedAt,
+      allowedSports: allowedSports ?? this.allowedSports,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -858,6 +901,9 @@ class PinsCompanion extends UpdateCompanion<Pin> {
     if (cachedAt.present) {
       map['cached_at'] = Variable<DateTime>(cachedAt.value);
     }
+    if (allowedSports.present) {
+      map['allowed_sports'] = Variable<String>(allowedSports.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -879,6 +925,7 @@ class PinsCompanion extends UpdateCompanion<Pin> {
           ..write('activeMatchRequests: $activeMatchRequests, ')
           ..write('createdAt: $createdAt, ')
           ..write('cachedAt: $cachedAt, ')
+          ..write('allowedSports: $allowedSports, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -3722,6 +3769,7 @@ typedef $$PinsTableCreateCompanionBuilder = PinsCompanion Function({
   Value<int?> activeMatchRequests,
   required DateTime createdAt,
   required DateTime cachedAt,
+  Value<String?> allowedSports,
   Value<int> rowid,
 });
 typedef $$PinsTableUpdateCompanionBuilder = PinsCompanion Function({
@@ -3737,6 +3785,7 @@ typedef $$PinsTableUpdateCompanionBuilder = PinsCompanion Function({
   Value<int?> activeMatchRequests,
   Value<DateTime> createdAt,
   Value<DateTime> cachedAt,
+  Value<String?> allowedSports,
   Value<int> rowid,
 });
 
@@ -3786,6 +3835,9 @@ class $$PinsTableFilterComposer extends Composer<_$AppDatabase, $PinsTable> {
 
   ColumnFilters<DateTime> get cachedAt => $composableBuilder(
       column: $table.cachedAt, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get allowedSports => $composableBuilder(
+      column: $table.allowedSports, builder: (column) => ColumnFilters(column));
 }
 
 class $$PinsTableOrderingComposer extends Composer<_$AppDatabase, $PinsTable> {
@@ -3834,6 +3886,10 @@ class $$PinsTableOrderingComposer extends Composer<_$AppDatabase, $PinsTable> {
 
   ColumnOrderings<DateTime> get cachedAt => $composableBuilder(
       column: $table.cachedAt, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get allowedSports => $composableBuilder(
+      column: $table.allowedSports,
+      builder: (column) => ColumnOrderings(column));
 }
 
 class $$PinsTableAnnotationComposer
@@ -3880,6 +3936,9 @@ class $$PinsTableAnnotationComposer
 
   GeneratedColumn<DateTime> get cachedAt =>
       $composableBuilder(column: $table.cachedAt, builder: (column) => column);
+
+  GeneratedColumn<String> get allowedSports => $composableBuilder(
+      column: $table.allowedSports, builder: (column) => column);
 }
 
 class $$PinsTableTableManager extends RootTableManager<
@@ -3917,6 +3976,7 @@ class $$PinsTableTableManager extends RootTableManager<
             Value<int?> activeMatchRequests = const Value.absent(),
             Value<DateTime> createdAt = const Value.absent(),
             Value<DateTime> cachedAt = const Value.absent(),
+            Value<String?> allowedSports = const Value.absent(),
             Value<int> rowid = const Value.absent(),
           }) =>
               PinsCompanion(
@@ -3932,6 +3992,7 @@ class $$PinsTableTableManager extends RootTableManager<
             activeMatchRequests: activeMatchRequests,
             createdAt: createdAt,
             cachedAt: cachedAt,
+            allowedSports: allowedSports,
             rowid: rowid,
           ),
           createCompanionCallback: ({
@@ -3947,6 +4008,7 @@ class $$PinsTableTableManager extends RootTableManager<
             Value<int?> activeMatchRequests = const Value.absent(),
             required DateTime createdAt,
             required DateTime cachedAt,
+            Value<String?> allowedSports = const Value.absent(),
             Value<int> rowid = const Value.absent(),
           }) =>
               PinsCompanion.insert(
@@ -3962,6 +4024,7 @@ class $$PinsTableTableManager extends RootTableManager<
             activeMatchRequests: activeMatchRequests,
             createdAt: createdAt,
             cachedAt: cachedAt,
+            allowedSports: allowedSports,
             rowid: rowid,
           ),
           withReferenceMapper: (p0) => p0

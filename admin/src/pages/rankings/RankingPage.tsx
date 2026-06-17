@@ -241,39 +241,45 @@ export function RankingPage() {
                       <Select
                         placeholder="핀 선택"
                         style={{ width: '100%' }}
-                        allowClear
-                        value={pinId}
-                        onChange={(v) => { setPinId(v); setPage(1); }}
+                        value={pinId ?? ''}
+                        onChange={(v) => { setPinId(v === '' ? undefined : v); setPage(1); }}
                         showSearch
                         optionFilterProp="label"
-                        options={pins?.items?.map((p) => ({
-                          value: p.id,
-                          label: p.name,
-                        })) || []}
+                        options={[
+                          { value: '', label: '전체 핀' },
+                          ...(pins?.items?.map((p) => ({
+                            value: p.id,
+                            label: p.name,
+                          })) || []),
+                        ]}
                       />
                     </Col>
                     <Col xs={12} sm={6} lg={4}>
                       <Select
                         placeholder="종목"
                         style={{ width: '100%' }}
-                        allowClear
-                        value={sportType}
-                        onChange={(v) => { setSportType(v); setPage(1); }}
-                        options={Object.entries(SPORT_TYPE_CONFIG).map(([value, { label }]) => ({
-                          value, label,
-                        }))}
+                        value={sportType ?? ''}
+                        onChange={(v) => { setSportType(v === '' ? undefined : (v as SportType)); setPage(1); }}
+                        options={[
+                          { value: '', label: '전체' },
+                          ...Object.entries(SPORT_TYPE_CONFIG).map(([value, { label }]) => ({
+                            value, label,
+                          })),
+                        ]}
                       />
                     </Col>
                     <Col xs={12} sm={6} lg={4}>
                       <Select
                         placeholder="티어"
                         style={{ width: '100%' }}
-                        allowClear
-                        value={tier}
-                        onChange={(v) => { setTier(v); setPage(1); }}
-                        options={Object.entries(TIER_CONFIG).map(([value, { label }]) => ({
-                          value, label,
-                        }))}
+                        value={tier ?? ''}
+                        onChange={(v) => { setTier(v === '' ? undefined : (v as Tier)); setPage(1); }}
+                        options={[
+                          { value: '', label: '전체' },
+                          ...Object.entries(TIER_CONFIG).map(([value, { label }]) => ({
+                            value, label,
+                          })),
+                        ]}
                       />
                     </Col>
                   </Row>

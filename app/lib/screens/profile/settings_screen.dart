@@ -127,7 +127,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               icon: Icons.bolt_outlined,
               iconColor: const Color(0xFF7C4DFF),
               title: '매칭 제안 설정',
-              onTap: () => context.push(AppRoutes.autoMatchSchedule),
+              onTap: () => context.push(AppRoutes.autoMatchSettings),
             ),
           ]),
 

@@ -34,6 +34,14 @@ async function sleepUntilTarget(): Promise<void> {
   }
   const delay = TARGET_UTC.getTime() - Date.now();
   if (delay <= 0) {
+    // TARGET 이 1시간 이상 지났으면 = pm2 재기동 등으로 실수로 다시 뜬 stale 프로세스.
+    // 옛 캠페인을 통째로 재발송하는 사고를 막기 위해 발송하지 않고 종료. (PUSH_SEND_NOW=1 로 우회)
+    if (-delay > 60 * 60 * 1000) {
+      console.warn(
+        `[ColdStart] target ${TARGET_UTC.toISOString()} passed ${(-delay / 3600000).toFixed(1)}h ago — aborting to avoid stale resend (PUSH_SEND_NOW=1 로 우회 가능)`,
+      );
+      process.exit(0);
+    }
     console.warn(
       `[ColdStart] target ${TARGET_UTC.toISOString()} already passed (delta=${(-delay / 1000).toFixed(0)}s) — sending immediately`,
     );
@@ -49,9 +57,20 @@ async function fetchActiveTokens(): Promise<DeviceToken[]> {
   if (!AppDataSource.isInitialized) await AppDataSource.initialize();
   const tokens = await AppDataSource.getRepository(DeviceToken).find({
     where: { isActive: true },
+    order: { updatedAt: 'DESC' },
   });
-  console.info(`[ColdStart] active device tokens: ${tokens.length}`);
-  return tokens;
+  // 한 유저가 재설치/기기변경/테스트로 active 토큰을 여러 개 가지면 같은 사람에게 중복 발송됨.
+  // → user_id별 가장 최근(updatedAt DESC) 토큰 1개만 남겨 1인 1회 수신 보장.
+  const seen = new Set<string>();
+  const unique = tokens.filter((t) => {
+    if (seen.has(t.userId)) return false;
+    seen.add(t.userId);
+    return true;
+  });
+  console.info(
+    `[ColdStart] active tokens: ${tokens.length} → unique users: ${unique.length}`,
+  );
+  return unique;
 }
 
 async function sendChunk(

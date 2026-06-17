@@ -15,6 +15,7 @@ import {
   MatchRequestStatus,
   AutoMatchState,
   AutoMatchOfferStatus,
+  SportType,
 } from '../../entities/index.js';
 import type { INotificationService } from '../../shared/types/index.js';
 
@@ -189,38 +190,43 @@ export class AutoMatchService {
   }
 
   private async _runPairing(): Promise<void> {
+    // 복수구독: auto_match_targets(유저×핀×종목, ≤9) 기준으로 대기자를 모은다.
+    // 같은 (user,sport)를 여러 핀으로 구독하면 핀별로 여러 행이 나오지만,
+    // 페어 루프의 usedUsers 가 한 사이클당 유저 1페어를 보장한다.
+    // 진행가드(D7): sports_profile(종목) 단위가 아니라 user 단위 —
+    // 어떤 종목이든 진행 중 매칭이 1건이라도 있으면 그 유저의 모든 조합을 제외한다.
     const waiters = await this.dataSource.query<PairWaiter[]>(
       `SELECT
         sp.id AS "sportsProfileId",
-        sp.user_id AS "userId",
+        amt.user_id AS "userId",
         COALESCE(sp.current_score, 1000) AS "currentScore",
-        u.favorite_pin_id AS "pinId",
-        ST_Y(fp.center::geometry) AS "pinLat",
-        ST_X(fp.center::geometry) AS "pinLng",
-        sp.sport_type AS "sportType",
+        amt.pin_id AS "pinId",
+        ST_Y(tp.center::geometry) AS "pinLat",
+        ST_X(tp.center::geometry) AS "pinLng",
+        amt.sport_type::text AS "sportType",
         u.nickname,
         ns.auto_match_schedule AS "autoMatchSchedule"
-      FROM notification_settings ns
-      JOIN users u ON u.id = ns.user_id
-      JOIN sports_profiles sp ON sp.user_id = u.id AND sp.is_active = true
-        AND sp.sport_type::text = u.preferred_sport_type
-      JOIN pins fp ON fp.id = u.favorite_pin_id
-      WHERE ns.auto_match_enabled = true
-        AND u.preferred_sport_type IS NOT NULL
-        AND u.status = 'ACTIVE'
-        AND u.favorite_pin_id IS NOT NULL
+      FROM auto_match_targets amt
+      JOIN users u ON u.id = amt.user_id
+      JOIN notification_settings ns ON ns.user_id = amt.user_id AND ns.auto_match_enabled = true
+      JOIN sports_profiles sp ON sp.user_id = amt.user_id
+        AND sp.sport_type = amt.sport_type AND sp.is_active = true
+      JOIN pins tp ON tp.id = amt.pin_id
+      WHERE u.status = 'ACTIVE'
         AND EXISTS (
           SELECT 1 FROM device_tokens dt
           WHERE dt.user_id = u.id AND dt.is_active = true
         )
         AND NOT EXISTS (
           SELECT 1 FROM matches m
-          WHERE (m.requester_profile_id = sp.id OR m.opponent_profile_id = sp.id)
+          JOIN sports_profiles msp
+            ON (msp.id = m.requester_profile_id OR msp.id = m.opponent_profile_id)
+          WHERE msp.user_id = amt.user_id
             AND m.status IN ('PENDING_ACCEPT', 'CHAT', 'CONFIRMED')
         )
         AND NOT EXISTS (
           SELECT 1 FROM match_requests mr
-          WHERE mr.requester_id = u.id AND mr.is_auto = true
+          WHERE mr.requester_id = amt.user_id AND mr.is_auto = true
             AND mr.status = 'WAITING'
         )
         AND (
@@ -231,7 +237,7 @@ export class AutoMatchService {
               AND o.offered_at >= (date_trunc('day', (NOW() AT TIME ZONE 'Asia/Seoul')) AT TIME ZONE 'Asia/Seoul')
           ) < ns.auto_match_daily_limit
         )
-      ORDER BY u.favorite_pin_id, sp.sport_type, COALESCE(sp.current_score, 1000)`,
+      ORDER BY amt.pin_id, amt.sport_type, COALESCE(sp.current_score, 1000)`,
     );
 
     if (waiters.length < 2) return;
@@ -473,13 +479,13 @@ export class AutoMatchService {
   // ─────────────────────────────────────
   async onCandidateBecameAvailable(userId: string): Promise<void> {
     const rows = await this.dataSource.query<Array<{ requestId: string }>>(
-      `SELECT mr.id AS "requestId"
+      `SELECT DISTINCT mr.id AS "requestId"
        FROM match_requests mr
-       JOIN users bu ON bu.id = $1::uuid
+       JOIN auto_match_targets bamt ON bamt.user_id = $1::uuid AND bamt.sport_type = mr.sport_type
        JOIN sports_profiles bsp
-         ON bsp.user_id = bu.id AND bsp.sport_type = mr.sport_type AND bsp.is_active = true
+         ON bsp.user_id = $1::uuid AND bsp.sport_type = mr.sport_type AND bsp.is_active = true
        JOIN pins mp ON mp.id = mr.pin_id
-       JOIN pins bfp ON bfp.id = bu.favorite_pin_id
+       JOIN pins bfp ON bfp.id = bamt.pin_id
        WHERE mr.is_auto = true
          AND mr.status = 'WAITING'
          AND mr.auto_state = 'SEARCHING'
@@ -491,6 +497,13 @@ export class AutoMatchService {
          AND NOT EXISTS (
            SELECT 1 FROM auto_match_offers o
            WHERE o.request_id = mr.id AND o.candidate_profile_id = bsp.id
+         )
+         AND NOT EXISTS (
+           SELECT 1 FROM matches rm2
+           JOIN sports_profiles rmsp
+             ON (rmsp.id = rm2.requester_profile_id OR rmsp.id = rm2.opponent_profile_id)
+           WHERE rmsp.user_id = mr.requester_id
+             AND rm2.status IN ('PENDING_ACCEPT', 'CHAT', 'CONFIRMED')
          )`,
       [userId, MATCH_RADIUS_M],
     );
@@ -505,13 +518,13 @@ export class AutoMatchService {
     // [일반 요청 재타진] A가 먼저 일반 매칭을 신청(당시 후보 없음)한 뒤 B가 제안대기를 켜면,
     // A의 WAITING 일반 요청을 B(후보)에게 제안한다. (방향: 요청 먼저 → 후보 나중)
     const regularRows = await this.dataSource.query<Array<{ requestId: string }>>(
-      `SELECT mr.id AS "requestId"
+      `SELECT DISTINCT mr.id AS "requestId", mr.created_at AS "createdAt"
        FROM match_requests mr
-       JOIN users bu ON bu.id = $1::uuid
+       JOIN auto_match_targets bamt ON bamt.user_id = $1::uuid AND bamt.sport_type = mr.sport_type
        JOIN sports_profiles bsp
-         ON bsp.user_id = bu.id AND bsp.sport_type = mr.sport_type AND bsp.is_active = true
+         ON bsp.user_id = $1::uuid AND bsp.sport_type = mr.sport_type AND bsp.is_active = true
        JOIN pins mp ON mp.id = mr.pin_id
-       JOIN pins bfp ON bfp.id = bu.favorite_pin_id
+       JOIN pins bfp ON bfp.id = bamt.pin_id
        WHERE COALESCE(mr.is_auto, false) = false
          AND mr.status = 'WAITING'
          AND (mr.auto_state IS NULL OR mr.auto_state NOT IN ('OFFERING', 'REQUESTER_CONFIRM'))
@@ -524,6 +537,13 @@ export class AutoMatchService {
            SELECT 1 FROM auto_match_offers o
            WHERE o.request_id = mr.id AND o.candidate_profile_id = bsp.id
          )
+         AND NOT EXISTS (
+           SELECT 1 FROM matches rm2
+           JOIN sports_profiles rmsp
+             ON (rmsp.id = rm2.requester_profile_id OR rmsp.id = rm2.opponent_profile_id)
+           WHERE rmsp.user_id = mr.requester_id
+             AND rm2.status IN ('PENDING_ACCEPT', 'CHAT', 'CONFIRMED')
+         )
        ORDER BY mr.created_at ASC`,
       [userId, MATCH_RADIUS_M],
     );
@@ -534,63 +554,69 @@ export class AutoMatchService {
 
   private async pickCandidate(request: MatchRequest): Promise<CandidateRow | null> {
     const rows = await this.dataSource.query<CandidateRow[]>(
-      `SELECT
-        sp.id AS "sportsProfileId",
-        sp.user_id AS "userId",
-        sp.current_score AS "currentScore",
-        u.nickname,
-        u.gender,
-        u.birth_date AS "birthDate",
-        u.favorite_pin_id AS "pinId",
-        ns.auto_match_schedule AS "autoMatchSchedule"
-      FROM notification_settings ns
-      JOIN users u ON u.id = ns.user_id
-      JOIN sports_profiles sp
-        ON sp.user_id = u.id
-       AND sp.sport_type = $2::"SportType"
-       AND sp.is_active = true
-       AND sp.sport_type::text = u.preferred_sport_type
-      JOIN pins cfp ON cfp.id = u.favorite_pin_id
-      JOIN pins rp ON rp.id = $1::uuid
-      WHERE ns.auto_match_enabled = true
-        AND ST_DWithin(cfp.center, rp.center, $10)
-        AND u.id != $3::uuid
-        AND u.status = 'ACTIVE'
-        AND EXISTS (
-          SELECT 1 FROM device_tokens dt
-          WHERE dt.user_id = u.id AND dt.is_active = true
-        )
-        AND sp.current_score >= $4
-        AND sp.current_score <= $5
-        AND NOT EXISTS (
-          SELECT 1 FROM user_blocks ub
-          WHERE (ub.blocker_id = $3::uuid AND ub.blocked_id = u.id)
-             OR (ub.blocker_id = u.id AND ub.blocked_id = $3::uuid)
-        )
-        AND NOT EXISTS (
-          SELECT 1 FROM auto_match_offers o
-          WHERE o.request_id = $6::uuid AND o.candidate_profile_id = sp.id
-        )
-        AND NOT EXISTS (
-          SELECT 1 FROM matches m
-          WHERE (m.requester_profile_id = sp.id OR m.opponent_profile_id = sp.id)
-            AND m.status IN ('PENDING_ACCEPT', 'CHAT', 'CONFIRMED')
-        )
-        AND NOT EXISTS (
-          SELECT 1 FROM matches rm
-          WHERE rm.created_at > NOW() - INTERVAL '24 hours'
-            AND rm.status IN ('CHAT', 'CONFIRMED', 'COMPLETED')
-            AND (
-              (rm.requester_profile_id = $9::uuid AND rm.opponent_profile_id = sp.id)
-              OR (rm.opponent_profile_id = $9::uuid AND rm.requester_profile_id = sp.id)
-            )
-        )
-        AND (
-          SELECT COUNT(*) FROM auto_match_offers o2
-          WHERE o2.candidate_profile_id = sp.id
-            AND o2.offered_at > NOW() - INTERVAL '1 day'
-        ) < $7
-      ORDER BY ABS(sp.current_score - $8) ASC, ST_Distance(cfp.center, rp.center) ASC
+      `SELECT * FROM (
+        SELECT DISTINCT ON (sp.id)
+          sp.id AS "sportsProfileId",
+          sp.user_id AS "userId",
+          sp.current_score AS "currentScore",
+          u.nickname,
+          u.gender,
+          u.birth_date AS "birthDate",
+          amt.pin_id AS "pinId",
+          ns.auto_match_schedule AS "autoMatchSchedule",
+          ST_Distance(cfp.center, rp.center) AS "dist"
+        FROM auto_match_targets amt
+        JOIN users u ON u.id = amt.user_id
+        JOIN notification_settings ns ON ns.user_id = u.id AND ns.auto_match_enabled = true
+        JOIN sports_profiles sp
+          ON sp.user_id = u.id
+         AND sp.sport_type = amt.sport_type
+         AND sp.is_active = true
+        JOIN pins cfp ON cfp.id = amt.pin_id
+        JOIN pins rp ON rp.id = $1::uuid
+        WHERE amt.sport_type = $2::"SportType"
+          AND ST_DWithin(cfp.center, rp.center, $10)
+          AND u.id != $3::uuid
+          AND u.status = 'ACTIVE'
+          AND EXISTS (
+            SELECT 1 FROM device_tokens dt
+            WHERE dt.user_id = u.id AND dt.is_active = true
+          )
+          AND sp.current_score >= $4
+          AND sp.current_score <= $5
+          AND NOT EXISTS (
+            SELECT 1 FROM user_blocks ub
+            WHERE (ub.blocker_id = $3::uuid AND ub.blocked_id = u.id)
+               OR (ub.blocker_id = u.id AND ub.blocked_id = $3::uuid)
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM auto_match_offers o
+            WHERE o.request_id = $6::uuid AND o.candidate_profile_id = sp.id
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM matches m
+            JOIN sports_profiles msp
+              ON (msp.id = m.requester_profile_id OR msp.id = m.opponent_profile_id)
+            WHERE msp.user_id = u.id
+              AND m.status IN ('PENDING_ACCEPT', 'CHAT', 'CONFIRMED')
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM matches rm
+            WHERE rm.created_at > NOW() - INTERVAL '24 hours'
+              AND rm.status IN ('CHAT', 'CONFIRMED', 'COMPLETED')
+              AND (
+                (rm.requester_profile_id = $9::uuid AND rm.opponent_profile_id = sp.id)
+                OR (rm.opponent_profile_id = $9::uuid AND rm.requester_profile_id = sp.id)
+              )
+          )
+          AND (
+            SELECT COUNT(*) FROM auto_match_offers o2
+            WHERE o2.candidate_profile_id = sp.id
+              AND o2.offered_at > NOW() - INTERVAL '1 day'
+          ) < $7
+        ORDER BY sp.id, ST_Distance(cfp.center, rp.center) ASC
+      ) cand
+      ORDER BY ABS(cand."currentScore" - $8) ASC, cand."dist" ASC
       LIMIT 30`,
       [
         request.pinId,
@@ -923,6 +949,23 @@ export class AutoMatchService {
     );
     if ((upd.affected ?? 0) === 0) {
       console.warn(`[AutoMatch] onConfirmed: 요청이 WAITING 아님 — 성사 마감 skip (matchId=${matchId})`);
+      return;
+    }
+
+    // D6: 성사된 양쪽 유저가 다른 종목/핀으로 동시에 받았던 진행중 offer 를 철회한다.
+    // 여러 조합을 켠 유저가 동시에 여러 제안을 받아도, 하나 성사되면 나머지를 무효화해
+    // 유저당 진행 1건(D7)을 지킨다. docs/sport-hotspot-automatch-plan.md §5.4.
+    const confirmed = await this.matchRepo.findOne({ where: { id: matchId } });
+    if (confirmed) {
+      const parties = await this.dataSource.query<Array<{ userId: string }>>(
+        `SELECT DISTINCT user_id AS "userId" FROM sports_profiles WHERE id = ANY($1::uuid[])`,
+        [[confirmed.requesterProfileId, confirmed.opponentProfileId]],
+      );
+      for (const { userId } of parties) {
+        await this.voidOtherInFlightOffers(userId, matchId).catch((e) =>
+          console.error('[AutoMatch] voidOtherInFlightOffers failed:', e?.message ?? e),
+        );
+      }
     }
   }
 
@@ -1091,6 +1134,67 @@ export class AutoMatchService {
     });
   }
 
+  // D6: userId 가 방금 다른 매치(exceptMatchId)로 성사됐을 때, 그가 당사자인 다른 진행중
+  // 자동매칭 offer(OFFERED/B_ACCEPTED) + Match(PENDING_ACCEPT)를 철회한다.
+  // 여러 종목 동시 제안 중 하나 수락 시 나머지를 자동 취소 → 유저당 1건 보장.
+  private async voidOtherInFlightOffers(userId: string, exceptMatchId: string): Promise<void> {
+    const rows = await this.dataSource.query<
+      Array<{ offerId: string; matchId: string; requestId: string }>
+    >(
+      `SELECT o.id AS "offerId", o.match_id AS "matchId", o.request_id AS "requestId"
+       FROM auto_match_offers o
+       JOIN matches m ON m.id = o.match_id
+       JOIN sports_profiles sp
+         ON (sp.id = m.requester_profile_id OR sp.id = m.opponent_profile_id)
+       WHERE sp.user_id = $1::uuid
+         AND o.match_id != $2::uuid
+         AND o.status IN ('OFFERED', 'B_ACCEPTED')
+         AND m.status = 'PENDING_ACCEPT'`,
+      [userId, exceptMatchId],
+    );
+    for (const row of rows) {
+      // Match 취소(PENDING_ACCEPT 조건부) — 이미 성사(CHAT)된 매치는 건드리지 않는다.
+      const res = await this.matchRepo.update(
+        { id: row.matchId, status: 'PENDING_ACCEPT' as any },
+        { status: 'CANCELLED' as any },
+      );
+      if ((res.affected ?? 0) === 0) continue;
+      await this.matchAcceptanceRepo.update(
+        { matchId: row.matchId },
+        { accepted: false, respondedAt: new Date() } as any,
+      );
+      await this.offerRepo.update(row.offerId, {
+        status: AutoMatchOfferStatus.VOIDED,
+        respondedAt: new Date(),
+      });
+      // 1회성 자동매칭 요청 종결 (WAITING 일 때만)
+      await this.matchRequestRepo.update(
+        { id: row.requestId, status: MatchRequestStatus.WAITING },
+        { status: MatchRequestStatus.CANCELLED, autoState: AutoMatchState.EXPIRED },
+      );
+      // 무효화된 제안의 상대(헛걸음한 쪽)에게 취소 안내
+      const others = await this.dataSource.query<Array<{ userId: string }>>(
+        `SELECT DISTINCT sp.user_id AS "userId"
+         FROM matches m
+         JOIN sports_profiles sp
+           ON (sp.id = m.requester_profile_id OR sp.id = m.opponent_profile_id)
+         WHERE m.id = $1::uuid AND sp.user_id != $2::uuid`,
+        [row.matchId, userId],
+      );
+      for (const o of others) {
+        if (this.notificationService) {
+          await this.notificationService.send({
+            userId: o.userId,
+            type: 'MATCH_CANCELLED',
+            title: '매칭이 취소되었어요',
+            body: '상대가 다른 매칭을 먼저 성사시켜 이 제안은 취소되었습니다.',
+            data: { deepLink: '/home' },
+          });
+        }
+      }
+    }
+  }
+
   // ─────────────────────────────────────
   // 요청 만료 — 후보 소진 또는 TTL 경과
   // ─────────────────────────────────────
@@ -1114,5 +1218,99 @@ export class AutoMatchService {
         data: { deepLink: '/home' },
       });
     }
+  }
+
+  // ─────────────────────────────────────
+  // 자동매칭 구독 대상 CRUD (auto_match_targets)
+  // docs/sport-hotspot-automatch-plan.md §5.3·7.3 — 핀 ≤3 × 종목 ≤3
+  // ─────────────────────────────────────
+  static readonly MAX_PINS = 3;
+  static readonly MAX_SPORTS = 3;
+
+  /** 내 자동매칭 구독 조회 → { enabled(마스터 on/off), pins, sports } */
+  async getTargets(
+    userId: string,
+  ): Promise<{ enabled: boolean; pins: string[]; sports: string[] }> {
+    const ns = await this.dataSource.query<Array<{ enabled: boolean }>>(
+      `SELECT auto_match_enabled AS enabled FROM notification_settings WHERE user_id = $1::uuid`,
+      [userId],
+    );
+    const rows = await this.dataSource.query<Array<{ pinId: string; sportType: string }>>(
+      `SELECT pin_id AS "pinId", sport_type::text AS "sportType"
+       FROM auto_match_targets WHERE user_id = $1::uuid`,
+      [userId],
+    );
+    return {
+      enabled: ns[0]?.enabled ?? false,
+      pins: [...new Set(rows.map((r) => r.pinId))],
+      sports: [...new Set(rows.map((r) => r.sportType))],
+    };
+  }
+
+  /**
+   * 핀 집합 × 종목 집합을 곱집합으로 전개해 구독을 통째로 교체 저장.
+   * 핀 ≤3·종목 ≤3 으로 제한하고, 알 수 없는 종목은 버린다. 저장 후 이 유저를 후보로 삼을 수
+   * 있는 대기 요청을 재타진한다.
+   */
+  async setTargets(
+    userId: string,
+    pins: string[],
+    sports: string[],
+  ): Promise<{ pins: string[]; sports: string[] }> {
+    const validSports = new Set<string>(Object.values(SportType));
+    const uniquePins = [...new Set(pins)].slice(0, AutoMatchService.MAX_PINS);
+    const uniqueSports = [...new Set(sports)]
+      .filter((s) => validSports.has(s))
+      .slice(0, AutoMatchService.MAX_SPORTS);
+
+    await this.dataSource.transaction(async (manager) => {
+      await manager.query(`DELETE FROM auto_match_targets WHERE user_id = $1::uuid`, [userId]);
+      for (const pinId of uniquePins) {
+        for (const sportType of uniqueSports) {
+          await manager.query(
+            `INSERT INTO auto_match_targets (user_id, pin_id, sport_type)
+             VALUES ($1::uuid, $2::uuid, $3::"SportType")
+             ON CONFLICT (user_id, pin_id, sport_type) DO NOTHING`,
+            [userId, pinId, sportType],
+          );
+        }
+      }
+    });
+
+    // 구독을 새로/넓혔으면, 이 유저를 후보로 쓸 수 있는 대기 요청을 즉시 재타진.
+    if (uniquePins.length > 0 && uniqueSports.length > 0) {
+      await this.onCandidateBecameAvailable(userId).catch((e) =>
+        console.error('[AutoMatch] setTargets re-offer failed:', e?.message ?? e),
+      );
+    }
+    return { pins: uniquePins, sports: uniqueSports };
+  }
+
+  /**
+   * 자동매칭(마스터)을 켰는데 구독이 0건이면 홈그라운드(favorite_pin)+선호종목으로 기본 구독 1건을 만든다.
+   * 구앱/구 설정화면/즉시앱처럼 auto_match_enabled 만 켜는 경로의 하위호환 — enabled=true & targets=0 으로
+   * 조용히 매칭에서 누락되는 것을 방지한다.
+   */
+  async ensureDefaultTarget(userId: string): Promise<void> {
+    const existing = await this.dataSource.query(
+      `SELECT 1 FROM auto_match_targets WHERE user_id = $1::uuid LIMIT 1`,
+      [userId],
+    );
+    if (existing.length > 0) return;
+    await this.dataSource.query(
+      `INSERT INTO auto_match_targets (user_id, pin_id, sport_type)
+       SELECT u.id, u.favorite_pin_id, u.preferred_sport_type::"SportType"
+       FROM users u
+       WHERE u.id = $1::uuid
+         AND u.favorite_pin_id IS NOT NULL
+         AND u.preferred_sport_type IS NOT NULL
+         AND EXISTS (
+           SELECT 1 FROM sports_profiles sp
+           WHERE sp.user_id = u.id
+             AND sp.sport_type::text = u.preferred_sport_type AND sp.is_active = true
+         )
+       ON CONFLICT (user_id, pin_id, sport_type) DO NOTHING`,
+      [userId],
+    );
   }
 }

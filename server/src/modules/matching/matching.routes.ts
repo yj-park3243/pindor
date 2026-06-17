@@ -1,5 +1,6 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { MatchingService } from './matching.service.js';
+import { AutoMatchService } from './auto-match.service.js';
 import {
   createMatchRequestSchema,
   instantMatchSchema,
@@ -22,6 +23,7 @@ export async function matchingRoutes(fastify: FastifyInstance): Promise<void> {
   const notificationService: NotificationService | undefined =
     (global as any).__notificationService;
   const matchingService = new MatchingService(AppDataSource, notificationService);
+  const autoMatchService = new AutoMatchService(AppDataSource, notificationService);
 
   // ─── POST /matches/requests ───
   fastify.post(
@@ -471,6 +473,52 @@ export async function matchingRoutes(fastify: FastifyInstance): Promise<void> {
       reply: FastifyReply,
     ) => {
       const data = await matchingService.forfeitMatch(request.user.userId, request.params.id);
+      return reply.send({ success: true, data });
+    },
+  );
+
+  // ─── GET /auto-match/targets ── (자동매칭 구독 조회)
+  fastify.get(
+    '/auto-match/targets',
+    {
+      onRequest: [fastify.authenticate],
+      schema: {
+        tags: ['Matching'],
+        summary: '자동매칭 구독(핀×종목) 조회',
+        security: [{ bearerAuth: [] }],
+      },
+    },
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      const data = await autoMatchService.getTargets(request.user.userId);
+      return reply.send({ success: true, data });
+    },
+  );
+
+  // ─── PUT /auto-match/targets ── (자동매칭 구독 저장: 핀 ≤3 × 종목 ≤3)
+  fastify.put(
+    '/auto-match/targets',
+    {
+      onRequest: [fastify.authenticate],
+      schema: {
+        tags: ['Matching'],
+        summary: '자동매칭 구독 저장 (핀 ≤3 × 종목 ≤3)',
+        security: [{ bearerAuth: [] }],
+        body: {
+          type: 'object',
+          properties: {
+            pins: { type: 'array', items: { type: 'string', format: 'uuid' } },
+            sports: { type: 'array', items: { type: 'string' } },
+          },
+        },
+      },
+    },
+    async (
+      request: FastifyRequest<{ Body: { pins?: string[]; sports?: string[] } }>,
+      reply: FastifyReply,
+    ) => {
+      const pins = Array.isArray(request.body?.pins) ? request.body.pins : [];
+      const sports = Array.isArray(request.body?.sports) ? request.body.sports : [];
+      const data = await autoMatchService.setTargets(request.user.userId, pins, sports);
       return reply.send({ success: true, data });
     },
   );

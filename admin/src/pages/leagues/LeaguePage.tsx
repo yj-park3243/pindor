@@ -316,16 +316,18 @@ export function LeaguePage() {
           <Select
             placeholder="전체"
             style={{ width: 130 }}
-            allowClear
-            value={statusFilter}
+            value={statusFilter ?? ''}
             onChange={(v) => {
-              setStatusFilter(v);
+              setStatusFilter(v === '' ? undefined : (v as LeagueStatus));
               setPage(1);
             }}
-            options={Object.entries(LEAGUE_STATUS_CONFIG).map(([value, { label }]) => ({
-              value,
-              label,
-            }))}
+            options={[
+              { value: '', label: '전체' },
+              ...Object.entries(LEAGUE_STATUS_CONFIG).map(([value, { label }]) => ({
+                value,
+                label,
+              })),
+            ]}
           />
         </Space>
       </Card>

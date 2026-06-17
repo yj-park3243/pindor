@@ -5,6 +5,8 @@ import '../../config/sports.dart';
 import '../../config/theme.dart';
 import '../../core/auth/verification_gate.dart';
 import '../../models/pin.dart';
+import '../../models/sport_hotspot.dart';
+import '../../providers/hotspot_provider.dart';
 import '../../providers/ranking_provider.dart';
 import '../../providers/sport_preference_provider.dart';
 import '../../widgets/common/app_toast.dart';
@@ -141,6 +143,11 @@ class _PinDetailSheetState extends ConsumerState<PinDetailSheet> {
                     .toList()
                 : null,
           ),
+
+          const SizedBox(height: 14),
+
+          // 종목별 현황 (7km 반경 합산)
+          _PinSportStatsRow(pinId: widget.pin.id),
 
           const SizedBox(height: 14),
 
@@ -551,6 +558,121 @@ class _RestrictionBadge extends StatelessWidget {
           fontWeight: FontWeight.w600,
           color: Colors.orange.shade300,
         ),
+      ),
+    );
+  }
+}
+
+// ─── 핀 종목별 현황 행 ───
+class _PinSportStatsRow extends ConsumerWidget {
+  final String pinId;
+
+  const _PinSportStatsRow({required this.pinId});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final statsAsync = ref.watch(pinSportStatsProvider(pinId));
+
+    return statsAsync.when(
+      loading: () => const SizedBox(
+        height: 24,
+        child: Row(children: [
+          SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 1.5, color: AppTheme.textDisabled)),
+          SizedBox(width: 8),
+          Text('현황 로딩 중...', style: TextStyle(fontSize: 11, color: AppTheme.textDisabled)),
+        ]),
+      ),
+      error: (_, __) => const SizedBox.shrink(),
+      data: (stats) {
+        if (stats.isEmpty) return const SizedBox.shrink();
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text(
+              '종목별 현황 · 주변 7km',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppTheme.textSecondary),
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: stats.map((s) => _SportStatChip(stat: s)).toList(),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _SportStatChip extends StatelessWidget {
+  final PinSportStat stat;
+
+  const _SportStatChip({required this.stat});
+
+  @override
+  Widget build(BuildContext context) {
+    final hasActivity = stat.active > 0 || stat.autoWaiters > 0;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: hasActivity
+            ? AppTheme.primaryColor.withValues(alpha: 0.1)
+            : AppTheme.cardDark,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: hasActivity
+              ? AppTheme.primaryColor.withValues(alpha: 0.35)
+              : AppTheme.borderColor,
+          width: 1,
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(sportEmoji(stat.sportType), style: const TextStyle(fontSize: 12, height: 1.1)),
+          const SizedBox(width: 5),
+          Text(
+            sportLabel(stat.sportType),
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: hasActivity ? AppTheme.textPrimary : AppTheme.textSecondary,
+            ),
+          ),
+          if (stat.active > 0) ...[
+            const SizedBox(width: 5),
+            Text(
+              '매칭 ${stat.active}',
+              style: const TextStyle(fontSize: 11, color: AppTheme.primaryColor, fontWeight: FontWeight.w700),
+            ),
+          ],
+          if (stat.autoWaiters > 0) ...[
+            const SizedBox(width: 5),
+            Text(
+              '자동 ${stat.autoWaiters}',
+              style: TextStyle(
+                fontSize: 11,
+                color: AppTheme.acceptColor,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+          if (stat.population > 0) ...[
+            const SizedBox(width: 5),
+            Text(
+              '활동 ${stat.population}',
+              style: TextStyle(
+                fontSize: 10,
+                color: (stat.active == 0 && stat.autoWaiters == 0)
+                    ? AppTheme.textDisabled
+                    : AppTheme.textTertiary,
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }

@@ -5,58 +5,28 @@ import { NotificationCampaignLog } from '../entities/notification-campaign-log.e
 import { PinRankingSnapshot } from '../entities/pin-ranking-snapshot.entity.js';
 import { RankingEntry } from '../entities/ranking-entry.entity.js';
 import { NotificationSettings } from '../entities/notification-settings.entity.js';
+import { getCampaign, pickCampaignMessage } from '../shared/services/push-campaign.service.js';
+import { broadcastCampaign } from '../shared/services/push-broadcast.service.js';
+import { PushCampaign } from '../entities/push-campaign.entity.js';
 import type { INotificationService } from '../shared/types/index.js';
 import type { CampaignType } from '../entities/notification-campaign-log.entity.js';
 
-// ─────────────────────────────────────
-// 환경변수로 cron 오버라이드 (테스트 편의)
-// 기본값: KST 18:00 = UTC 09:00 / KST 00:00 = UTC 15:00
-// ─────────────────────────────────────
-const CRON_18KST = process.env.CAMPAIGN_DAILY_CRON ?? '0 9 * * *';
+// ranking-snapshot 은 캠페인이 아닌 시스템 작업 → 코드 cron 유지 (KST 00:00 = UTC 15:00)
 const CRON_SNAPSHOT = process.env.CAMPAIGN_SNAPSHOT_CRON ?? '0 15 * * *';
+
+// targetType=CODE 캠페인 key → BullMQ job name 매핑 (타겟 SQL은 각 process 함수에 있음)
+const CODE_JOB_BY_KEY: Record<string, string> = {
+  INACTIVE_2D: 'inactive-2d',
+  NEW_USER_NUDGE: 'new-user-nudge',
+  RANK_DROP: 'rank-drop',
+};
 
 // 한 번에 처리할 유저 수 (부하 분산)
 const CHUNK_SIZE = 100;
 const CHUNK_DELAY_MS = 100;
 
-// ─────────────────────────────────────
-// 메시지 변형 (5종, 직전 발송 본문 중복 회피)
-// ─────────────────────────────────────
-
-type MessageVariant = { title: string; body: string };
-
-const INACTIVE_2D_MESSAGES: MessageVariant[] = [
-  { title: '오랜만이에요!', body: '마지막 경기 후 며칠이 지났어요. 오늘 한 판 어때요?' },
-  { title: '상대가 기다려요', body: '새로 들어온 상대가 근처에 있어요. 지금 바로 찾아볼까요?' },
-  { title: '요즘 뭐 해요?', body: '매칭을 안 한 지 꽤 됐네요. 한 판으로 다시 달려요!' },
-  { title: '실력이 녹슬기 전에', body: '잠깐 쉬어가도 괜찮아요. 이제 슬슬 복귀할 때!' },
-  { title: '근처 핀이 핫해요 🔥', body: '동네 핀에 새 상대들이 활동 중이에요. 오늘 도전해 보는 건 어때요?' },
-];
-
-const NEW_USER_NUDGE_MESSAGES: MessageVariant[] = [
-  { title: '첫 매칭, 도전해 봐요!', body: '아직 첫 매칭 전이에요. 근처 상대를 찾아볼까요?' },
-  { title: '근처 핀이 기다려요', body: '우리 동네 핀에 여러 명이 활동 중이에요. 지금 도전!' },
-  { title: '시작이 반이에요', body: '처음이라 어색해도 괜찮아요. 캐주얼 매칭으로 가볍게 시작해 봐요.' },
-  { title: '같이 해봐요!', body: '가입한 지 며칠 됐네요. 첫 매칭으로 첫 점수를 올려볼까요?' },
-  { title: '지금이 딱이에요!', body: '주변에 매칭을 기다리는 상대가 있어요. 놓치기 전에 빠르게 도전해 봐요.' },
-];
-
-const RANK_DROP_MESSAGES: MessageVariant[] = [
-  { title: '랭킹이 떨어졌어요', body: '핀 랭킹이 {drop}위 하락했어요. 한 판으로 바로 회복해요!' },
-  { title: '순위 하락 알림', body: '{sportType} 랭킹이 {rankBefore}위에서 {rankAfter}위로 내려갔어요. 다시 올려볼까요? 🔥' },
-  { title: '지금 반격할 때!', body: '랭킹이 잠깐 빠졌어요. 오늘 한 경기로 되찾아 봐요.' },
-  { title: '순위를 지켜요!', body: '{sportType} 핀에서 {drop}단계 밀렸어요. 지금 바로 대결해 봐요.' },
-  { title: '랭킹 회복 찬스!', body: '잠깐 밀렸지만 괜찮아요. 오늘 매칭으로 다시 치고 올라가요.' },
-];
-
-/**
- * 메시지 변형 중 직전 발송 본문과 다른 것을 랜덤 선택
- */
-function pickVariant(variants: MessageVariant[], lastBody: string | null): MessageVariant {
-  const filtered = variants.filter((v) => v.body !== lastBody);
-  const pool = filtered.length > 0 ? filtered : variants;
-  return pool[Math.floor(Math.random() * pool.length)];
-}
+// 메시지 풀(문구 변형) + on/off 는 DB push_campaigns 에서 읽는다.
+// 키: INACTIVE_2D / NEW_USER_NUDGE / RANK_DROP. 타겟 SQL은 아래 각 함수에 유지.
 
 /**
  * 종목 한글명 변환
@@ -127,6 +97,12 @@ async function recordLog(
 // ─────────────────────────────────────
 
 async function processInactive2d(notificationService: INotificationService): Promise<void> {
+  const campaign = await getCampaign('INACTIVE_2D');
+  if (!campaign?.enabled || campaign.messages.length === 0) {
+    console.info('[CampaignWorker] INACTIVE_2D disabled/empty (DB) — skip');
+    return;
+  }
+  const deepLink = campaign.deepLink ?? '/matches/create';
   const logRepo = AppDataSource.getRepository(NotificationCampaignLog);
   const settingsRepo = AppDataSource.getRepository(NotificationSettings);
 
@@ -173,7 +149,8 @@ async function processInactive2d(notificationService: INotificationService): Pro
       });
       const lastBody = (lastLog?.context?.body as string) ?? null;
 
-      const variant = pickVariant(INACTIVE_2D_MESSAGES, lastBody);
+      const variant = pickCampaignMessage(campaign, lastBody);
+      if (!variant) continue;
 
       try {
         await notificationService.send({
@@ -181,7 +158,7 @@ async function processInactive2d(notificationService: INotificationService): Pro
           type: 'CAMPAIGN',
           title: variant.title,
           body: variant.body,
-          data: { deepLink: '/matches/create', campaignType: 'INACTIVE_2D' },
+          data: { deepLink, campaignType: 'INACTIVE_2D' },
         });
 
         await recordLog(userId, 'INACTIVE_2D', {
@@ -206,6 +183,12 @@ async function processInactive2d(notificationService: INotificationService): Pro
 // ─────────────────────────────────────
 
 async function processNewUserNudge(notificationService: INotificationService): Promise<void> {
+  const campaign = await getCampaign('NEW_USER_NUDGE');
+  if (!campaign?.enabled || campaign.messages.length === 0) {
+    console.info('[CampaignWorker] NEW_USER_NUDGE disabled/empty (DB) — skip');
+    return;
+  }
+  const deepLink = campaign.deepLink ?? '/matches/create';
   const logRepo = AppDataSource.getRepository(NotificationCampaignLog);
   const settingsRepo = AppDataSource.getRepository(NotificationSettings);
 
@@ -253,7 +236,8 @@ async function processNewUserNudge(notificationService: INotificationService): P
       const lastBody = (lastLog?.context?.body as string) ?? null;
       const sendCount = lastLog ? ((lastLog.context?.sendCount as number) ?? 0) + 1 : 1;
 
-      const variant = pickVariant(NEW_USER_NUDGE_MESSAGES, lastBody);
+      const variant = pickCampaignMessage(campaign, lastBody);
+      if (!variant) continue;
 
       try {
         await notificationService.send({
@@ -261,7 +245,7 @@ async function processNewUserNudge(notificationService: INotificationService): P
           type: 'CAMPAIGN',
           title: variant.title,
           body: variant.body,
-          data: { deepLink: '/matches/create', campaignType: 'NEW_USER_NUDGE' },
+          data: { deepLink, campaignType: 'NEW_USER_NUDGE' },
         });
 
         await recordLog(userId, 'NEW_USER_NUDGE', {
@@ -287,6 +271,12 @@ async function processNewUserNudge(notificationService: INotificationService): P
 // ─────────────────────────────────────
 
 async function processRankDrop(notificationService: INotificationService): Promise<void> {
+  const campaign = await getCampaign('RANK_DROP');
+  if (!campaign?.enabled || campaign.messages.length === 0) {
+    console.info('[CampaignWorker] RANK_DROP disabled/empty (DB) — skip');
+    return;
+  }
+  const baseDeepLink = campaign.deepLink ?? '/matches/create';
   const logRepo = AppDataSource.getRepository(NotificationCampaignLog);
   const settingsRepo = AppDataSource.getRepository(NotificationSettings);
 
@@ -354,7 +344,8 @@ async function processRankDrop(notificationService: INotificationService): Promi
       }
 
       const lastBody = (lastRankDropLog?.context?.body as string) ?? null;
-      const variant = pickVariant(RANK_DROP_MESSAGES, lastBody);
+      const variant = pickCampaignMessage(campaign, lastBody);
+      if (!variant) continue;
 
       // 메시지 변수 치환
       const body = variant.body
@@ -363,7 +354,7 @@ async function processRankDrop(notificationService: INotificationService): Promi
         .replace('{rankAfter}', String(rankAfter))
         .replace('{drop}', String(drop));
 
-      const deepLink = `/matches/create?sportType=${sportType}`;
+      const deepLink = `${baseDeepLink}?sportType=${sportType}`;
 
       try {
         await notificationService.send({
@@ -457,6 +448,20 @@ export const campaignWorker = new Worker(
         await processNewUserNudge(notificationService);
         break;
 
+      case 'broadcast': {
+        // 전체발송(ALL_ACTIVE) 캠페인 — DB key 로 문구/enabled 읽어 멀티캐스트
+        const campaignKey = (job.data?.campaignKey as string) ?? '';
+        if (!campaignKey) {
+          console.warn('[CampaignWorker] broadcast: campaignKey 없음');
+          break;
+        }
+        const r = await broadcastCampaign(campaignKey);
+        console.info(
+          `[CampaignWorker] broadcast ${campaignKey} — ${r.skipped ? `skip(${r.skipped})` : `sent ${r.success}/${r.target}, fail ${r.failure}`}`,
+        );
+        break;
+      }
+
       default:
         console.warn(`[CampaignWorker] Unknown job name: ${job.name}`);
     }
@@ -480,30 +485,44 @@ campaignWorker.on('failed', (job, err) => {
 // ─────────────────────────────────────
 
 export async function registerCampaignCronJobs(): Promise<void> {
-  // 우선순위 순서로 등록 (rank-drop → inactive-2d → new-user-nudge)
-  // BullMQ에서 같은 큐에 concurrency:1로 순차 처리되므로 순서 의미 있음
+  // 시각 변경 반영을 위해 기존 repeatable 전부 제거 후 재등록 (서버 시작 시마다 DB 기준 재구성)
+  const existing = await campaignQueue.getRepeatableJobs();
+  for (const j of existing) {
+    await campaignQueue.removeRepeatableByKey(j.key);
+  }
 
+  // ranking-snapshot: 캠페인 아닌 시스템 작업 → 코드 cron 유지
   await campaignQueue.add('ranking-snapshot', {}, {
     repeat: { pattern: CRON_SNAPSHOT },
     jobId: 'cron-ranking-snapshot',
   });
 
-  await campaignQueue.add('rank-drop', {}, {
-    repeat: { pattern: CRON_18KST },
-    jobId: 'cron-rank-drop',
+  // DB의 enabled + CRON 캠페인을 각자의 cronExpr 로 등록
+  const campaigns = await AppDataSource.getRepository(PushCampaign).find({
+    where: { enabled: true, triggerType: 'CRON' },
   });
-
-  await campaignQueue.add('inactive-2d', {}, {
-    repeat: { pattern: CRON_18KST },
-    jobId: 'cron-inactive-2d',
-  });
-
-  await campaignQueue.add('new-user-nudge', {}, {
-    repeat: { pattern: CRON_18KST },
-    jobId: 'cron-new-user-nudge',
-  });
+  let registered = 0;
+  for (const c of campaigns) {
+    if (!c.cronExpr) continue;
+    const jobName = c.targetType === 'ALL_ACTIVE' ? 'broadcast' : CODE_JOB_BY_KEY[c.key];
+    if (!jobName) {
+      console.warn(`[CampaignWorker] ${c.key}: 매핑된 job 없음 — skip`);
+      continue;
+    }
+    // cronExpr 는 ';' 로 여러 패턴 지원 (예: 평일/주말 다른 시각)
+    const patterns = c.cronExpr.split(';').map((s) => s.trim()).filter(Boolean);
+    for (let i = 0; i < patterns.length; i++) {
+      await campaignQueue.add(
+        jobName,
+        { campaignKey: c.key },
+        { repeat: { pattern: patterns[i] }, jobId: `cron-${c.key}-${i}` },
+      );
+      console.info(`[CampaignWorker] registered ${c.key} → ${jobName} @ "${patterns[i]}" (UTC)`);
+    }
+    registered++;
+  }
 
   console.info(
-    `[CampaignWorker] Cron jobs registered — snapshot: ${CRON_SNAPSHOT}, campaign: ${CRON_18KST}`,
+    `[CampaignWorker] Cron jobs registered — snapshot + ${registered} DB campaigns`,
   );
 }

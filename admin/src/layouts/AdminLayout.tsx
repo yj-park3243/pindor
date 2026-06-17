@@ -146,6 +146,7 @@ function buildMenuItems(role: string, noshowPendingCount: number): MenuProps['it
         { key: ROUTES.SETTINGS_ACCOUNTS, icon: <UserOutlined />, label: '어드민 계정' },
         { key: ROUTES.SETTINGS_SYSTEM, icon: <SettingOutlined />, label: '시스템 설정' },
         { key: ROUTES.SETTINGS_VERSION_LOGS, icon: <MobileOutlined />, label: '버전 체크 로그' },
+        { key: ROUTES.SETTINGS_PUSH_CAMPAIGNS, icon: <BellOutlined />, label: '푸시 캠페인' },
       ],
     });
   }

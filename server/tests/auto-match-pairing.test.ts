@@ -83,6 +83,8 @@ async function cleanup(): Promise<void> {
     }
   }
   await AppDataSource.query(`DELETE FROM match_requests WHERE requester_id = ANY($1::uuid[])`, [ids]);
+  await AppDataSource.query(`DELETE FROM auto_match_targets WHERE user_id = ANY($1::uuid[])`, [ids]);
+  await AppDataSource.query(`DELETE FROM device_tokens WHERE user_id = ANY($1::uuid[])`, [ids]);
   await AppDataSource.query(`DELETE FROM notification_settings WHERE user_id = ANY($1::uuid[])`, [ids]);
   await AppDataSource.query(`DELETE FROM user_blocks WHERE blocker_id = ANY($1::uuid[]) OR blocked_id = ANY($1::uuid[])`, [ids]);
   await AppDataSource.query(`DELETE FROM sports_profiles WHERE user_id = ANY($1::uuid[])`, [ids]);
@@ -114,6 +116,7 @@ async function createWaiter(
       status: 'ACTIVE' as any,
       isVerified: true,
       favoritePinId: pinId,
+      preferredSportType: 'GOLF',
     }) as any,
   );
   await profRepo.save(
@@ -133,12 +136,26 @@ async function createWaiter(
   const prof = await profRepo.findOne({
     where: { userId: (user as any).id, sportType: 'GOLF' as any },
   });
+  // 대기자/후보 쿼리는 활성 device_token 보유자만 본다(푸시 가능자) — 운영 유저는 토큰을 갖는다.
+  await AppDataSource.query(
+    `INSERT INTO device_tokens (user_id, token, platform, is_active)
+     VALUES ($1::uuid, $2, 'IOS', true) ON CONFLICT (token) DO NOTHING`,
+    [(user as any).id, 'apair_tkn_' + (user as any).id],
+  );
   await AppDataSource.query(
     `INSERT INTO notification_settings (user_id, auto_match_enabled, auto_match_daily_limit)
      VALUES ($1, $2, $3)
      ON CONFLICT (user_id) DO UPDATE SET auto_match_enabled = $2, auto_match_daily_limit = $3`,
     [(user as any).id, enabled, dailyLimit],
   );
+  // 복수구독: 자동매칭 ON 이면 (핀,GOLF) 구독을 등록 — runPairing/pickCandidate 가 auto_match_targets 를 본다.
+  if (enabled) {
+    await AppDataSource.query(
+      `INSERT INTO auto_match_targets (user_id, pin_id, sport_type)
+       VALUES ($1::uuid, $2::uuid, 'GOLF') ON CONFLICT (user_id, pin_id, sport_type) DO NOTHING`,
+      [(user as any).id, pinId],
+    );
+  }
   return { userId: (user as any).id, profileId: (prof as any).id, rating, label: `r${rating}` };
 }
 
@@ -971,6 +988,11 @@ async function main() {
       await svc.offerWaitingRequestToCandidate(reqId);          // 후보 OFF → 오퍼 안 됨
       const before = (await activeOffers([r.profileId, c.profileId])).length;
       await AppDataSource.query(`UPDATE notification_settings SET auto_match_enabled = true WHERE user_id = $1::uuid`, [c.userId]);
+      await AppDataSource.query(
+        `INSERT INTO auto_match_targets (user_id, pin_id, sport_type)
+         VALUES ($1::uuid, $2::uuid, 'GOLF') ON CONFLICT (user_id, pin_id, sport_type) DO NOTHING`,
+        [c.userId, pinId],
+      );
       await svc.onCandidateBecameAvailable(c.userId);           // 제안대기 ON → r 재타진
       const after = (await activeOffers([r.profileId, c.profileId])).length;
       record('31. onCandidateBecameAvailable — 후보 제안대기 ON 시 대기 일반요청 재타진',

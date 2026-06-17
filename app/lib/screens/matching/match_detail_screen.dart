@@ -635,21 +635,47 @@ class _MatchDetailContentState extends ConsumerState<_MatchDetailContent> {
                   ),
                 ],
 
-                // 이의 제기 버튼 (COMPLETED 상태에서 맨 하단)
+                // COMPLETED: 그때 나눈 채팅방 입장 + 이의 제기 가로 배치
                 if (match.status == 'COMPLETED') ...[
-                  SizedBox(
-                    width: double.infinity,
-                    height: 52,
-                    child: OutlinedButton.icon(
-                      onPressed: () =>
-                          context.push('/disputes/create?matchId=${match.id}'),
-                      icon: const Icon(Icons.gavel, size: 18),
-                      label: const Text('이의 제기'),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: Colors.orange,
-                        side: const BorderSide(color: Colors.orange),
+                  Row(
+                    children: [
+                      // 채팅방 입장 (종료된 매칭이라 읽기 전용)
+                      if (match.chatRoomId.isNotEmpty) ...[
+                        Expanded(
+                          child: SizedBox(
+                            height: 52,
+                            child: ElevatedButton.icon(
+                              onPressed: () => context
+                                  .push('/past-chat/${match.chatRoomId}'),
+                              icon: const Icon(Icons.chat_bubble_outline,
+                                  size: 18),
+                              label: const Text('채팅방'),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: AppTheme.primaryColor,
+                                foregroundColor: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                      ],
+                      // 이의 제기
+                      Expanded(
+                        child: SizedBox(
+                          height: 52,
+                          child: OutlinedButton.icon(
+                            onPressed: () => context.push(
+                                '/disputes/create?matchId=${match.id}'),
+                            icon: const Icon(Icons.gavel, size: 18),
+                            label: const Text('이의 제기'),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: Colors.orange,
+                              side: const BorderSide(color: Colors.orange),
+                            ),
+                          ),
+                        ),
                       ),
-                    ),
+                    ],
                   ),
                 ],
               ],

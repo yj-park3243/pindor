@@ -219,16 +219,18 @@ export function DisputeListPage() {
             <Select
               placeholder="상태"
               style={{ width: '100%' }}
-              allowClear
-              value={status}
+              value={status ?? ''}
               onChange={(v) => {
-                setStatus(v);
+                setStatus(v === '' ? undefined : (v as DisputeStatus));
                 setPage(1);
               }}
-              options={Object.entries(STATUS_CONFIG).map(([value, { label }]) => ({
-                value,
-                label,
-              }))}
+              options={[
+                { value: '', label: '전체' },
+                ...Object.entries(STATUS_CONFIG).map(([value, { label }]) => ({
+                  value,
+                  label,
+                })),
+              ]}
             />
           </Col>
         </Row>

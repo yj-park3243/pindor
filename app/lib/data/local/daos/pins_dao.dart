@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:drift/drift.dart';
 import '../database.dart';
 import '../tables/pins_table.dart';
@@ -33,6 +34,20 @@ class PinsDao extends DatabaseAccessor<AppDatabase> with _$PinsDaoMixin {
     return result.read(count) ?? 0;
   }
 
+  /// List<String> → JSON 문자열 (null 허용)
+  String? _encodeList(List<String>? list) {
+    if (list == null || list.isEmpty) return null;
+    return jsonEncode(list);
+  }
+
+  /// JSON 문자열 → List<String> (null 허용)
+  List<String>? _decodeList(String? json) {
+    if (json == null) return null;
+    final decoded = jsonDecode(json);
+    if (decoded is List) return decoded.whereType<String>().toList();
+    return null;
+  }
+
   /// 핀 배치 upsert (API 전체 응답 저장)
   Future<void> upsertAllPins(List<model.Pin> pins) async {
     await batch((b) {
@@ -51,6 +66,7 @@ class PinsDao extends DatabaseAccessor<AppDatabase> with _$PinsDaoMixin {
           activeMatchRequests: Value(p.activeMatchRequests),
           createdAt: Value(p.createdAt),
           cachedAt: Value(DateTime.now()),
+          allowedSports: Value(_encodeList(p.allowedSports)),
         )).toList(),
       );
     });
@@ -72,6 +88,7 @@ class PinsDao extends DatabaseAccessor<AppDatabase> with _$PinsDaoMixin {
         activeMatchRequests: Value(pin.activeMatchRequests),
         createdAt: Value(pin.createdAt),
         cachedAt: Value(DateTime.now()),
+        allowedSports: Value(_encodeList(pin.allowedSports)),
       ),
     );
   }
@@ -90,6 +107,7 @@ class PinsDao extends DatabaseAccessor<AppDatabase> with _$PinsDaoMixin {
       userCount: row.userCount,
       activeMatchRequests: row.activeMatchRequests,
       createdAt: row.createdAt,
+      allowedSports: _decodeList(row.allowedSports),
     );
   }
 }

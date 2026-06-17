@@ -29,6 +29,7 @@ import { usePostList, useDeletePost, useBlindPost } from '@/hooks/usePosts';
 import { ConfirmAction } from '@/components/ConfirmAction';
 import { UserAvatar } from '@/components/UserAvatar';
 import { UserLink } from '@/components/UserLink';
+import { SPORT_TYPE_CONFIG } from '@/config/constants';
 import type { PinPost } from '@/types/pin';
 
 const { Title, Text } = Typography;
@@ -44,6 +45,7 @@ export function PostListPage() {
   const { token } = theme.useToken();
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState<string | undefined>();
+  const [sportType, setSportType] = useState<string | undefined>();
   const [showDeleted, setShowDeleted] = useState(false);
   const [page, setPage] = useState(1);
   const [deleteTarget, setDeleteTarget] = useState<PinPost | null>(null);
@@ -53,6 +55,7 @@ export function PostListPage() {
   const { data, isLoading } = usePostList({
     search: search || undefined,
     category,
+    sportType,
     isDeleted: showDeleted ? true : undefined,
     page,
     pageSize: 20,
@@ -79,6 +82,16 @@ export function PostListPage() {
         return cfg ? <Tag color={cfg.color}>{cfg.label}</Tag> : <Tag>{cat}</Tag>;
       },
       width: 100,
+    },
+    {
+      title: '종목',
+      dataIndex: 'sportType',
+      key: 'sportType',
+      render: (st: string) => {
+        const cfg = SPORT_TYPE_CONFIG[st as keyof typeof SPORT_TYPE_CONFIG];
+        return cfg ? <Tag>{cfg.icon} {cfg.label}</Tag> : <Tag>{st}</Tag>;
+      },
+      width: 110,
     },
     {
       title: '제목',
@@ -185,12 +198,28 @@ export function PostListPage() {
             <Select
               placeholder="카테고리"
               style={{ width: '100%' }}
-              allowClear
-              value={category}
-              onChange={(v) => { setCategory(v); setPage(1); }}
-              options={Object.entries(CATEGORY_CONFIG).map(([value, { label }]) => ({
-                value, label,
-              }))}
+              value={category ?? ''}
+              onChange={(v) => { setCategory(v === '' ? undefined : v); setPage(1); }}
+              options={[
+                { value: '', label: '전체' },
+                ...Object.entries(CATEGORY_CONFIG).map(([value, { label }]) => ({
+                  value, label,
+                })),
+              ]}
+            />
+          </Col>
+          <Col xs={12} sm={6} lg={4}>
+            <Select
+              placeholder="종목"
+              style={{ width: '100%' }}
+              value={sportType ?? ''}
+              onChange={(v) => { setSportType(v === '' ? undefined : v); setPage(1); }}
+              options={[
+                { value: '', label: '전체 종목' },
+                ...Object.entries(SPORT_TYPE_CONFIG).map(([value, { label, icon }]) => ({
+                  value, label: `${icon} ${label}`,
+                })),
+              ]}
             />
           </Col>
           <Col xs={12} sm={6} lg={4}>

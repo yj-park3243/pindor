@@ -102,6 +102,26 @@ class ApiClient {
     }
   }
 
+  // ─── PUT 요청 ───
+  Future<dynamic> put(
+    String path, {
+    dynamic body,
+    Map<String, dynamic>? queryParameters,
+    Options? options,
+  }) async {
+    try {
+      final response = await _dio.put(
+        path,
+        data: body,
+        queryParameters: queryParameters,
+        options: options,
+      );
+      return response.data;
+    } on DioException catch (e) {
+      throw ApiException.fromDioError(e);
+    }
+  }
+
   // ─── DELETE 요청 ───
   Future<dynamic> delete(
     String path, {

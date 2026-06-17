@@ -45,6 +45,7 @@ export interface PinPost {
   title: string;
   content: string;
   category: 'GENERAL' | 'MATCH_SEEK' | 'REVIEW' | 'NOTICE';
+  sportType: string;
   viewCount: number;
   likeCount: number;
   commentCount: number;
@@ -89,6 +90,7 @@ export interface PinListFilter {
 export interface PostListFilter {
   pinId?: string;
   category?: string;
+  sportType?: string;
   isDeleted?: boolean;
   isBlinded?: boolean;
   search?: string;

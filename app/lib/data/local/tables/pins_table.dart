@@ -14,6 +14,8 @@ class Pins extends Table {
   IntColumn get activeMatchRequests => integer().nullable()();
   DateTimeColumn get createdAt => dateTime()();
   DateTimeColumn get cachedAt => dateTime()();
+  /// 허용 종목 목록 (JSON 직렬화된 List<String>, null = 전종목 허용)
+  TextColumn get allowedSports => text().nullable()();
 
   @override
   Set<Column> get primaryKey => {id};

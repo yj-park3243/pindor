@@ -286,6 +286,8 @@ export async function notificationRoutes(fastify: FastifyInstance): Promise<void
       // 제안 대기를 새로 켰으면(false→true) 대기 중인 자동매칭 요청을 재타진
       const wasAutoEnabled = (existing as any)?.autoMatchEnabled ?? false;
       if ((dto as any).autoMatchEnabled === true && !wasAutoEnabled) {
+        // 구독이 0건이면 홈그라운드+선호종목으로 기본 구독 1건 생성(하위호환) — 그 후 재타진
+        await autoMatchService.ensureDefaultTarget(userId).catch(() => {});
         autoMatchService.onCandidateBecameAvailable(userId).catch(() => {});
         // 관리자 알림: 자동매칭을 새로 켠 사용자 (fail-silent)
         void sendAdminAlert(
