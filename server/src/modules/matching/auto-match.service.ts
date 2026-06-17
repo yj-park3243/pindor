@@ -69,6 +69,7 @@ interface PairWaiter {
   sportsProfileId: string;
   userId: string;
   currentScore: number;
+  isPlacement: boolean;
   pinId: string;
   // favorite_pin center 좌표 (인접 핀 거리 게이트용)
   pinLat: number;
@@ -200,6 +201,7 @@ export class AutoMatchService {
         sp.id AS "sportsProfileId",
         amt.user_id AS "userId",
         COALESCE(sp.current_score, 1000) AS "currentScore",
+        COALESCE(sp.is_placement, true) AS "isPlacement",
         amt.pin_id AS "pinId",
         ST_Y(tp.center::geometry) AS "pinLat",
         ST_X(tp.center::geometry) AS "pinLng",
@@ -261,9 +263,11 @@ export class AutoMatchService {
     const usedProfiles = new Set<string>();
     // 한 유저가 여러 종목 프로필로 한 사이클에 동시 페어(동시 2 PENDING_ACCEPT)되는 것 방지
     const usedUsers = new Set<string>();
-    // 점수차 단계 확장: 가까운 쌍(250)부터 묶고, 남은 대기자는 넓은 범위(600→무제한)로 성사시킨다.
-    // 매 페어링 사이클마다 적용되어 가까운 상대가 있으면 우선되고, 없으면 넓혀서라도 매칭(미페어 방지).
-    const RANGE_STEPS = [250, 600, Number.POSITIVE_INFINITY] as const;
+    // 점수 범위 정책 — 일반 매칭과 동일하게 BASE 150 → HARD_CAP 250, 한쪽이라도 배치 단계면 100.
+    // 가까운 쌍(150)부터 묶고, 250 초과 점수차는 페어하지 않는다(이전 ∞ 단계의 무제한 페어 제거 —
+    // 1000 vs 3000 같은 극단 점수차 매칭 차단). matching.service.ts 의 BASE_RANGE/HARD_CAP/PLACEMENT_CAP 와 일치.
+    const RANGE_STEPS = [150, 250] as const;
+    const PLACEMENT_CAP = 100;
     for (const [, list] of groups) {
       // 활성 시간대 통과한 대기자만, 점수 오름차순
       const avail = list
@@ -278,8 +282,10 @@ export class AutoMatchService {
             const y = avail[j];
             if (usedProfiles.has(y.sportsProfileId) || usedUsers.has(y.userId)) continue;
             if (x.userId === y.userId) continue;
-            // 점수 오름차순이라 gap 은 단조증가 → cap 초과면 이후 j 도 초과, break
-            if (y.currentScore - x.currentScore > cap) break;
+            // 점수 범위 게이트 — 한쪽이라도 배치 단계면 PLACEMENT_CAP(100). 일반 매칭과 동일.
+            // (배치 여부가 쌍마다 달라 effCap 이 가변 → 단조 break 대신 continue 로 다음 후보 검사)
+            const effCap = (x.isPlacement || y.isPlacement) ? Math.min(cap, PLACEMENT_CAP) : cap;
+            if (y.currentScore - x.currentScore > effCap) continue;
             // 인접 핀 거리 게이트 — favorite_pin center 가 MATCH_RADIUS_M 초과면 페어 불가.
             // (거리는 단조성이 없으므로 break 가 아니라 continue)
             const pairDistKm = calculateDistance(
