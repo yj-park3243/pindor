@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show MissingPluginException;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -60,7 +58,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
   // 클러스터링 관련
   double _currentZoom = 11.0;
-  static final Map<int, NOverlayImage> _clusterIconCache = {};
   // 핀 마커 아이콘 캐시 — 같은 (label, isSelected) 조합은 한 번만 렌더링한다.
   // fromWidget(await) 가 마커마다 메인 isolate를 점유해 시트 호출까지 막는 게
   // "지도 다 그리고 시트 뜨는" 증상의 원인이었다.
@@ -121,94 +118,12 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     }
   }
 
-  // ─── 클러스터링 ───────────────────────────────────────────────────
+  // ─── 핀 마커 ───────────────────────────────────────────────────────
 
-  /// 줌 레벨에 따른 클러스터 반경 (도 단위)
-  double _clusterRadius() {
-    if (_currentZoom >= 13) return 0;
-    if (_currentZoom >= 11) return 0.008;
-    if (_currentZoom >= 9) return 0.03;
-    if (_currentZoom >= 7) return 0.15;
-    if (_currentZoom >= 5) return 0.7;
-    return 1.5;
-  }
-
-  /// 그리드 기반 클러스터링 (레퍼런스 앱 mongol-community/places_map_page 패턴)
+  /// 클러스터링 비활성화 — 모든 핀을 개별 마커로 표시.
   List<_ClusterOrPin> _computeClusters(List<Pin> pins) {
-    final radius = _clusterRadius();
-    if (radius == 0) return pins.map((p) => _ClusterOrPin(pin: p)).toList();
-
-    final results = <_ClusterOrPin>[];
-    final used = List.filled(pins.length, false);
-
-    for (int i = 0; i < pins.length; i++) {
-      if (used[i]) continue;
-      final group = <Pin>[pins[i]];
-      used[i] = true;
-      for (int j = i + 1; j < pins.length; j++) {
-        if (used[j]) continue;
-        final dx = pins[i].centerLatitude - pins[j].centerLatitude;
-        final dy = pins[i].centerLongitude - pins[j].centerLongitude;
-        if (math.sqrt(dx * dx + dy * dy) < radius) {
-          group.add(pins[j]);
-          used[j] = true;
-        }
-      }
-      if (group.length == 1) {
-        results.add(_ClusterOrPin(pin: group.first));
-      } else {
-        final avgLat = group.fold<double>(0, (s, p) => s + p.centerLatitude) / group.length;
-        final avgLng = group.fold<double>(0, (s, p) => s + p.centerLongitude) / group.length;
-        results.add(_ClusterOrPin(clusterLat: avgLat, clusterLng: avgLng, clusterCount: group.length, pins: group));
-      }
-    }
-    return results;
+    return pins.map((p) => _ClusterOrPin(pin: p)).toList();
   }
-
-  /// 클러스터 원형 아이콘 Canvas 렌더링
-  /// count < 5: 오렌지(primary), 5 ≤ count < 10: 블루(accept), count ≥ 10: 레드(reject)
-  static Future<NOverlayImage> _createClusterIcon(int count) async {
-    final cached = _clusterIconCache[count];
-    if (cached != null) return cached;
-
-    final double size = count >= 10 ? 220 : (count >= 5 ? 200 : 175);
-    final double fontSize = count >= 10 ? 68 : (count >= 5 ? 60 : 52);
-
-    // 구간별 색상
-    final Color clusterColor = count >= 10
-        ? AppTheme.rejectColor          // 10개 이상: 레드
-        : (count >= 5
-            ? AppTheme.acceptColor      // 5~9: 블루
-            : AppTheme.primaryColor);   // 1~4: 오렌지
-
-    final recorder = ui.PictureRecorder();
-    final canvas = Canvas(recorder);
-    final center = Offset(size / 2, size / 2);
-    final r = size / 2;
-
-    // 외곽 글로우
-    canvas.drawCircle(center, r, Paint()..color = clusterColor.withValues(alpha: 0.25));
-    // 메인 원
-    canvas.drawCircle(center, r - 9, Paint()..color = clusterColor);
-
-    // 숫자
-    final textPainter = TextPainter(textDirection: ui.TextDirection.ltr, textAlign: TextAlign.center);
-    textPainter.text = TextSpan(
-      text: count > 99 ? '99+' : '$count',
-      style: TextStyle(fontSize: fontSize, fontWeight: FontWeight.w800, color: Colors.white),
-    );
-    textPainter.layout();
-    textPainter.paint(canvas, Offset((size - textPainter.width) / 2, (size - textPainter.height) / 2));
-
-    final picture = recorder.endRecording();
-    final image = await picture.toImage(size.toInt(), size.toInt());
-    final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
-    final icon = await NOverlayImage.fromByteArray(byteData!.buffer.asUint8List());
-    _clusterIconCache[count] = icon;
-    return icon;
-  }
-
-  // ─── 마커 ─────────────────────────────────────────────────────────
 
   void _onPinTap(Pin pin) {
     if (widget.selectionMode) {
@@ -302,7 +217,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       }
 
       // 선택 종목을 허용하지 않는 핀은 마커·클러스터에서 제외
-      final visiblePins = (sport != null && sport.isNotEmpty)
+      // (단 자동매칭 핀 선택 모드에서는 종목 제한 핀도 골라야 하므로 필터를 생략한다)
+      final visiblePins = (sport != null && sport.isNotEmpty && !widget.selectionMode)
           ? pins.where((p) {
               final allowed = p.allowedSports;
               if (allowed == null || allowed.isEmpty) return true;
@@ -316,30 +232,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         // 매 반복마다 취소 조건 체크
         if (!mounted || !_isAddingMarkers) return;
 
-        if (item.isCluster) {
-          final icon = await _createClusterIcon(item.clusterCount!);
-          if (!mounted || !_isAddingMarkers) return;
-          final marker = NMarker(
-            id: 'cluster_${item.clusterLat}_${item.clusterLng}',
-            position: NLatLng(item.clusterLat!, item.clusterLng!),
-            icon: icon,
-            anchor: const NPoint(0.5, 0.5),
-          );
-          marker.setOnTapListener((_) {
-            _mapController?.updateCamera(
-              NCameraUpdate.scrollAndZoomTo(
-                target: NLatLng(item.clusterLat!, item.clusterLng!),
-                zoom: _currentZoom + 2,
-              ),
-            );
-          });
-          if (!mounted || !_isAddingMarkers || _mapController == null) return;
-          try {
-            _mapController!.addOverlay(marker);
-          } on MissingPluginException catch (_) {
-            return;
-          }
-        } else {
+        {
           final pin = item.pin!;
           final isSelected = widget.selectionMode
               ? _selectedPinIds.contains(pin.id)
@@ -903,12 +796,6 @@ class _SportChipRow extends StatelessWidget {
 /// 클러스터 또는 개별 핀을 나타내는 헬퍼 클래스
 class _ClusterOrPin {
   final Pin? pin;
-  final double? clusterLat;
-  final double? clusterLng;
-  final int? clusterCount;
-  final List<Pin>? pins;
 
-  _ClusterOrPin({this.pin, this.clusterLat, this.clusterLng, this.clusterCount, this.pins});
-
-  bool get isCluster => clusterCount != null;
+  _ClusterOrPin({this.pin});
 }
