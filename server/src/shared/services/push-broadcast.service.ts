@@ -2,8 +2,14 @@ import * as admin from 'firebase-admin';
 import { In } from 'typeorm';
 import { AppDataSource } from '../../config/database.js';
 import { getMessaging } from '../../config/firebase.js';
+import { redis } from '../../config/redis.js';
 import { DeviceToken } from '../../entities/device-token.entity.js';
 import { getCampaign, pickCampaignMessage } from './push-campaign.service.js';
+
+/** 전체발송이 나간 날짜 키 — CODE 캠페인의 1일 1푸시 가드가 공유한다. */
+export function broadcastSentKey(date = new Date()): string {
+  return `campaign:broadcast_sent:${date.toISOString().slice(0, 10)}`;
+}
 
 const CHUNK = 500; // FCM sendEachForMulticast 한도
 
@@ -96,6 +102,10 @@ export async function broadcastCampaign(
     );
     deactivated = staleIds.length;
   }
+
+  // 전체발송이 나간 날 표시 — CODE 캠페인(notification-campaign.worker)이 같은 유저에게
+  // 추가로 발송하지 않도록(1일 1푸시). 26h TTL.
+  await redis.set(broadcastSentKey(), '1', 'EX', 93600);
 
   return { campaignKey, title, target: tokens.length, success, failure, deactivated };
 }

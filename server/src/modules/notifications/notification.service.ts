@@ -14,7 +14,8 @@ import type { ListNotificationsQuery } from './notification.schema.js';
 // PRD 섹션 4.10.4
 // ─────────────────────────────────────
 
-const TYPE_TO_SETTING: Record<NotificationType, string> = {
+// Partial — 매핑이 없는 타입(예: CAMPAIGN)은 send() 설정 게이트를 통과한다.
+const TYPE_TO_SETTING: Partial<Record<NotificationType, string>> = {
   MATCH_FOUND: 'matchFound',
   MATCH_REQUEST_RECEIVED: 'matchRequest',
   PIN_MATCH_REQUEST: 'matchRequest',
@@ -41,7 +42,9 @@ const TYPE_TO_SETTING: Record<NotificationType, string> = {
   TIER_CHANGED: 'scoreChange',
   RESULT_DEADLINE: 'gameResult',
   COMMUNITY_REPLY: 'communityReply',
-  CAMPAIGN: 'campaign', // 캠페인 알림 (inactive_nudge / rank_drop_alert — 워커에서 직접 체크)
+  // CAMPAIGN 은 매핑하지 않는다 — 워커(notification-campaign.worker)가 이미
+  // inactive_nudge/rank_drop_alert 를 체크한 뒤 호출하므로 여기서는 게이트를 통과시킨다.
+  // (notification_settings 에 'campaign' 컬럼이 없어 게이트에 항상 걸려 전량 silent drop 되던 버그 수정)
   ADMIN: 'matchFound', // 운영자 공지 — matchFound 채널로 강제 발송 (별도 토글 없음)
   // 노쇼 신고 관련 — 사용자에게 매우 중요한 정보, matchFound 채널 사용
   NOSHOW_REPORT_RECEIVED: 'matchFound',

@@ -15,7 +15,9 @@ export function isDndExempt(type: NotificationType): boolean {
     type === 'MATCH_PENDING_ACCEPT' ||
     type === 'MATCH_ACCEPT_REMINDER' ||
     type === 'MATCH_ACCEPTED' ||
-    type === 'MATCH_BOTH_ACCEPTED'
+    type === 'MATCH_BOTH_ACCEPTED' ||
+    // 자동매칭 제안도 하드 타임아웃(120s)이 있어 DND 로 드롭되면 페어가 깨진다 → DND 무시 발송.
+    type === 'AUTO_MATCH_OFFER'
   );
 }
 
