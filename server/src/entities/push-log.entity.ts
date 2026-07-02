@@ -18,8 +18,9 @@ export class PushLog {
   @PrimaryGeneratedColumn('uuid')
   id!: string;
 
-  @Column({ name: 'user_id', type: 'uuid' })
-  userId!: string;
+  /** 수신 유저. 전체발송(broadcast) 요약 행은 특정 유저가 없어 NULL. */
+  @Column({ name: 'user_id', type: 'uuid', nullable: true })
+  userId!: string | null;
 
   @Column({ type: 'varchar', length: 50 })
   type!: string;

@@ -330,14 +330,19 @@ export class GamesService {
     }
 
     // 한 쪽만 제출한 경우: 상대방에게 알림
+    // 발송 실패가 아래 자동확정 잡 등록을 막으면 안 된다 — 잡 없으면 게임이 확정되지 않고 방치됨.
     if (this.notificationService) {
-      await this.notificationService.send({
-        userId: opponentUserId,
-        type: 'GAME_RESULT_SUBMITTED',
-        title: '경기 결과 입력 요청',
-        body: '상대방이 경기 결과를 입력했습니다. 3분 내에 결과를 입력해 주세요.',
-        data: { gameId, deepLink: `/games/${gameId}/result` },
-      });
+      try {
+        await this.notificationService.send({
+          userId: opponentUserId,
+          type: 'GAME_RESULT_SUBMITTED',
+          title: '경기 결과 입력 요청',
+          body: '상대방이 경기 결과를 입력했습니다. 3분 내에 결과를 입력해 주세요.',
+          data: { gameId, deepLink: `/games/${gameId}/result` },
+        });
+      } catch (err) {
+        console.error(`[SubmitResult] 결과입력 알림 발송 실패 gameId=${gameId}:`, (err as Error).message);
+      }
     }
 
     // 3분 후 자동 확정 delayed job 등록 (상대방 미입력 시 제출된 결과 채택)

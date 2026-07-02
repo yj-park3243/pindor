@@ -4,6 +4,7 @@ import { AppDataSource } from '../../config/database.js';
 import { getMessaging } from '../../config/firebase.js';
 import { redis } from '../../config/redis.js';
 import { DeviceToken } from '../../entities/device-token.entity.js';
+import { PushLog } from '../../entities/push-log.entity.js';
 import { getCampaign, pickCampaignMessage } from './push-campaign.service.js';
 
 /** 전체발송이 나간 날짜 키 — CODE 캠페인의 1일 1푸시 가드가 공유한다. */
@@ -106,6 +107,23 @@ export async function broadcastCampaign(
   // 전체발송이 나간 날 표시 — CODE 캠페인(notification-campaign.worker)이 같은 유저에게
   // 추가로 발송하지 않도록(1일 1푸시). 26h TTL.
   await redis.set(broadcastSentKey(), '1', 'EX', 93600);
+
+  // 발송 결과를 push_logs 에 요약 1행 기록 — 전체발송 이력이 콘솔 로그에만 남던 공백 보완.
+  // (userId=NULL 이 broadcast 요약 행 표식. 보관 주기는 push-log-cleanup 의 7일 정책을 따름)
+  try {
+    await AppDataSource.getRepository(PushLog).insert({
+      userId: null,
+      type: campaign.key,
+      title,
+      body,
+      data: { deepLink, broadcast: true },
+      targetCount: tokens.length,
+      successCount: success,
+      failureCount: failure,
+    });
+  } catch (err) {
+    console.error('[Broadcast] push_log 기록 실패:', (err as Error).message);
+  }
 
   return { campaignKey, title, target: tokens.length, success, failure, deactivated };
 }

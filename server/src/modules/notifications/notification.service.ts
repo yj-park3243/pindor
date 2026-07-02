@@ -45,7 +45,8 @@ const TYPE_TO_SETTING: Partial<Record<NotificationType, string>> = {
   // CAMPAIGN 은 매핑하지 않는다 — 워커(notification-campaign.worker)가 이미
   // inactive_nudge/rank_drop_alert 를 체크한 뒤 호출하므로 여기서는 게이트를 통과시킨다.
   // (notification_settings 에 'campaign' 컬럼이 없어 게이트에 항상 걸려 전량 silent drop 되던 버그 수정)
-  ADMIN: 'matchFound', // 운영자 공지 — matchFound 채널로 강제 발송 (별도 토글 없음)
+  // ADMIN 도 매핑하지 않는다 — 운영자 공지는 유저 토글과 무관하게 항상 발송.
+  // (matchFound 로 매핑돼 있어 matchFound OFF 유저가 공지를 못 받던 문제 수정)
   // 노쇼 신고 관련 — 사용자에게 매우 중요한 정보, matchFound 채널 사용
   NOSHOW_REPORT_RECEIVED: 'matchFound',
   NOSHOW_REPORT_APPROVED: 'matchFound',
