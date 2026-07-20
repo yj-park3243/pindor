@@ -6,7 +6,19 @@ set -e
 
 KEY="$HOME/WebProject2/match/spots-key.pem"
 HOST="ec2-user@43.203.165.114"
-DB_CMD="PGPASSWORD='SpotsDB2026!' psql -h spots-db.cuhooenm6qww.ap-northeast-2.rds.amazonaws.com -U spots_admin -d spots"
+
+# DB 비밀번호는 코드에 하드코딩하지 않는다. 아래 중 하나로 주입:
+#   1) 환경변수:  PGPASSWORD='...' bash reset-matching.sh
+#   2) 서버의 ~/spots-server/.env 를 SSH로 읽어 DATABASE_URL 에서 추출 (기본)
+if [ -z "$PGPASSWORD" ]; then
+  PGPASSWORD=$(ssh -i "$KEY" "$HOST" "grep -E '^DATABASE_URL=' ~/spots-server/.env | sed -E 's#.*://[^:]+:([^@]+)@.*#\1#'")
+fi
+if [ -z "$PGPASSWORD" ]; then
+  echo "❌ DB 비밀번호를 얻지 못했습니다. PGPASSWORD 환경변수로 전달하세요."
+  exit 1
+fi
+export PGPASSWORD
+DB_CMD="psql -h spots-db.cuhooenm6qww.ap-northeast-2.rds.amazonaws.com -U spots_admin -d spots"
 
 echo "⚠️  매칭 관련 데이터를 모두 삭제합니다."
 echo "   (match_requests, matches, match_acceptances, games, chat, score_histories 등)"
