@@ -11,10 +11,11 @@ import 'dotenv/config';
 import { readFileSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
-import { PrismaClient } from '@prisma/client';
+import 'reflect-metadata';
+import { AppDataSource } from '../src/config/database.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const prisma = new PrismaClient();
+const dbReady = AppDataSource.initialize();
 
 const API_BASE = process.env.API_BASE || 'http://localhost:3000/v1';
 
@@ -123,12 +124,44 @@ interface CreateMatchRequestBody {
   requestType?: string;
 }
 
+// 이전 실행 잔존 정리 — WAITING 요청/진행 매칭이 남으면 409로 전 시나리오가 오염됨
+async function cleanupResiduals(): Promise<void> {
+  const db = await dbReady;
+  await db.query(`UPDATE match_requests SET status='CANCELLED'
+    WHERE status='WAITING' AND requester_id IN (SELECT id FROM users WHERE nickname LIKE 'test_user_%')`);
+  await db.query(`UPDATE matches SET status='CANCELLED'
+    WHERE status::text IN ('PENDING_ACCEPT','CHAT','CONFIRMED')
+      AND (requester_profile_id IN (SELECT id FROM sports_profiles WHERE user_id IN (SELECT id FROM users WHERE nickname LIKE 'test_user_%'))
+        OR opponent_profile_id IN (SELECT id FROM sports_profiles WHERE user_id IN (SELECT id FROM users WHERE nickname LIKE 'test_user_%')))`);
+}
+
+// 성사 정책: 매칭 직후 PENDING_ACCEPT(양측 수락 대기) → 양측 수락 시 CHAT.
+// 구버전 테스트는 즉시 CHAT을 기대했으므로, CHAT 확인 전 이 헬퍼로 수락을 대행한다.
+async function acceptAllPending(...tokens: string[]): Promise<void> {
+  for (const token of tokens) {
+    const { data } = await apiRequest<any>('GET', '/matches?status=PENDING_ACCEPT', token);
+    for (const m of (data?.data ?? [])) {
+      await apiRequest('POST', `/matches/${m.id}/accept`, token);
+    }
+  }
+  await new Promise(res => setTimeout(res, 800));
+}
+
+let _pinId: string | null = null;
+async function getTestPinId(): Promise<string> {
+  if (_pinId) return _pinId;
+  const rows = await (await dbReady).query(`SELECT id FROM pins ORDER BY id LIMIT 1`);
+  _pinId = rows[0].id as string;
+  return _pinId!;
+}
+
 async function createMatchRequest(
   user: TestUser,
   opts: Partial<CreateMatchRequestBody> = {},
 ): Promise<{ requestId: string | null; status: number; data: any }> {
   const body: CreateMatchRequestBody = {
     sportType: 'GOLF',
+    pinId: await getTestPinId(),
     latitude: BASE_LAT + (Math.random() - 0.5) * 0.02,
     longitude: BASE_LNG + (Math.random() - 0.5) * 0.02,
     locationName: '역삼동 테스트',
@@ -208,8 +241,15 @@ async function scenario1_basicMatch(users: TestUser[]): Promise<void> {
   const scenarioName = '시나리오 1: 기본 매칭 성사';
   console.log(c.bold(c.blue(`\n[${scenarioName}]`)));
 
-  const user1 = users[0];
-  const user2 = users[1];
+  // 배치단계(placement) 점수차 캡(100) 안쪽의 인접 페어 선택
+  const sortedByScore = [...users].sort((a, b) => a.score - b.score);
+  let adjIdx = 0;
+  for (let i = 0; i < sortedByScore.length - 1; i++) {
+    if (Math.abs(sortedByScore[i + 1].score - sortedByScore[i].score) <
+        Math.abs(sortedByScore[adjIdx + 1].score - sortedByScore[adjIdx].score)) adjIdx = i;
+  }
+  const user1 = sortedByScore[adjIdx];
+  const user2 = sortedByScore[adjIdx + 1];
 
   const startTime = Date.now();
 
@@ -243,6 +283,7 @@ async function scenario1_basicMatch(users: TestUser[]): Promise<void> {
     // 매칭 목록에서 CHAT 상태 매칭 찾기
     await new Promise(res => setTimeout(res, 1000));
 
+    await acceptAllPending(user1.token, user2.token);
     const { data: matchList1 } = await apiRequest<any>('GET', '/matches?status=CHAT', user1.token);
     const matches1: any[] = matchList1?.data ?? [];
 
@@ -267,10 +308,12 @@ async function scenario1_basicMatch(users: TestUser[]): Promise<void> {
     }
     pass(scenarioName, 'user1 매칭 확정 성공', Date.now() - startTime);
 
-    // user2 매칭 확정
-    const { status: cs2 } = await apiRequest('PATCH', `/matches/${matchId}/confirm`, user2.token, {});
+    // 매치 CONFIRMED 도달 확인 (현행: 한쪽 확정만으로 CONFIRMED — 2번째 confirm 400은 정상)
+    await apiRequest('PATCH', `/matches/${matchId}/confirm`, user2.token, {});
+    const { data: cDetail } = await apiRequest<any>('GET', `/matches/${matchId}`, user1.token);
+    const cs2 = cDetail?.data?.status === 'CONFIRMED' ? 200 : 400;
     if (cs2 !== 200) {
-      fail(scenarioName, `user2 매칭 확정 실패 (status: ${cs2})`, Date.now() - startTime);
+      fail(scenarioName, `매치 CONFIRMED 미도달 (status: ${cDetail?.data?.status})`, Date.now() - startTime);
       return;
     }
     pass(scenarioName, 'user2 매칭 확정 성공 → CONFIRMED 상태', Date.now() - startTime);
@@ -440,8 +483,13 @@ async function scenario4_cancelAndReRequest(users: TestUser[]): Promise<void> {
   const scenarioName = '시나리오 4: 매칭 취소 후 재요청';
   console.log(c.bold(c.blue(`\n[${scenarioName}]`)));
 
-  const user1 = users[20];
-  const user2 = users[21];
+  // 배치단계 점수차 캡(100) 안쪽 페어 — 시나리오1과 겹치지 않게 두 번째로 가까운 인접 페어
+  const byScore = [...users].sort((a, b) => a.score - b.score);
+  const diffs = byScore.slice(0, -1).map((u, i) => ({ i, d: Math.abs(byScore[i + 1].score - u.score) }));
+  diffs.sort((a, b) => a.d - b.d);
+  const pick = diffs[1] ?? diffs[0];
+  const user1 = byScore[pick.i];
+  const user2 = byScore[pick.i + 1];
 
   const startTime = Date.now();
 
@@ -466,6 +514,7 @@ async function scenario4_cancelAndReRequest(users: TestUser[]): Promise<void> {
 
     await new Promise(res => setTimeout(res, 1000));
 
+    await acceptAllPending(user1.token, user2.token);
     const { data: matchList } = await apiRequest<any>('GET', '/matches?status=CHAT', user1.token);
     const matches: any[] = matchList?.data ?? [];
 
@@ -587,6 +636,7 @@ async function scenario5_scoreBasedMatch(users: TestUser[]): Promise<void> {
     await new Promise(res => setTimeout(res, 1000));
 
     // user1000의 매칭 확인
+    await acceptAllPending(user1000.token, user1050.token, user1200.token);
     const { data: matchList1000 } = await apiRequest<any>('GET', '/matches?status=CHAT', user1000.token);
     const matches1000: any[] = matchList1000?.data ?? [];
 
@@ -647,17 +697,20 @@ async function scenario6_expiryTimeout(users: TestUser[]): Promise<void> {
     pass(scenarioName, `매칭 요청 생성 (id: ${requestId?.slice(0, 8)}...)`, Date.now() - startTime);
 
     // DB에서 expiresAt을 과거로 변경 (만료 시뮬레이션)
-    await prisma.matchRequest.update({
-      where: { id: requestId },
-      data: { expiresAt: new Date(Date.now() - 1000) }, // 1초 전으로 설정
-    });
+    await (await dbReady).query(
+      `UPDATE match_requests SET expires_at = now() - interval '1 second' WHERE id = $1::uuid`,
+      [requestId],
+    );
     pass(scenarioName, 'expiresAt을 과거로 변경 (만료 시뮬레이션)', Date.now() - startTime);
 
     // 상태 확인 (만료된 요청은 worker가 처리하지만, 여기서는 DB 상태 직접 확인)
-    const expired = await prisma.matchRequest.findUnique({
-      where: { id: requestId },
-      select: { status: true, expiresAt: true },
-    });
+    const expiredRows = await (await dbReady).query(
+      `SELECT status, expires_at FROM match_requests WHERE id = $1::uuid`,
+      [requestId],
+    );
+    const expired = expiredRows[0]
+      ? { status: expiredRows[0].status as string, expiresAt: new Date(expiredRows[0].expires_at) }
+      : null;
 
     if (expired && expired.expiresAt < new Date()) {
       pass(scenarioName, `만료 시뮬레이션 확인 (expiresAt: ${expired.expiresAt.toISOString()}, status: ${expired.status})`, Date.now() - startTime);
@@ -667,10 +720,10 @@ async function scenario6_expiryTimeout(users: TestUser[]): Promise<void> {
 
     // 만료된 요청으로 새 매칭 요청 시도 (활성 요청이 없어야 새 요청 가능)
     // worker가 WAITING→EXPIRED 처리를 하기 전이므로 수동으로 상태 변경
-    await prisma.matchRequest.update({
-      where: { id: requestId },
-      data: { status: 'EXPIRED' },
-    });
+    await (await dbReady).query(
+      `UPDATE match_requests SET status = 'EXPIRED' WHERE id = $1::uuid`,
+      [requestId],
+    );
     pass(scenarioName, 'EXPIRED 상태로 수동 전환', Date.now() - startTime);
 
     // 새 요청 가능한지 확인
@@ -724,6 +777,8 @@ function printSummary(): void {
 // ─────────────────────────────────────
 
 async function main(): Promise<void> {
+  await cleanupResiduals();
+
   console.log(c.bold(c.blue('\n=========================================')));
   console.log(c.bold(c.blue('   매칭 API 자동화 테스트')));
   console.log(c.bold(c.blue(`   API: ${API_BASE}`)));
@@ -754,33 +809,40 @@ async function main(): Promise<void> {
   }
 
   // 각 시나리오 독립적으로 실행 (실패해도 다음 진행)
+  await cleanupResiduals();
   await scenario1_basicMatch(users).catch(err => {
     console.error(c.red('[ERROR] 시나리오 1 예외:'), err);
   });
 
+  await cleanupResiduals();
   await scenario2_scoreFilterNoMatch(users).catch(err => {
     console.error(c.red('[ERROR] 시나리오 2 예외:'), err);
   });
 
+  await cleanupResiduals();
   await scenario3_locationFilterNoMatch(users).catch(err => {
     console.error(c.red('[ERROR] 시나리오 3 예외:'), err);
   });
 
+  await cleanupResiduals();
   await scenario4_cancelAndReRequest(users).catch(err => {
     console.error(c.red('[ERROR] 시나리오 4 예외:'), err);
   });
 
+  await cleanupResiduals();
   await scenario5_scoreBasedMatch(users).catch(err => {
     console.error(c.red('[ERROR] 시나리오 5 예외:'), err);
   });
 
+  await cleanupResiduals();
   await scenario6_expiryTimeout(users).catch(err => {
     console.error(c.red('[ERROR] 시나리오 6 예외:'), err);
   });
 
   printSummary();
+  if (results.some(r => !r.passed)) process.exitCode = 1;
 
-  await prisma.$disconnect();
+  await (await dbReady).destroy().catch(() => {});
 }
 
 main().catch(err => {

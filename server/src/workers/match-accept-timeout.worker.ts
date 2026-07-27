@@ -1,7 +1,7 @@
 import { Worker, Queue, Job } from 'bullmq';
 import { AppDataSource } from '../config/database.js';
 import { redis, bullmqRedis } from '../config/redis.js';
-import type { MatchAcceptTimeoutJobData } from '../shared/types/index.js';
+import type { MatchAcceptTimeoutJobData, NotificationPayload } from '../shared/types/index.js';
 import {
   Match,
   MatchRequest,
@@ -20,13 +20,16 @@ import { NotificationService } from '../modules/notifications/notification.servi
 //   1. accept-timeout: 30분 내 미응답 처리 (수락 시간 만료)
 //   2. delayed-match: 점수 차이가 50~150 또는 150+ 인 경우 3분/5분 대기 후 매칭 성사
 
-// 수락 타임아웃 — 기본 10분. staging E2E 에서만 짧게 (ACCEPT_TIMEOUT_MS env)
+// 수락 타임아웃 — 기본 60분. staging E2E 에서만 짧게 (ACCEPT_TIMEOUT_MS env)
 const ACCEPT_TIMEOUT_MS = parseInt(
-  process.env.ACCEPT_TIMEOUT_MS ?? `${10 * 60 * 1000}`,
+  process.env.ACCEPT_TIMEOUT_MS ?? `${60 * 60 * 1000}`,
   10,
 );
 const ACCEPT_REMINDER_HALFWAY_MS = Math.floor(ACCEPT_TIMEOUT_MS / 2);
 const ACCEPT_REMINDER_NEAR_END_MS = Math.floor(ACCEPT_TIMEOUT_MS * 0.9);
+// 리마인더 라벨("N분 남음")은 예약 시점의 남은시간에서 계산 — TIMEOUT 변경 시 자동 반영.
+const ACCEPT_REMINDER_HALFWAY_LABEL = `${Math.round((ACCEPT_TIMEOUT_MS - ACCEPT_REMINDER_HALFWAY_MS) / 60000)}분`;
+const ACCEPT_REMINDER_NEAR_END_LABEL = `${Math.round((ACCEPT_TIMEOUT_MS - ACCEPT_REMINDER_NEAR_END_MS) / 60000)}분`;
 
 export const matchAcceptTimeoutQueue = new Queue<MatchAcceptTimeoutJobData>(
   'match-accept-timeout',
@@ -225,6 +228,9 @@ async function handleDelayedMatch(
 
   const expiresAt = new Date(Date.now() + ACCEPT_TIMEOUT_MS);
 
+  // 커밋 후 발송할 알림 — 트랜잭션 안에서 send 하면 실패 시 매치 생성 전체가 롤백되고,
+  // 커밋 전에 나간 푸시는 롤백 시 유령 푸시가 된다 ("커밋 후 발송" 원칙, matching.service 참조).
+  const pendingNotifs: NotificationPayload[] = [];
   await AppDataSource.transaction(async (manager) => {
     // 동시 생성 더블부킹 방지: 양측 요청을 락하고 둘 다 WAITING 인지 재확인한다.
     // (트랜잭션 밖 사전확인만으로는 워커끼리/즉시매칭과 경쟁 시 같은 페어로 2매치가 날 수 있음)
@@ -272,7 +278,7 @@ async function handleDelayedMatch(
       .where('id IN (:...ids)', { ids: [requesterRequestId, opponentRequestId] })
       .execute();
 
-    // 10분 타임아웃 job 등록
+    // 60분 타임아웃 job 등록
     await matchAcceptTimeoutQueue.add(
       'accept-timeout',
       {
@@ -290,8 +296,8 @@ async function handleDelayedMatch(
 
     // 매칭 수락 리마인더 job 등록 — 중간 + 종료 직전 (ACCEPT_TIMEOUT_MS 비율 기반)
     const reminders = [
-      { delay: ACCEPT_REMINDER_HALFWAY_MS, label: '5분' },
-      { delay: ACCEPT_REMINDER_NEAR_END_MS, label: '1분' },
+      { delay: ACCEPT_REMINDER_HALFWAY_MS, label: ACCEPT_REMINDER_HALFWAY_LABEL },
+      { delay: ACCEPT_REMINDER_NEAR_END_MS, label: ACCEPT_REMINDER_NEAR_END_LABEL },
     ];
     for (const { delay, label } of reminders) {
       for (const userId of [requesterUserId, opponentUserId]) {
@@ -324,30 +330,40 @@ async function handleDelayedMatch(
 
     // 양쪽 "수락하세요" 알림 — NotificationService 로 직접 영속(DB+FCM). pub/sub 은 비영속이라
     // match-api 재시작 중 publish 시 유실되어 두 사람이 MATCHED 로 묶인 채 방치되다 -5점까지 받는다.
-    await getNotificationService().send({
-      userId: requesterUserId,
-      type: 'MATCH_PENDING_ACCEPT',
-      title: '매칭 상대를 찾았습니다!',
-      body: `상대: ${(opponentProfile.user as any).nickname}. 수락하시겠습니까?`,
-      data: {
-        matchId: savedMatch.id,
-        opponentNickname: (opponentProfile.user as any).nickname,
-        deepLink: `/matches/${savedMatch.id}/accept`,
+    pendingNotifs.push(
+      {
+        userId: requesterUserId,
+        type: 'MATCH_PENDING_ACCEPT',
+        title: '매칭 상대를 찾았습니다!',
+        body: `상대: ${(opponentProfile.user as any).nickname}. 수락하시겠습니까?`,
+        data: {
+          matchId: savedMatch.id,
+          opponentNickname: (opponentProfile.user as any).nickname,
+          deepLink: `/matches/${savedMatch.id}/accept`,
+        },
       },
-    });
-
-    await getNotificationService().send({
-      userId: opponentUserId,
-      type: 'MATCH_PENDING_ACCEPT',
-      title: '매칭 상대를 찾았습니다!',
-      body: `상대: ${(requesterProfile.user as any).nickname}. 수락하시겠습니까?`,
-      data: {
-        matchId: savedMatch.id,
-        opponentNickname: (requesterProfile.user as any).nickname,
-        deepLink: `/matches/${savedMatch.id}/accept`,
+      {
+        userId: opponentUserId,
+        type: 'MATCH_PENDING_ACCEPT',
+        title: '매칭 상대를 찾았습니다!',
+        body: `상대: ${(requesterProfile.user as any).nickname}. 수락하시겠습니까?`,
+        data: {
+          matchId: savedMatch.id,
+          opponentNickname: (requesterProfile.user as any).nickname,
+          deepLink: `/matches/${savedMatch.id}/accept`,
+        },
       },
-    });
+    );
   });
+
+  // 커밋 후 발송 — 실패해도 매치는 이미 생성됨 (타임아웃/리마인더 잡도 등록 완료)
+  for (const p of pendingNotifs) {
+    try {
+      await getNotificationService().send(p);
+    } catch (err) {
+      console.error(`[DelayedMatch] 알림 발송 실패 user=${p.userId}:`, (err as Error).message);
+    }
+  }
 
   console.info(
     `[DelayedMatch] Match created: requester=${requesterUserId}, opponent=${opponentUserId}`,
@@ -401,6 +417,9 @@ async function handleAcceptTimeout(
   const hasPenalty = expiredPendingAcceptances.length > 0 && acceptedAcceptances.length > 0;
 
   let alreadyResolved = false;
+  // 커밋 후 발송할 알림 — 트랜잭션 안에서 send 하면 실패 시 패널티/요청복구가 통째로 롤백되고,
+  // 커밋 전에 나간 푸시는 롤백 시 유령 푸시가 된다 ("커밋 후 발송" 원칙).
+  const pendingNotifs: NotificationPayload[] = [];
   await AppDataSource.transaction(async (manager) => {
     // PENDING_ACCEPT 일 때만 CANCEL(조건부). affected===0이면 그 사이 양측수락으로 CHAT 성사된(또는
     // 이미 취소된) 매치 → 패널티·요청복구·알림을 모두 건너뛴다(성사 매치 강제취소·오패널티 방지).
@@ -474,29 +493,23 @@ async function handleAcceptTimeout(
           }));
         }
 
-        // 미응답 유저에게 패널티 알림
-        await redis.publish(
-          'system_notification',
-          JSON.stringify({
-            userId: acc.userId,
-            type: 'MATCH_ACCEPT_TIMEOUT',
-            title: '매칭 수락 시간 만료 (패널티)',
-            body: `수락 시간이 만료되어 매칭이 취소되었습니다. -${PENALTY_POINTS}점 패널티가 적용되었습니다.`,
-            data: { matchId, deepLink: '/matches/requests' },
-          }),
-        );
+        // 미응답 유저에게 패널티 알림 — 영속 send(DB+FCM). pub/sub 은 재시작 중 유실.
+        pendingNotifs.push({
+          userId: acc.userId,
+          type: 'MATCH_ACCEPT_TIMEOUT',
+          title: '매칭 수락 시간 만료 (패널티)',
+          body: `수락 시간이 만료되어 매칭이 취소되었습니다. -${PENALTY_POINTS}점 패널티가 적용되었습니다.`,
+          data: { matchId, deepLink: '/matches/requests' },
+        });
       } else {
-        // 양측 모두 미응답: 패널티 없이 안내만
-        await redis.publish(
-          'system_notification',
-          JSON.stringify({
-            userId: acc.userId,
-            type: 'MATCH_ACCEPT_TIMEOUT',
-            title: '매칭 수락 시간 만료',
-            body: '수락 시간이 만료되어 매칭이 취소되었습니다.',
-            data: { matchId, deepLink: '/matches/requests' },
-          }),
-        );
+        // 양측 모두 미응답: 패널티 없이 안내만 — 영속 send(DB+FCM).
+        pendingNotifs.push({
+          userId: acc.userId,
+          type: 'MATCH_ACCEPT_TIMEOUT',
+          title: '매칭 수락 시간 만료',
+          body: '수락 시간이 만료되어 매칭이 취소되었습니다.',
+          data: { matchId, deepLink: '/matches/requests' },
+        });
       }
     }
 
@@ -552,19 +565,25 @@ async function handleAcceptTimeout(
         }));
       }
 
-      // 수락한 유저에게 알림
-      await redis.publish(
-        'system_notification',
-        JSON.stringify({
-          userId: acc.userId,
-          type: 'MATCH_ACCEPT_TIMEOUT',
-          title: '매칭이 취소되었습니다',
-          body: '상대방이 시간 내에 응답하지 않아 매칭이 취소되었습니다. 다시 매칭을 시도할 수 있습니다.',
-          data: { matchId, deepLink: '/matches/requests' },
-        }),
-      );
+      // 수락한 유저에게 알림 — 영속 send(DB+FCM).
+      pendingNotifs.push({
+        userId: acc.userId,
+        type: 'MATCH_ACCEPT_TIMEOUT',
+        title: '매칭이 취소되었습니다',
+        body: '상대방이 시간 내에 응답하지 않아 매칭이 취소되었습니다. 다시 매칭을 시도할 수 있습니다.',
+        data: { matchId, deepLink: '/matches/requests' },
+      });
     }
   });
+
+  // 커밋 후 발송 — 실패해도 취소/패널티는 이미 확정됨 (alreadyResolved 면 배열이 비어 no-op)
+  for (const p of pendingNotifs) {
+    try {
+      await getNotificationService().send(p);
+    } catch (err) {
+      console.error(`[AcceptTimeout] 알림 발송 실패 user=${p.userId}:`, (err as Error).message);
+    }
+  }
 
   if (alreadyResolved) return; // 이미 성사(CHAT)/취소된 매치 — 취소 알림 발행 안 함
 

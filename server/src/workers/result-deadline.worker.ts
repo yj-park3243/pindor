@@ -69,7 +69,6 @@ export const resultDeadlineWorker = new Worker<ResultDeadlineJobData>(
             title: '경기 결과 입력 마감 임박',
             body: `경기 결과 입력 기한이 ${Math.round(hoursUntilDeadline)}시간 남았습니다.`,
             data: { gameId, deepLink: `/games/${gameId}/result` },
-            saveToDb: false,
           }),
         );
       }

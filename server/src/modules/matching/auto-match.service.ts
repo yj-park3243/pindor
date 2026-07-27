@@ -22,14 +22,14 @@ import type { INotificationService } from '../../shared/types/index.js';
 // ─────────────────────────────────────
 // 타임아웃/상한 (staging E2E 에서 env로 단축 가능)
 // ─────────────────────────────────────
-// 후보(B) 제안 응답 대기 — 기본 2분
+// 후보(B) 제안 응답 대기 — 기본 30분
 const AUTO_OFFER_TIMEOUT_MS = parseInt(
-  process.env.AUTO_OFFER_TIMEOUT_MS ?? `${2 * 60 * 1000}`,
+  process.env.AUTO_OFFER_TIMEOUT_MS ?? `${30 * 60 * 1000}`,
   10,
 );
-// 요청자(A) 최종확인 대기 — 기본 10분 (B 수락 후부터)
+// 요청자(A) 최종확인 대기 — 기본 30분 (B 수락 후부터)
 const AUTO_CONFIRM_TIMEOUT_MS = parseInt(
-  process.env.AUTO_CONFIRM_TIMEOUT_MS ?? `${10 * 60 * 1000}`,
+  process.env.AUTO_CONFIRM_TIMEOUT_MS ?? `${30 * 60 * 1000}`,
   10,
 );
 // 후보 1명이 하루에 받을 수 있는 자동매칭 제안 상한 (무한 타진 방지)
@@ -155,7 +155,7 @@ export class AutoMatchService {
   // 제안받기(auto_match_enabled) 를 켠 대기자들을 핀·종목별로 모아 점수가 가까운 순으로
   // 페어를 만들고, 점수가 낮은 쪽(X)에게 먼저 제안한다. X 가 수락하면 onCandidateAccepted
   // 가 다른 쪽(Y)에게 최종확인을 요청하고, Y 까지 수락하면 성사된다(기존 createOffer 흐름 재사용).
-  // 선호조건(성별/나이/점수폭)은 적용하지 않는다. 7일 내 페어였던 쌍·24시간 내 대전·차단은 제외.
+  // 선호조건(성별/나이/점수폭)은 적용하지 않는다. 7일 내 페어였던 쌍·24시간 내 대전·차단·7일+ 미접속은 제외.
   // ─────────────────────────────────────
   async runPairing(): Promise<void> {
     // 운영시간(KST 09~22시)에만 페어링 — 새벽 매칭 알림 못 받는 문제.
@@ -215,6 +215,8 @@ export class AutoMatchService {
         AND sp.sport_type = amt.sport_type AND sp.is_active = true
       JOIN pins tp ON tp.id = amt.pin_id
       WHERE u.status = 'ACTIVE'
+        -- 7일+ 미접속 유저 제외 (오래 안 들어온 유저에게 제안해봐야 응답 없음 → 상대 시간만 낭비)
+        AND u.last_login_at > NOW() - INTERVAL '7 days'
         AND EXISTS (
           SELECT 1 FROM device_tokens dt
           WHERE dt.user_id = u.id AND dt.is_active = true
@@ -234,9 +236,19 @@ export class AutoMatchService {
         AND (
           ns.auto_match_daily_limit = 0
           OR (
-            SELECT COUNT(*) FROM auto_match_offers o
-            WHERE o.candidate_profile_id = sp.id
-              AND o.offered_at >= (date_trunc('day', (NOW() AT TIME ZONE 'Asia/Seoul')) AT TIME ZONE 'Asia/Seoul')
+            (
+              SELECT COUNT(*) FROM auto_match_offers o
+              WHERE o.candidate_profile_id = sp.id
+                AND o.offered_at >= (date_trunc('day', (NOW() AT TIME ZONE 'Asia/Seoul')) AT TIME ZONE 'Asia/Seoul')
+            )
+            -- second(최종확인측)로 페어에 들어간 횟수도 상한에 포함 —
+            -- candidate_profile_id 는 first 만 기록되므로 pair_generated 요청으로 센다.
+            + (
+              SELECT COUNT(*) FROM match_requests pmr
+              WHERE pmr.requester_id = amt.user_id
+                AND pmr.pair_generated = true
+                AND pmr.created_at >= (date_trunc('day', (NOW() AT TIME ZONE 'Asia/Seoul')) AT TIME ZONE 'Asia/Seoul')
+            )
           ) < ns.auto_match_daily_limit
         )
       ORDER BY amt.pin_id, amt.sport_type, COALESCE(sp.current_score, 1000)`,
@@ -386,6 +398,7 @@ export class AutoMatchService {
         isCasual: false,
         isAuto: true,
         autoState: AutoMatchState.OFFERING,
+        pairGenerated: true,
         expiresAt: new Date(Date.now() + ttlMs),
       }),
     );
@@ -584,6 +597,8 @@ export class AutoMatchService {
           AND ST_DWithin(cfp.center, rp.center, $10)
           AND u.id != $3::uuid
           AND u.status = 'ACTIVE'
+          -- 7일+ 미접속 유저는 자동매칭 후보에서 제외
+          AND u.last_login_at > NOW() - INTERVAL '7 days'
           AND EXISTS (
             SELECT 1 FROM device_tokens dt
             WHERE dt.user_id = u.id AND dt.is_active = true
@@ -620,6 +635,25 @@ export class AutoMatchService {
             WHERE o2.candidate_profile_id = sp.id
               AND o2.offered_at > NOW() - INTERVAL '1 day'
           ) < $7
+          -- 후보 개인의 일일 상한(auto_match_daily_limit)도 적용 — 시스템 상한($7)만 보면
+          -- 유저가 3으로 줄여도 이 경로(동시모드/일반요청 타진)로는 10건까지 새어나간다.
+          -- runPairing 게이트와 동일 기준(KST 달력일, 0=무제한, second측 pair_generated 포함).
+          AND (
+            ns.auto_match_daily_limit = 0
+            OR (
+              (
+                SELECT COUNT(*) FROM auto_match_offers o3
+                WHERE o3.candidate_profile_id = sp.id
+                  AND o3.offered_at >= (date_trunc('day', (NOW() AT TIME ZONE 'Asia/Seoul')) AT TIME ZONE 'Asia/Seoul')
+              )
+              + (
+                SELECT COUNT(*) FROM match_requests pmr
+                WHERE pmr.requester_id = u.id
+                  AND pmr.pair_generated = true
+                  AND pmr.created_at >= (date_trunc('day', (NOW() AT TIME ZONE 'Asia/Seoul')) AT TIME ZONE 'Asia/Seoul')
+              )
+            ) < ns.auto_match_daily_limit
+          )
         ORDER BY sp.id, ST_Distance(cfp.center, rp.center) ASC
       ) cand
       ORDER BY ABS(cand."currentScore" - $8) ASC, cand."dist" ASC
@@ -800,23 +834,29 @@ export class AutoMatchService {
       select: { nickname: true } as any,
     });
     if (this.notificationService) {
-      await this.notificationService.send({
-        userId: candidate.userId,
-        type: 'AUTO_MATCH_OFFER',
-        title: '자동 매칭 제안이 도착했어요!',
-        body: simultaneous
-          ? `${(requester as any)?.nickname ?? '상대'}님과 매칭할까요? 수락하면 바로 성사됩니다.`
-          : `${(requester as any)?.nickname ?? '상대'}님과 매칭할까요? 수락하면 상대가 최종 확인합니다.`,
-        data: { matchId, deepLink: `/matches/${matchId}/accept` },
-      });
-      if (simultaneous) {
+      // 발송 실패가 아래 타임아웃 잡 등록을 막으면 안 된다 — 잡 없이 OFFERING 으로 남으면
+      // 재시도 경로들이 조기 return 하는 좀비 오퍼가 된다 (앱 폴링 getPendingOffer 가 fallback).
+      try {
         await this.notificationService.send({
-          userId: request.requesterId,
+          userId: candidate.userId,
           type: 'AUTO_MATCH_OFFER',
           title: '자동 매칭 제안이 도착했어요!',
-          body: `${(candidate as any)?.nickname ?? '상대'}님과 매칭할까요? 수락하면 바로 성사됩니다.`,
+          body: simultaneous
+            ? `${(requester as any)?.nickname ?? '상대'}님과 매칭할까요? 수락하면 바로 성사됩니다.`
+            : `${(requester as any)?.nickname ?? '상대'}님과 매칭할까요? 수락하면 상대가 최종 확인합니다.`,
           data: { matchId, deepLink: `/matches/${matchId}/accept` },
         });
+        if (simultaneous) {
+          await this.notificationService.send({
+            userId: request.requesterId,
+            type: 'AUTO_MATCH_OFFER',
+            title: '자동 매칭 제안이 도착했어요!',
+            body: `${(candidate as any)?.nickname ?? '상대'}님과 매칭할까요? 수락하면 바로 성사됩니다.`,
+            data: { matchId, deepLink: `/matches/${matchId}/accept` },
+          });
+        }
+      } catch (err) {
+        console.error(`[AutoMatch] 제안 푸시 발송 실패 matchId=${matchId}:`, (err as Error).message);
       }
     }
 
@@ -827,6 +867,18 @@ export class AutoMatchService {
       { matchId, requestId: request.id, candidateUserId: candidate.userId },
       { delay: simultaneous ? AUTO_CONFIRM_TIMEOUT_MS : AUTO_OFFER_TIMEOUT_MS, jobId: `auto-offer-timeout-${matchId}` },
     );
+
+    // B(후보) 수락 리마인더 — 만료 10분 전에 후보에게 재알림 (아직 OFFERED 일 때만 발송).
+    // 남은 시한이 10분 이하(예: staging E2E 단축 env)면 예약하지 않는다.
+    const offerReminderDelay =
+      (simultaneous ? AUTO_CONFIRM_TIMEOUT_MS : AUTO_OFFER_TIMEOUT_MS) - 10 * 60 * 1000;
+    if (offerReminderDelay > 0) {
+      await this.offerTimeoutQueue.add(
+        'offer-reminder',
+        { matchId, candidateUserId: candidate.userId },
+        { delay: offerReminderDelay, jobId: `auto-offer-reminder-${matchId}` },
+      );
+    }
   }
 
   // ─────────────────────────────────────
@@ -892,10 +944,13 @@ export class AutoMatchService {
       { delay: AUTO_CONFIRM_TIMEOUT_MS, jobId: `auto-confirm-timeout-${matchId}` },
     );
 
-    // A 최종확인 리마인더 — 중간(5분)+종료직전(1분). 일반 매칭 리마인더와 동일한 안내.
+    // A 최종확인 리마인더 — 중간+종료직전. 일반 매칭 리마인더와 동일한 안내.
+    // 라벨("N분 남음")은 예약 시점의 남은시간에서 계산 — TIMEOUT 변경 시 자동 반영.
+    const confirmHalfwayDelay = Math.floor(AUTO_CONFIRM_TIMEOUT_MS / 2);
+    const confirmNearEndDelay = Math.floor(AUTO_CONFIRM_TIMEOUT_MS * 0.9);
     const confirmReminders = [
-      { delay: Math.floor(AUTO_CONFIRM_TIMEOUT_MS / 2), label: '5분' },
-      { delay: Math.floor(AUTO_CONFIRM_TIMEOUT_MS * 0.9), label: '1분' },
+      { delay: confirmHalfwayDelay, label: `${Math.round((AUTO_CONFIRM_TIMEOUT_MS - confirmHalfwayDelay) / 60000)}분` },
+      { delay: confirmNearEndDelay, label: `${Math.round((AUTO_CONFIRM_TIMEOUT_MS - confirmNearEndDelay) / 60000)}분` },
     ];
     for (const { delay, label } of confirmReminders) {
       await this.confirmTimeoutQueue.add(
@@ -1051,19 +1106,69 @@ export class AutoMatchService {
   }
 
   // ─────────────────────────────────────
+  // B(후보) 수락 리마인더 (offer-reminder 잡 → 워커가 호출)
+  // offer 가 아직 OFFERED(B 미응답) 일 때만 발송
+  // ─────────────────────────────────────
+  async handleOfferReminder(matchId: string, candidateUserId: string): Promise<void> {
+    const offer = await this.offerRepo.findOne({
+      where: { matchId, status: AutoMatchOfferStatus.OFFERED },
+    });
+    if (!offer) return; // 순차: 이미 B_ACCEPTED/거절/취소로 전이됨
+    // 동시 모드는 B 가 먼저 수락해도 offer 가 OFFERED 로 남아 A 확인을 기다리므로,
+    // 후보(B) 개인의 acceptance 응답 여부까지 확인해 이미 응답한 B 에겐 보내지 않는다.
+    const bAcceptance = await this.matchAcceptanceRepo.findOne({
+      where: { matchId, userId: candidateUserId },
+    });
+    if (!bAcceptance || bAcceptance.accepted !== null) return;
+    if (this.notificationService) {
+      await this.notificationService.send({
+        userId: candidateUserId,
+        type: 'MATCH_ACCEPT_REMINDER',
+        title: '수락 대기 중인 매칭이 곧 만료돼요',
+        body: '지금 수락하지 않으면 매칭이 취소됩니다.',
+        data: { matchId, deepLink: `/matches/${matchId}/accept` },
+      });
+    }
+  }
+
+  // ─────────────────────────────────────
   // B 응답 타임아웃 처리 (타임아웃 워커가 호출)
   // ─────────────────────────────────────
   async handleOfferTimeout(matchId: string): Promise<void> {
     const offer = await this.offerRepo.findOne({ where: { matchId } });
     if (!offer || offer.status !== AutoMatchOfferStatus.OFFERED) return; // 이미 응답함
 
-    // Match 취소(PENDING_ACCEPT 일 때만). affected=0 이면 이미 성사(CHAT)/취소 →
-    // onOfferDeclined 로 offer/request 를 덮지 않는다(불일치 방지).
-    const res = await this.matchRepo.update(
-      { id: matchId, status: 'PENDING_ACCEPT' as any },
-      { status: 'CANCELLED' as any },
-    );
-    if ((res.affected ?? 0) === 0) return;
+    // 순차 vs 동시 모드 판정 — acceptance 재확인 가드는 순차 모드에만 적용한다.
+    // 순차(isAuto=true): B 수락 트랜잭션은 acceptance 만 쓰고 offer 의 OFFERED→B_ACCEPTED 전이는
+    //   커밋 이후(onCandidateAccepted)라, 단순 조건부 UPDATE 는 기한 직전의 유효 수락을 덮어 취소할 수
+    //   있다 → matches FOR UPDATE 후 후보 수락 여부를 재확인해 B_ACCEPTED 될 케이스를 보호.
+    // 동시(isAuto=false, 일반요청+자동후보): 양쪽이 독립 수락하고 둘 다 수락하면 acceptMatch 가 즉시
+    //   CHAT 으로 성사시킨다(→ 아래 rows.length===0 에 걸림). 여기 PENDING_ACCEPT 로 남았다는 건
+    //   최소 한쪽(요청자 A) 미수락이라는 뜻이므로, B 수락 여부와 무관하게 무조건 취소해야 한다.
+    //   (재확인 가드를 동시 모드에도 적용하면 B수락+A무응답 매치가 영구 좀비가 됨)
+    const reqForMode = await this.matchRequestRepo.findOne({ where: { id: offer.requestId } });
+    const isSequential = reqForMode?.isAuto === true;
+
+    const cancelled = await this.dataSource.transaction(async (manager) => {
+      const rows = await manager.query(
+        `SELECT id FROM matches WHERE id = $1::uuid AND status = 'PENDING_ACCEPT' FOR UPDATE`,
+        [matchId],
+      );
+      if (rows.length === 0) return false; // 이미 성사(CHAT)/취소
+      if (isSequential) {
+        const accepted = await manager.query(
+          `SELECT 1 FROM match_acceptances ma
+           JOIN sports_profiles sp ON sp.id = $2::uuid
+           WHERE ma.match_id = $1::uuid AND ma.user_id = sp.user_id AND ma.accepted = true
+           LIMIT 1`,
+          [matchId, offer.candidateProfileId],
+        );
+        if (accepted.length > 0) return false; // B 가 기한 직전 수락 — 취소하지 않는다(onCandidateAccepted 가 진행)
+      }
+      await manager.query(`UPDATE matches SET status = 'CANCELLED' WHERE id = $1::uuid`, [matchId]);
+      return true;
+    });
+    if (!cancelled) return;
     await this.onOfferDeclined(matchId, AutoMatchOfferStatus.B_TIMEOUT);
   }
 

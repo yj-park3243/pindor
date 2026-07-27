@@ -894,6 +894,7 @@ export class PinsService {
          FROM match_requests
         WHERE status = 'WAITING' AND expires_at > NOW()
           AND sport_type::text = $1 AND pin_id IS NOT NULL
+          AND is_auto = false
         GROUP BY pin_id`,
       [sportType],
     );
@@ -955,6 +956,7 @@ export class PinsService {
          FROM match_requests mr
          JOIN pins mp ON mp.id = mr.pin_id
         WHERE mr.status = 'WAITING' AND mr.expires_at > NOW()
+          AND mr.is_auto = false
           AND ST_DWithin(mp.center, (SELECT center FROM pins WHERE id = $1::uuid), $2)
         GROUP BY mr.sport_type`,
       [pinId, MATCH_RADIUS_M],

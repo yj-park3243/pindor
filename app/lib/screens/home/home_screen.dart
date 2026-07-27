@@ -26,6 +26,8 @@ import '../../repositories/notification_repository.dart';
 import '../../repositories/pin_repository.dart';
 import '../../widgets/common/loading_indicator.dart';
 import '../../widgets/common/ad_slot.dart';
+import '../../widgets/common/ambient_glow_background.dart';
+import '../../widgets/common/pressable.dart';
 import '../../widgets/common/user_avatar.dart';
 import 'package:timeago/timeago.dart' as timeago;
 
@@ -93,8 +95,13 @@ class HomeScreen extends ConsumerWidget {
       });
     });
 
-    return Scaffold(
-      backgroundColor: const Color(0xFF0A0A0A),
+    // 홈은 다크 메탈 질감 배경을 노출한다. 상위 탭 셸이 iOS에서 CupertinoPageScaffold(
+    // 불투명 배경)로 감싸 전역 배경이 가려지므로, 홈에서만 메탈 배경을 직접 깔고
+    // Scaffold를 투명 처리해 그 위로 콘텐츠를 얹는다.
+    return AmbientGlowBackground(
+      seed: 7,
+      child: Scaffold(
+      backgroundColor: Colors.transparent,
       appBar: _PindorAppBar(
         onNotificationTap: () => context.go(AppRoutes.notifications),
       ),
@@ -158,6 +165,7 @@ class HomeScreen extends ConsumerWidget {
             ],
           ),
         ),
+      ),
       ),
     );
   }
@@ -241,31 +249,32 @@ class _AutoMatchPromoCard extends ConsumerWidget {
             style: TextStyle(color: Colors.white, fontSize: 13, height: 1.4),
           ),
           const SizedBox(height: 14),
-          SizedBox(
-            width: double.infinity,
-            height: 46,
-            child: ElevatedButton(
-              key: const Key('autoMatchEnableButton'),
-              onPressed: () async {
-                await context.push(AppRoutes.autoMatchSettings);
-                ref.invalidate(autoMatchEnabledProvider);
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.white,
-                foregroundColor: const Color(0xFF7C4DFF),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                elevation: 0,
+          Pressable(
+            key: const Key('autoMatchEnableButton'),
+            onTap: () async {
+              await context.push(AppRoutes.autoMatchSettings);
+              ref.invalidate(autoMatchEnabledProvider);
+            },
+            child: Container(
+              width: double.infinity,
+              height: 46,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(12),
               ),
               child: const Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(Icons.bolt_rounded, size: 18),
+                  Icon(Icons.bolt_rounded, size: 18, color: Color(0xFF7C4DFF)),
                   SizedBox(width: 6),
                   Text(
                     '매칭 제안 켜기',
-                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                      color: Color(0xFF7C4DFF),
+                    ),
                   ),
                 ],
               ),
@@ -301,7 +310,7 @@ class _AutoMatchPromoCard extends ConsumerWidget {
             ),
           ),
           // 요일/시간대 설정 진입
-          GestureDetector(
+          Pressable(
             key: const Key('autoMatchScheduleButton'),
             onTap: () async {
             await context.push(AppRoutes.autoMatchSettings);
@@ -332,7 +341,7 @@ class _PindorAppBar extends ConsumerWidget implements PreferredSizeWidget {
     final unreadCount = ref.watch(unreadNotificationCountProvider);
 
     return AppBar(
-      backgroundColor: const Color(0xFF0A0A0A),
+      backgroundColor: Colors.transparent,
       elevation: 0,
       titleSpacing: 20,
       title: const Text(
@@ -545,7 +554,7 @@ class _MyPinStatusCard extends ConsumerWidget {
                     const Spacer(),
 
                     // 게시판 버튼
-                    GestureDetector(
+                    Pressable(
                       onTap: () =>
                           context.go('/pins/${pin.id}/board'),
                       child: Container(
@@ -917,7 +926,7 @@ class _TodayMatchOrCta extends ConsumerWidget {
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: GestureDetector(
+      child: Pressable(
         onTap: () async {
           // 홈그라운드 + 내 종목으로 바로 매칭 요청 페이지 진입 (랭크 전용).
           // 핀 미설정 시에는 지도에서 핀을 먼저 고르도록 보낸다.

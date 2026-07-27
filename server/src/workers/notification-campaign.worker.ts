@@ -1,12 +1,12 @@
 import { Queue, Worker, Job } from 'bullmq';
 import { AppDataSource } from '../config/database.js';
-import { bullmqRedis } from '../config/redis.js';
+import { bullmqRedis, redis } from '../config/redis.js';
 import { NotificationCampaignLog } from '../entities/notification-campaign-log.entity.js';
 import { PinRankingSnapshot } from '../entities/pin-ranking-snapshot.entity.js';
 import { RankingEntry } from '../entities/ranking-entry.entity.js';
 import { NotificationSettings } from '../entities/notification-settings.entity.js';
 import { getCampaign, pickCampaignMessage } from '../shared/services/push-campaign.service.js';
-import { broadcastCampaign } from '../shared/services/push-broadcast.service.js';
+import { broadcastCampaign, broadcastSentKey } from '../shared/services/push-broadcast.service.js';
 import { PushCampaign } from '../entities/push-campaign.entity.js';
 import type { INotificationService } from '../shared/types/index.js';
 import type { CampaignType } from '../entities/notification-campaign-log.entity.js';
@@ -52,6 +52,12 @@ function sportTypeKo(sportType: string): string {
 
 // sleep 헬퍼
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+// 오늘 전체발송(broadcast)이 나갔으면 CODE 캠페인은 1일 1푸시 정책상 생략한다.
+// (broadcast 는 notification_campaign_logs 에 안 남아 hasSentToday 가드 밖이므로 별도 마커로 확인)
+async function isBroadcastSentToday(): Promise<boolean> {
+  return (await redis.get(broadcastSentKey())) !== null;
+}
 
 // ─────────────────────────────────────
 // BullMQ Queue 정의
@@ -100,6 +106,10 @@ async function processInactive2d(notificationService: INotificationService): Pro
   const campaign = await getCampaign('INACTIVE_2D');
   if (!campaign?.enabled || campaign.messages.length === 0) {
     console.info('[CampaignWorker] INACTIVE_2D disabled/empty (DB) — skip');
+    return;
+  }
+  if (await isBroadcastSentToday()) {
+    console.info('[CampaignWorker] INACTIVE_2D — 오늘 전체발송 있었음, skip (1일 1푸시)');
     return;
   }
   const deepLink = campaign.deepLink ?? '/matches/create';
@@ -188,6 +198,10 @@ async function processNewUserNudge(notificationService: INotificationService): P
     console.info('[CampaignWorker] NEW_USER_NUDGE disabled/empty (DB) — skip');
     return;
   }
+  if (await isBroadcastSentToday()) {
+    console.info('[CampaignWorker] NEW_USER_NUDGE — 오늘 전체발송 있었음, skip (1일 1푸시)');
+    return;
+  }
   const deepLink = campaign.deepLink ?? '/matches/create';
   const logRepo = AppDataSource.getRepository(NotificationCampaignLog);
   const settingsRepo = AppDataSource.getRepository(NotificationSettings);
@@ -274,6 +288,10 @@ async function processRankDrop(notificationService: INotificationService): Promi
   const campaign = await getCampaign('RANK_DROP');
   if (!campaign?.enabled || campaign.messages.length === 0) {
     console.info('[CampaignWorker] RANK_DROP disabled/empty (DB) — skip');
+    return;
+  }
+  if (await isBroadcastSentToday()) {
+    console.info('[CampaignWorker] RANK_DROP — 오늘 전체발송 있었음, skip (1일 1푸시)');
     return;
   }
   const baseDeepLink = campaign.deepLink ?? '/matches/create';

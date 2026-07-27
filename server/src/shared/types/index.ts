@@ -106,7 +106,15 @@ export type NotificationType =
   | 'OPEN_ROOM_UPDATED'
   | 'OPEN_ROOM_REMIND'
   | 'AUTO_MATCH_OFFER'
-  | 'AUTO_MATCH_NO_RESULT';
+  | 'AUTO_MATCH_NO_RESULT'
+  | 'TEAM_INVITED'
+  | 'TEAM_MEMBER_JOINED'
+  | 'TEAM_MATCH_FOUND'
+  | 'TEAM_MATCH_CANCELLED'
+  | 'TEAM_RESULT_SUBMITTED'
+  | 'TEAM_RESULT_CONFIRMED'
+  | 'TEAM_RESULT_DISPUTED'
+  | 'TEAM_CHAT_MESSAGE';
 
 export interface NotificationPayload {
   userId: string;

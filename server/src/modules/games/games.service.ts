@@ -626,6 +626,7 @@ export class GamesService {
         userId,
         isConfirmed: dto.isConfirmed,
         comment: dto.comment,
+        confirmedAt: new Date(), // NOT NULL — 미지정 시 insert가 500으로 터짐
       }),
     );
 

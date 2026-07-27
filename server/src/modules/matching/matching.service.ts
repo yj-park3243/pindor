@@ -35,14 +35,17 @@ import { sendAdminAlert, escapeHtml } from '../../shared/services/telegram.servi
 import { AutoMatchService } from './auto-match.service.js';
 
 // ─────────────────────────────────────
-// 수락 타임아웃 — 기본 10분. staging E2E 에서만 짧게 (ACCEPT_TIMEOUT_MS env)
+// 수락 타임아웃 — 기본 60분. staging E2E 에서만 짧게 (ACCEPT_TIMEOUT_MS env)
 // ─────────────────────────────────────
 const ACCEPT_TIMEOUT_MS = parseInt(
-  process.env.ACCEPT_TIMEOUT_MS ?? `${10 * 60 * 1000}`,
+  process.env.ACCEPT_TIMEOUT_MS ?? `${60 * 60 * 1000}`,
   10,
 );
 const ACCEPT_REMINDER_HALFWAY_MS = Math.floor(ACCEPT_TIMEOUT_MS / 2);
 const ACCEPT_REMINDER_NEAR_END_MS = Math.floor(ACCEPT_TIMEOUT_MS * 0.9);
+// 리마인더 라벨("N분 남음")은 예약 시점의 남은시간에서 계산 — TIMEOUT 변경 시 자동 반영.
+const ACCEPT_REMINDER_HALFWAY_LABEL = `${Math.round((ACCEPT_TIMEOUT_MS - ACCEPT_REMINDER_HALFWAY_MS) / 60000)}분`;
+const ACCEPT_REMINDER_NEAR_END_LABEL = `${Math.round((ACCEPT_TIMEOUT_MS - ACCEPT_REMINDER_NEAR_END_MS) / 60000)}분`;
 
 // ─────────────────────────────────────
 // 나이 계산 헬퍼
@@ -117,15 +120,48 @@ export class MatchingService {
     try {
       // accepted IS NULL 인 미응답 acceptance 만 만료 대상. 이미 수락한(accepted=true)
       // 쪽이 있는 매치(특히 자동매칭: 후보 수락 후 요청자 확인 대기, 후보 acceptance 는
-      // 2분 만료지만 요청자 확인창은 그보다 김)는 무단 취소하지 않는다.
-      await this.dataSource.query(
+      // 30분 만료지만 요청자 확인창은 그보다 김)는 무단 취소하지 않는다.
+      // TypeORM raw query 는 UPDATE ... RETURNING 에서 [rows, affectedCount] 튜플을 반환한다.
+      const [cancelledRows] = (await this.dataSource.query(
         `UPDATE matches SET status = 'CANCELLED', cancel_reason = 'expires_at 경과 자동 정리'
          WHERE status = 'PENDING_ACCEPT'
            AND id IN (
              SELECT match_id FROM match_acceptances
              WHERE expires_at < NOW() AND accepted IS NULL
-           )`,
-      );
+           )
+           AND id NOT IN (
+             SELECT match_id FROM match_acceptances WHERE accepted = true
+           )
+         RETURNING requester_profile_id, opponent_profile_id`,
+      )) as [Array<{ requester_profile_id: string; opponent_profile_id: string }>, number];
+
+      // 취소된 매치의 match_requests 도 정리 — 방치하면 MATCHED 유령 행이 목록에 영구 잔존한다.
+      // ⚠️ MATCHED 는 종착 상태라 매치가 COMPLETED 돼도 요청은 MATCHED 로 남는다. 따라서 프로필의
+      // "모든" MATCHED 를 취소하면 과거 완료 매칭 이력까지 변조된다 → 프로필별 "최신 1건"만 대상으로
+      // 좁힌다(방금 취소된 매치의 요청이 그 프로필의 최신 MATCHED 일 가능성이 높다).
+      // 또한 그 프로필이 다른 활성 매치에 묶여 있으면(진행 중 매치의 요청일 수 있음) 제외한다.
+      const profileIds = cancelledRows.flatMap((r) => [
+        r.requester_profile_id,
+        r.opponent_profile_id,
+      ]);
+      if (profileIds.length > 0) {
+        await this.dataSource.query(
+          `UPDATE match_requests SET status = 'CANCELLED'
+           WHERE id IN (
+             SELECT DISTINCT ON (sports_profile_id) id
+             FROM match_requests
+             WHERE status = 'MATCHED' AND sports_profile_id = ANY($1::uuid[])
+             ORDER BY sports_profile_id, updated_at DESC
+           )
+             AND NOT EXISTS (
+               SELECT 1 FROM matches m2
+               WHERE m2.status IN ('PENDING_ACCEPT', 'CHAT', 'CONFIRMED')
+                 AND (m2.requester_profile_id = match_requests.sports_profile_id
+                      OR m2.opponent_profile_id = match_requests.sports_profile_id)
+             )`,
+          [profileIds],
+        );
+      }
     } catch (err) {
       console.warn('[MatchingService] cleanupExpiredPendingMatches failed:', (err as Error).message);
     }
@@ -163,6 +199,28 @@ export class MatchingService {
     await qr.startTransaction();
     try {
       await qr.query(`SELECT pg_advisory_xact_lock(hashtext($1::text)::bigint)`, [userId]);
+      const result = await fn();
+      await qr.commitTransaction();
+      return result;
+    } catch (e) {
+      await qr.rollbackTransaction();
+      throw e;
+    } finally {
+      await qr.release();
+    }
+  }
+
+  // 여러 유저를 한 트랜잭션에서 정렬 순서로 advisory lock — 양방 동시 성사 직렬화(deadlock 회피).
+  private async withUserLocks<T>(userIds: string[], fn: () => Promise<T>): Promise<T> {
+    const sorted = [...new Set(userIds)].sort();
+    if (sorted.length === 0) return fn();
+    const qr = this.dataSource.createQueryRunner();
+    await qr.connect();
+    await qr.startTransaction();
+    try {
+      for (const uid of sorted) {
+        await qr.query(`SELECT pg_advisory_xact_lock(hashtext($1::text)::bigint)`, [uid]);
+      }
       const result = await fn();
       await qr.commitTransaction();
       return result;
@@ -292,6 +350,8 @@ export class MatchingService {
           losses: spRows[0].losses,
           // tryAutoMatch 의 점수범위 정책(RD multiplier · 배치단계 PLACEMENT_CAP)에 쓰임.
           // 매핑 누락 시 항상 rd=350(HARD_CAP 250)·placement=false 로 동작해 정책이 무력화된다.
+          // glickoRating 누락 시 requesterGlicko 가 항상 1000 폴백 → glicko 후보창이 엉뚱한 구간 조회.
+          glickoRating: spRows[0].glicko_rating,
           glickoRd: spRows[0].glicko_rd,
           isPlacement: spRows[0].is_placement,
         })
@@ -462,7 +522,7 @@ export class MatchingService {
     };
     let expiresAt: Date;
     if (dto.requestType === RequestType.INSTANT || (dto.requestType as string) === 'INSTANT') {
-      expiresAt = new Date(Date.now() + 2 * 60 * 60 * 1000);
+      expiresAt = new Date(Date.now() + 72 * 60 * 60 * 1000);
     } else if (dto.desiredDate) {
       const endHour = timeSlotEndHour[dto.desiredTimeSlot ?? 'ANY'] ?? 24;
       if (endHour >= 24) {
@@ -853,6 +913,10 @@ export class MatchingService {
         AND mr.sport_type = $2::"SportType"
         AND mr.status = 'WAITING'
         AND COALESCE(mr.is_auto, false) = false
+        -- 제안대기 후보에게 오퍼 진행 중(동시 모드)인 요청은 이중 매칭 방지를 위해 제외.
+        -- (matching-queue.worker 의 WAITING 스캔과 동일 기준. 거절/타임아웃 시
+        --  onOfferDeclined 가 auto_state 를 비워 다시 포함된다)
+        AND (mr.auto_state IS NULL OR mr.auto_state NOT IN ('OFFERING', 'REQUESTER_CONFIRM'))
         AND mr.requester_id != $3::uuid
         AND mr.expires_at > NOW()
         AND sp.glicko_rating >= $4
@@ -999,7 +1063,17 @@ export class MatchingService {
       pinId?: string;
     },
   ): Promise<void> {
-    await this.dataSource.transaction(async (manager) => {
+    // 알림/소켓용 데이터는 트랜잭션 반환값으로 받는다(커밋 후 발송). let+클로저 할당은 TS 제어흐름이
+    // 클로저 내 대입을 추적 못 해 커밋 이후 타입이 never 로 좁혀지므로 반환 방식이 정확하다.
+    const pendingNotif = await this.dataSource.transaction(async (manager): Promise<{
+      savedMatchId: string;
+      requesterUserId: string;
+      opponentUserId: string;
+      requesterNickname: string;
+      opponentNickname: string;
+      requestId: string;
+      opponentRequestId: string;
+    } | null> => {
       // 동시 생성 더블부킹 방지: 양측 요청을 락하고 둘 다 WAITING 인지 재확인한다.
       // (즉시매칭/워커가 같은 후보를 동시에 집어 한 후보가 2매치에 묶이는 것을 차단)
       const lockedReqs = await manager
@@ -1008,7 +1082,7 @@ export class MatchingService {
         .where('mr.id IN (:...ids)', { ids: [requestId, bestCandidate.matchRequestId] })
         .getMany();
       if (lockedReqs.length !== 2 || lockedReqs.some((r) => (r.status as any) !== MatchRequestStatus.WAITING)) {
-        return; // 이미 다른 경로가 선점(MATCHED/취소) → 생성 중단
+        return null; // 이미 다른 경로가 선점(MATCHED/취소) → 생성 중단
       }
 
       // 요청자 프로필 가져오기
@@ -1016,7 +1090,7 @@ export class MatchingService {
         where: { userId: opts.requesterUserId, sportType: opts.sportType as any },
       });
 
-      if (!requesterProfile) return;
+      if (!requesterProfile) return null;
 
       // pinId가 없으면 매칭 요청에서 가져오기
       let pinId = opts.pinId;
@@ -1094,7 +1168,7 @@ export class MatchingService {
         .where('id IN (:...ids)', { ids: [requestId, bestCandidate.matchRequestId] })
         .execute();
 
-      // 10분 타임아웃 BullMQ delayed job 등록
+      // 60분 타임아웃 BullMQ delayed job 등록
       await this.matchAcceptTimeoutQueue.add(
         'accept-timeout',
         {
@@ -1112,8 +1186,8 @@ export class MatchingService {
 
       // 매칭 수락 리마인더 job 등록 — 중간 + 종료 직전 (ACCEPT_TIMEOUT_MS 비율 기반)
       const reminders = [
-        { delay: ACCEPT_REMINDER_HALFWAY_MS, label: '5분' },
-        { delay: ACCEPT_REMINDER_NEAR_END_MS, label: '1분' },
+        { delay: ACCEPT_REMINDER_HALFWAY_MS, label: ACCEPT_REMINDER_HALFWAY_LABEL },
+        { delay: ACCEPT_REMINDER_NEAR_END_MS, label: ACCEPT_REMINDER_NEAR_END_LABEL },
       ];
       for (const { delay, label } of reminders) {
         for (const userId of [opts.requesterUserId, bestCandidate.userId]) {
@@ -1153,54 +1227,47 @@ export class MatchingService {
         /* 알림 실패는 무시 */
       }
 
-      // 양측에 알림 발송
-      if (this.notificationService) {
-        const requesterAge = (requester as any)?.birthDate
-          ? calculateAge(new Date((requester as any).birthDate))
-          : null;
-        const opponentAge = bestCandidate.birthDate
-          ? calculateAge(new Date(bestCandidate.birthDate))
-          : null;
+      // 알림/소켓은 커밋 후 발송하도록 데이터만 수집한다.
+      // 커밋 전 push.worker 가 잡을 집으면 매치 미커밋 상태로 발송돼 accept 딥링크가 404 나거나,
+      // 트랜잭션 롤백 시 존재하지 않는 매치의 유령 푸시가 나간다.
+      return {
+        savedMatchId: savedMatch.id,
+        requesterUserId: opts.requesterUserId,
+        opponentUserId: bestCandidate.userId,
+        requesterNickname: (requester as any)?.nickname ?? '',
+        opponentNickname: bestCandidate.nickname,
+        requestId,
+        opponentRequestId: bestCandidate.matchRequestId,
+      };
+    });
 
+    // ── 트랜잭션 커밋 후 발송 ──
+    if (pendingNotif) {
+      const n = pendingNotif;
+      if (this.notificationService) {
         await this.notificationService.sendBulk([
           {
-            userId: opts.requesterUserId,
+            userId: n.requesterUserId,
             type: 'MATCH_PENDING_ACCEPT',
             title: '매칭 상대를 찾았습니다!',
-            body: `상대: ${bestCandidate.nickname}. 수락하시겠습니까?`,
-            data: {
-              matchId: savedMatch.id,
-              opponentNickname: bestCandidate.nickname,
-              deepLink: `/matches/${savedMatch.id}/accept`,
-            },
+            body: `상대: ${n.opponentNickname}. 수락하시겠습니까?`,
+            data: { matchId: n.savedMatchId, opponentNickname: n.opponentNickname, deepLink: `/matches/${n.savedMatchId}/accept` },
           },
           {
-            userId: bestCandidate.userId,
+            userId: n.opponentUserId,
             type: 'MATCH_PENDING_ACCEPT',
             title: '매칭 상대를 찾았습니다!',
-            body: `상대: ${(requester as any)?.nickname ?? ''}. 수락하시겠습니까?`,
-            data: {
-              matchId: savedMatch.id,
-              opponentNickname: (requester as any)?.nickname ?? '',
-              deepLink: `/matches/${savedMatch.id}/accept`,
-            },
+            body: `상대: ${n.requesterNickname}. 수락하시겠습니까?`,
+            data: { matchId: n.savedMatchId, opponentNickname: n.requesterNickname, deepLink: `/matches/${n.savedMatchId}/accept` },
           },
         ]);
       }
-
-      // 실시간 매칭 성사 이벤트 발행 (소켓 룸 기반)
       // matchrequest:{requestId} 룸에서 대기 중인 클라이언트에게 직접 전달
       await Promise.all([
-        this.emitMatchEvent('MATCH_FOUND', {
-          requestId,
-          data: { matchId: savedMatch.id, status: 'PENDING_ACCEPT' },
-        }),
-        this.emitMatchEvent('MATCH_FOUND', {
-          requestId: bestCandidate.matchRequestId,
-          data: { matchId: savedMatch.id, status: 'PENDING_ACCEPT' },
-        }),
+        this.emitMatchEvent('MATCH_FOUND', { requestId: n.requestId, data: { matchId: n.savedMatchId, status: 'PENDING_ACCEPT' } }),
+        this.emitMatchEvent('MATCH_FOUND', { requestId: n.opponentRequestId, data: { matchId: n.savedMatchId, status: 'PENDING_ACCEPT' } }),
       ]);
-    });
+    }
   }
 
   // ─────────────────────────────────────
@@ -1208,6 +1275,24 @@ export class MatchingService {
   // ─────────────────────────────────────
 
   async acceptMatch(userId: string, matchId: string) {
+    // 동시 양방 성사로 한 유저가 2개 CHAT 에 묶이는 더블부킹(D7 위반)을 막기 위해
+    // 매치 양측 유저를 advisory lock 으로 직렬화한다(정렬로 deadlock 회피).
+    // per-match pessimistic_write 만으로는 한 유저의 서로 다른 두 매치 동시 수락을 막지 못한다.
+    const lm = await this.matchRepo.findOne({
+      where: { id: matchId },
+      relations: { requesterProfile: true, opponentProfile: true },
+    });
+    if (!lm) {
+      throw AppError.notFound(ErrorCode.MATCH_NOT_FOUND, '매칭을 찾을 수 없습니다.');
+    }
+    const lockUsers = [
+      (lm.requesterProfile as any)?.userId,
+      (lm.opponentProfile as any)?.userId,
+    ].filter(Boolean) as string[];
+    return this.withUserLocks(lockUsers, () => this._acceptMatch(userId, matchId));
+  }
+
+  private async _acceptMatch(userId: string, matchId: string) {
     // 1) MatchAcceptance 찾기
     const acceptance = await this.matchAcceptanceRepo.findOne({
       where: { matchId, userId },
@@ -1432,14 +1517,19 @@ export class MatchingService {
     }
 
     // 상대가 아직 응답 안 했으면 대기 알림
+    // 발송 실패가 아래 상태 이벤트/자동매칭 진행(onCandidateAccepted)을 막으면 안 된다.
     if (this.notificationService) {
-      await this.notificationService.send({
-        userId,
-        type: 'MATCH_WAITING_OPPONENT',
-        title: '매칭 수락 완료',
-        body: '상대방의 응답을 기다리고 있습니다.',
-        data: { matchId, deepLink: `/matches/${matchId}` },
-      });
+      try {
+        await this.notificationService.send({
+          userId,
+          type: 'MATCH_WAITING_OPPONENT',
+          title: '매칭 수락 완료',
+          body: '상대방의 응답을 기다리고 있습니다.',
+          data: { matchId, deepLink: `/matches/${matchId}` },
+        });
+      } catch (err) {
+        console.error(`[MatchAccept] 대기 알림 발송 실패 matchId=${matchId}:`, (err as Error).message);
+      }
     }
 
     // 한 명 수락 → 상태 변경 실시간 전달 (수락자가 기다리는 화면 갱신용)
@@ -1781,12 +1871,13 @@ export class MatchingService {
   // ─────────────────────────────────────
 
   async getMatchAcceptStatus(userId: string, matchId: string) {
+    // user 는 반환값에 안 쓰이므로 nested 로드하지 않는다(프로필의 user_id 컬럼만 사용).
     const match = await this.matchRepo.findOne({
       where: { id: matchId },
       relations: {
         acceptances: true,
-        requesterProfile: { user: true } as any,
-        opponentProfile: { user: true } as any,
+        requesterProfile: true,
+        opponentProfile: true,
       } as any,
     });
 
@@ -1794,10 +1885,11 @@ export class MatchingService {
       throw AppError.notFound(ErrorCode.MATCH_NOT_FOUND);
     }
 
-    // 참여자 확인
+    // 참여자 확인 — 프로필 relation 이 어떤 이유로든 누락돼도 500 대신 정상 흐름(취소/만료 매치도
+    // status 200 으로 반환돼야 앱이 CANCELLED 를 감지한다). optional chaining 으로 방어.
     const isParticipant =
-      (match.requesterProfile as any).userId === userId ||
-      (match.opponentProfile as any).userId === userId;
+      (match.requesterProfile as any)?.userId === userId ||
+      (match.opponentProfile as any)?.userId === userId;
 
     if (!isParticipant) {
       throw AppError.forbidden(ErrorCode.MATCH_NOT_PARTICIPANT);
@@ -3310,10 +3402,16 @@ export class MatchingService {
     // 6. 트랜잭션: noshow_reports INSERT + 매칭 COMPLETED + 임시 차단
     await this.dataSource.transaction(async (manager) => {
       // 매칭 완료 처리 (노쇼 신고 시 즉시 매칭 종결)
-      await manager.update(Match, matchId, {
-        status: 'COMPLETED' as any,
-        completedAt: new Date(),
-      });
+      // CHAT/CONFIRMED 일 때만 전이 — 동시 취소/포기/타임아웃이 먼저 종결한 매치를 덮어쓰지 않는다.
+      const noshowUpd = await manager
+        .createQueryBuilder()
+        .update(Match)
+        .set({ status: 'COMPLETED' as any, completedAt: new Date() })
+        .where('id = :id AND status IN (:...st)', { id: matchId, st: ['CHAT', 'CONFIRMED'] })
+        .execute();
+      if (!noshowUpd.affected) {
+        throw AppError.badRequest(ErrorCode.MATCH_INVALID_STATUS, '이미 종료된 매칭입니다.');
+      }
 
       // noshow_reports INSERT
       const noshowRepo = manager.getRepository(NoshowReport);

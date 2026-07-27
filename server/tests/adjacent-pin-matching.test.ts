@@ -122,6 +122,7 @@ async function createWaiter(pinId: string, rating = 1000): Promise<Waiter> {
       nickname,
       status: 'ACTIVE' as any,
       isVerified: true,
+      lastLoginAt: new Date(), // 7일+ 미접속 자동매칭 제외 필터 통과용
       favoritePinId: pinId,
       preferredSportType: 'GOLF',
     }) as any,

@@ -248,9 +248,11 @@ function findOptimalPairs(
       if (!slotIAny && !slotJAny && slotI !== slotJ) continue;
 
       // 날짜 호환성 확인: 동일 날짜이거나 한쪽이 상관없음(null) 일 때만 매칭 허용
+      // pg 가 DATE 컬럼을 Date 객체로 반환하므로 !== 는 참조 비교가 되어
+      // 같은 날짜끼리도 항상 불일치 판정 → 값(문자열)으로 비교한다.
       const dateI = requests[i].desiredDate;
       const dateJ = requests[j].desiredDate;
-      if (dateI && dateJ && dateI !== dateJ) continue;
+      if (dateI && dateJ && String(dateI) !== String(dateJ)) continue;
 
       // 연패 조정: 3연패 이상이면 유효 레이팅 -50 적용
       const adjustedRatingI = requests[i].lossStreak >= 3
@@ -652,14 +654,14 @@ export async function processMatchingQueue(): Promise<boolean> {
               userId: pairA.requesterId,
               type: 'MATCH_PENDING_ACCEPT',
               title: '매칭 상대를 찾았습니다!',
-              body: '10분 내에 수락 여부를 결정해 주세요.',
+              body: '60분 내에 수락 여부를 결정해 주세요.',
               data: { matchId: createdMatchId, deepLink: `/matches/${createdMatchId}/accept` },
             },
             {
               userId: pairB.requesterId,
               type: 'MATCH_PENDING_ACCEPT',
               title: '매칭 상대를 찾았습니다!',
-              body: '10분 내에 수락 여부를 결정해 주세요.',
+              body: '60분 내에 수락 여부를 결정해 주세요.',
               data: { matchId: createdMatchId, deepLink: `/matches/${createdMatchId}/accept` },
             },
           ]);
@@ -727,11 +729,11 @@ export async function processMatchingQueue(): Promise<boolean> {
             );
           }
 
-          // 수락 리마인더 잡 등록 — 중간(5분)+종료직전(1분). 즉시/지연 매칭과 동일하게
+          // 수락 리마인더 잡 등록 — 중간+종료직전. 즉시/지연 매칭과 동일하게
           // 일반 페어링에도 등록해야 리마인더가 발송된다(미등록 시 0건이던 버그 수정).
           const reminders = [
-            { delay: ACCEPT_REMINDER_HALFWAY_MS, label: '5분' },
-            { delay: ACCEPT_REMINDER_NEAR_END_MS, label: '1분' },
+            { delay: ACCEPT_REMINDER_HALFWAY_MS, label: ACCEPT_REMINDER_HALFWAY_LABEL },
+            { delay: ACCEPT_REMINDER_NEAR_END_MS, label: ACCEPT_REMINDER_NEAR_END_LABEL },
           ];
           for (const { delay, label } of reminders) {
             for (const reminderUserId of [pairA.requesterId, pairB.requesterId]) {
@@ -787,9 +789,12 @@ const redisConnection = new IORedis(process.env.REDIS_URL || 'redis://localhost:
 
 // 워커가 만든 매치의 수락 타임아웃 잡 등록용 — match-accept-timeout 워커(server.ts에서 실행)가 처리.
 // import 대신 큐만 직접 생성해 워커 side-effect(이 프로세스에 중복 worker 생성)를 피한다.
-const ACCEPT_TIMEOUT_MS = parseInt(process.env.ACCEPT_TIMEOUT_MS ?? `${10 * 60 * 1000}`, 10);
+const ACCEPT_TIMEOUT_MS = parseInt(process.env.ACCEPT_TIMEOUT_MS ?? `${60 * 60 * 1000}`, 10);
 const ACCEPT_REMINDER_HALFWAY_MS = Math.floor(ACCEPT_TIMEOUT_MS / 2);
 const ACCEPT_REMINDER_NEAR_END_MS = Math.floor(ACCEPT_TIMEOUT_MS * 0.9);
+// 리마인더 라벨("N분 남음")은 예약 시점의 남은시간에서 계산 — TIMEOUT 변경 시 자동 반영.
+const ACCEPT_REMINDER_HALFWAY_LABEL = `${Math.round((ACCEPT_TIMEOUT_MS - ACCEPT_REMINDER_HALFWAY_MS) / 60000)}분`;
+const ACCEPT_REMINDER_NEAR_END_LABEL = `${Math.round((ACCEPT_TIMEOUT_MS - ACCEPT_REMINDER_NEAR_END_MS) / 60000)}분`;
 const acceptTimeoutQueue = new Queue('match-accept-timeout', { connection: redisConnection });
 
 // 매칭 요청 시 즉시 처리할 큐

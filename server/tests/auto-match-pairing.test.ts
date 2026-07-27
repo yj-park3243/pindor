@@ -115,6 +115,7 @@ async function createWaiter(
       nickname,
       status: 'ACTIVE' as any,
       isVerified: true,
+      lastLoginAt: new Date(), // 7일+ 미접속 자동매칭 제외 필터 통과용
       favoritePinId: pinId,
       preferredSportType: 'GOLF',
     }) as any,
@@ -420,9 +421,11 @@ async function main() {
         .map((o) => [labelOf.get(o.firstProfileId), labelOf.get(o.secondProfileId)].sort().join('+'))
         .sort();
       const overlap = r2pairs.filter((p) => r1pairs.includes(p));
-      const pass = round2.length === 2 && overlap.length === 0;
+      // RANGE_STEPS [150,250](d5874f4 ∞ 단계 제거) 기준: 2R 은 step150 에서 (1100,1200)만
+      // 성립하고, 남은 (1000,1300)은 점수차 300 > 250 이라 페어되지 않는다.
+      const pass = round2.length === 1 && overlap.length === 0 && r2pairs[0] === 'r1100+r1200';
       record(
-        '4. 7일 쿨다운 — 1라운드 쌍이 2라운드에서 회피됨',
+        '4. 7일 쿨다운 — 1라운드 쌍 회피, 2라운드는 r1100+r1200 만',
         pass,
         `1R=[${r1pairs.join(', ')}] → 2R=[${r2pairs.join(', ')}] (중복 ${overlap.length})`,
       );
@@ -444,18 +447,18 @@ async function main() {
       // round1: (1000,1100) — candidate(=받은쪽)=1000
       const firstLabels1 = round1.map((o) => labelOf.get(o.firstProfileId));
       for (const o of round1) await simulateReject(o.matchId, false);
-      // 2라운드: 1000 은 오늘 1회 받음→한도 도달→제외. 남은 1100,1200 페어.
+      // 2라운드: r1000 은 후보(first)로 1회 받음 → 한도 도달 → 제외.
+      // r1100 도 second(최종확인측)로 1회 참여 → pair_generated 카운트로 한도 도달 → 제외.
+      // (second 측도 상한에 포함 — 2026-07-02 일일상한 카운팅 비대칭 수리)
+      // 남은 r1200 혼자는 페어 불가 → 2R 은 빈 결과가 정상.
       await svc.runPairing();
       const round2 = await activeOffers(pids);
       const r2 = round2.map((o) =>
         [labelOf.get(o.firstProfileId), labelOf.get(o.secondProfileId)].sort().join('+'),
       );
-      const pass =
-        firstLabels1.includes('r1000') &&
-        round2.length === 1 &&
-        r2[0] === 'r1100+r1200';
+      const pass = firstLabels1.includes('r1000') && round2.length === 0;
       record(
-        '5. 일일 한도(=1) 도달자 제외 — 받았던 r1000 빠지고 r1100+r1200 페어',
+        '5. 일일 한도(=1) — first(r1000)·second(r1100) 모두 제외, 2R 빈 결과',
         pass,
         `1R 받은쪽=[${firstLabels1.join(', ')}] → 2R=[${r2.join(', ')}]`,
       );
@@ -608,14 +611,15 @@ async function main() {
       record('11. cleanup(accepted IS NULL) — 후보 수락한 매치 무단취소 안 함', pass, `Match status=${st[0]?.status} (PENDING_ACCEPT 유지되어야)`);
     }
 
-    // ── Case 12: 점수차 큰 2명만 — 단계 확장(무제한 패스)으로 성사(미페어 방지) ──
+    // ── Case 12: 점수차 큰 2명만 — HARD_CAP 250 초과는 페어하지 않음 ──
+    // (d5874f4 ∞ 단계 제거: 1000 vs 3000 같은 극단 점수차 매칭 차단이 의도)
     await cleanup();
     {
       const w = [await createWaiter(1000, 0, pinId), await createWaiter(1800, 1, pinId)];
       await svc.runPairing();
       const offers = await activeOffers(w.map((x) => x.profileId));
-      const pass = offers.length === 1;
-      record('12. 점수차 800(2명) → 단계 확장으로 1쌍 성사(미페어 방지)', pass, `${offers.length}쌍`);
+      const pass = offers.length === 0;
+      record('12. 점수차 800(2명) → HARD_CAP 250 초과라 페어 안 됨', pass, `${offers.length}쌍`);
     }
 
     // ── Case 13: 가까운 쌍 우선 — 두 군집(1000대/1700대)이 각각 묶임 ──
@@ -896,7 +900,7 @@ async function main() {
       const before = await secsLeft();               // 오퍼생성: OFFER+CONFIRM 합
       await simulateFirstAccept(offer.matchId, offer.firstProfileId); // 후보 수락 → onCandidateAccepted
       const after = await secsLeft();                // 재설정: 지금부터 CONFIRM
-      const CONFIRM_S = parseInt(process.env.AUTO_CONFIRM_TIMEOUT_MS ?? '600000', 10) / 1000;
+      const CONFIRM_S = parseInt(process.env.AUTO_CONFIRM_TIMEOUT_MS ?? '1800000', 10) / 1000; // 코드 기본값 30분과 동기
       const pass = before > after && Math.abs(after - CONFIRM_S) <= 30;
       record('25. onCandidateAccepted — 요청자 만료 CONFIRM 기준 재설정(합산값 결함 수리)',
         pass, `before=${before}s after=${after}s (기대 after≈${CONFIRM_S}s)`);

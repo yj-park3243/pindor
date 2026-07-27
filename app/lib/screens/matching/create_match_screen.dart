@@ -13,7 +13,10 @@ import '../../providers/sport_preference_provider.dart';
 import '../../providers/matching_provider.dart';
 import '../../widgets/common/app_toast.dart';
 import '../../widgets/common/sport_selector.dart';
+import '../../widgets/common/safe_bottom_sheet.dart';
+import '../../widgets/common/pressable.dart';
 import '../../core/utils/notification_gate.dart';
+import '../home/home_screen.dart' show autoMatchEnabledProvider;
 
 /// 매칭 요청 생성 화면
 /// 핀 탭에서 핀 선택 후 진입 — pinId, sportType은 쿼리 파라미터로 받음
@@ -392,6 +395,25 @@ class _CreateMatchScreenState extends ConsumerState<CreateMatchScreen> {
           unawaited(syncSocketConnection(
             ProviderScope.containerOf(context, listen: false),
           ));
+
+          // 겹치는 상대가 0명이면 정직하게 안내하고 자동 매칭을 제안한다.
+          if (request.candidatesCount == 0) {
+            final autoOn = await _readAutoMatchEnabled();
+            if (!mounted) return;
+            final openSettings = await showAppCardSheet<bool>(
+              context: context,
+              builder: (_) => _EmptyPoolSheet(autoMatchEnabled: autoOn),
+            );
+            if (!mounted) return;
+            if (openSettings == true) {
+              // 자동 매칭 설정으로 이동 (요청은 이미 등록됨)
+              unawaited(context.push(AppRoutes.autoMatchSettings));
+            } else {
+              context.go(AppRoutes.matchList);
+            }
+            return;
+          }
+
           context.go(AppRoutes.matchList);
           Future.delayed(const Duration(milliseconds: 300), () {
             AppToast.success('매칭 요청이 등록되었습니다!');
@@ -447,6 +469,15 @@ class _CreateMatchScreenState extends ConsumerState<CreateMatchScreen> {
       }
     } finally {
       if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  /// 자동 추천 매칭 on/off 조회 (실패 시 off로 간주)
+  Future<bool> _readAutoMatchEnabled() async {
+    try {
+      return await ref.read(autoMatchEnabledProvider.future);
+    } catch (_) {
+      return false;
     }
   }
 
@@ -1249,6 +1280,151 @@ class _ConfirmDivider extends StatelessWidget {
       height: 1,
       thickness: 1,
       color: Color(0xFF2A2A2A),
+    );
+  }
+}
+
+/// 빈 풀(겹치는 상대 0명) 안내 바텀시트.
+/// - 요청이 등록됐음을 정직하게 알리고 3일 유효기간을 안내한다.
+/// - 자동 매칭이 꺼져 있으면 켜기 유도 블록을 함께 노출한다.
+/// [자동 매칭 켜기] → pop(true), [확인]/dismiss → pop(false)
+class _EmptyPoolSheet extends StatelessWidget {
+  final bool autoMatchEnabled;
+  const _EmptyPoolSheet({required this.autoMatchEnabled});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 22, 20, 20),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: AppTheme.warningColor.withValues(alpha: 0.15),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(Icons.search_off_rounded,
+                    color: AppTheme.warningColor, size: 22),
+              ),
+              const SizedBox(width: 12),
+              const Expanded(
+                child: Text(
+                  '지금 주변에 대기 상대가 없어요',
+                  style: TextStyle(
+                    color: AppTheme.textPrimary,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          const Text(
+            '요청은 등록됐어요. 겹치는 상대가 생기면 바로 알려드릴게요.',
+            style: TextStyle(
+              color: AppTheme.textSecondary,
+              fontSize: 14,
+              height: 1.45,
+            ),
+          ),
+          const SizedBox(height: 6),
+          const Text(
+            '매칭 요청은 3일간 유효해요.',
+            style: TextStyle(color: AppTheme.textTertiary, fontSize: 13),
+          ),
+          if (!autoMatchEnabled) ...[
+            const SizedBox(height: 16),
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: AppTheme.primaryColor.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                    color: AppTheme.primaryColor.withValues(alpha: 0.3), width: 1),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Row(
+                    children: [
+                      Icon(Icons.bolt_rounded,
+                          color: AppTheme.primaryColor, size: 18),
+                      SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          '자동 추천 매칭을 켜면 상대가 생겼을 때 자동으로 연결해드려요',
+                          style: TextStyle(
+                            color: AppTheme.textPrimary,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            height: 1.4,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Pressable(
+                    onTap: () => Navigator.of(context).pop(true),
+                    child: Container(
+                      height: 44,
+                      width: double.infinity,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: AppTheme.primaryColor,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: const Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(Icons.bolt_rounded,
+                              color: Colors.white, size: 18),
+                          SizedBox(width: 6),
+                          Text(
+                            '자동 매칭 켜기',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          const SizedBox(height: 16),
+          Pressable(
+            onTap: () => Navigator.of(context).pop(false),
+            child: Container(
+              height: 48,
+              width: double.infinity,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: const Color(0xFF2A2A2A),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: const Text(
+                '확인',
+                style: TextStyle(
+                  color: AppTheme.textPrimary,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

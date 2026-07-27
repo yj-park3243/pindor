@@ -44,6 +44,7 @@ A 자동매칭 시작 (auto MatchRequest, status=WAITING, auto=true)
 - **신규**: 후보의 `auto_match_enabled = true` AND 현재 시각이 후보의 요일·시간대 내
 - **신규**: 이 요청에서 이미 제안/거절한 후보 제외 (`auto_match_offers`)
 - 후보가 이미 다른 PENDING_ACCEPT/CHAT 매칭 보유 시 제외
+- 마지막 접속(`users.last_login_at`) 7일 초과 유저 제외 — 백그라운드 페어링(`_runPairing`)·후보 선정(`pickCandidate`) 공통 (2026-07-02)
 
 ## 3. 데이터 모델 변경
 
@@ -54,7 +55,7 @@ A 자동매칭 시작 (auto MatchRequest, status=WAITING, auto=true)
 |---|---|---|---|
 | `auto_match_enabled` | bool | **`false`** | 제안 대기 on/off |
 | `auto_match_schedule` | jsonb | `null` | 요일별 시간대. 예: `{"mon":[["19:00","22:00"]], "sat":[["09:00","12:00"]]}` |
-| `auto_match_daily_limit` | int | `3` | 유저별 하루 수신 제안 상한(`0` = 무제한). 시스템 상한 `AUTO_OFFER_DAILY_CAP`(기본 10)과 함께 적용 |
+| `auto_match_daily_limit` | int | `3` | 유저별 하루 수신 제안 상한(`0` = 무제한). 시스템 상한 `AUTO_OFFER_DAILY_CAP`(기본 10)과 함께 적용. 카운트는 first(제안 수신, `auto_match_offers`) + second(페어링 최종확인측, `match_requests.pair_generated`) 합산 — KST 달력일 기준 (2026-07-02) |
 
 > **기본값 OFF (opt-in).** 마이그레이션 시 기존 유저 전원 `false`, 컬럼 default 도 `false`.
 > 따라서 배포 직후 후보 풀은 비어 있음 → **§7.1 활성화 유도 UI가 후보 풀 형성의 핵심.**

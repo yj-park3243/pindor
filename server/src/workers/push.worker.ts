@@ -54,7 +54,7 @@ export const pushWorker = new Worker<PushJobData>(
       }
 
       // 2) 채팅 메시지: 사용자가 해당 채팅방에 접속 중이면 푸시 스킵
-      if (type === 'CHAT_MESSAGE' || type === 'CHAT_IMAGE') {
+      if (type === 'CHAT_MESSAGE' || type === 'CHAT_IMAGE' || type === 'TEAM_CHAT_MESSAGE') {
         const activeRoom = await redis.get(`user_active_room:${userId}`);
         if (activeRoom && activeRoom === data?.roomId) {
           console.info(`[PushWorker] Skipped (active room): ${userId}`);

@@ -1,17 +1,20 @@
 /**
  * 테스트용 가짜 유저 100명 생성 스크립트
  * 실행: npx tsx tests/seed-test-users.ts
+ *
+ * (2026-07-09) Prisma 제거 후 방치돼 있던 것을 TypeORM(AppDataSource) raw SQL 로 재작성.
+ * 출력: tests/test-users.json (id/email/nickname/score/tier/sportsProfileId/token)
  */
 
+import 'reflect-metadata';
 import 'dotenv/config';
-import { PrismaClient } from '@prisma/client';
 import { SignJWT } from 'jose';
 import { writeFileSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
+import { AppDataSource } from '../src/config/database.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const prisma = new PrismaClient();
 
 // ─────────────────────────────────────
 // 컬러 출력 헬퍼
@@ -66,44 +69,105 @@ function randFloat(min: number, max: number): number {
 }
 
 // 나이로 birthDate 계산 (만 나이 기준)
-function ageToBirthDate(age: number): Date {
+function ageToBirthDate(age: number): string {
   const now = new Date();
   const birthYear = now.getFullYear() - age;
-  // 생일을 7월 1일 기준으로 설정 (만 나이가 정확히 age가 되도록)
-  return new Date(`${birthYear}-07-01`);
+  return `${birthYear}-07-01`;
 }
 
 // ─────────────────────────────────────
-// 기존 테스트 유저 정리
+// 기존 테스트 유저 정리 (FK cascade 가 없어 자식부터 수동 삭제)
 // ─────────────────────────────────────
 
 async function cleanupExistingTestUsers(): Promise<void> {
   console.log(c.blue('[INFO] 기존 테스트 유저 정리 중...'));
 
-  // test_user_ 패턴의 유저 조회
-  const existingUsers = await prisma.user.findMany({
-    where: {
-      nickname: { startsWith: 'test_user_' },
-    },
-    select: { id: true, nickname: true },
-  });
-
-  if (existingUsers.length > 0) {
-    const userIds = existingUsers.map(u => u.id);
-
-    // 연관 데이터 삭제 (cascade 미적용 항목 수동 삭제)
-    await prisma.matchRequest.deleteMany({
-      where: { requesterId: { in: userIds } },
-    });
-
-    await prisma.user.deleteMany({
-      where: { id: { in: userIds } },
-    });
-
-    console.log(c.yellow(`[INFO] 기존 테스트 유저 ${existingUsers.length}명 삭제 완료`));
-  } else {
+  const users: Array<{ id: string }> = await AppDataSource.query(
+    `SELECT id FROM users WHERE nickname LIKE 'test_user_%'`,
+  );
+  if (users.length === 0) {
     console.log(c.blue('[INFO] 기존 테스트 유저 없음'));
+    return;
   }
+  const ids = users.map((u) => u.id);
+  const Z = ['00000000-0000-0000-0000-000000000000'];
+  const idArr = ids.length ? ids : Z;
+
+  const profs: Array<{ id: string }> = await AppDataSource.query(
+    `SELECT id FROM sports_profiles WHERE user_id = ANY($1::uuid[])`, [idArr],
+  );
+  const pids = profs.map((p) => p.id);
+  const pidArr = pids.length ? pids : Z;
+
+  await AppDataSource.query(
+    `DELETE FROM auto_match_offers WHERE candidate_profile_id = ANY($1::uuid[])
+       OR request_id IN (SELECT id FROM match_requests WHERE requester_id = ANY($2::uuid[]))`,
+    [pidArr, idArr],
+  );
+
+  const matches: Array<{ id: string; chat_room_id: string | null }> = await AppDataSource.query(
+    `SELECT id, chat_room_id FROM matches
+      WHERE requester_profile_id = ANY($1::uuid[]) OR opponent_profile_id = ANY($1::uuid[])`,
+    [pidArr],
+  );
+  const mids = matches.map((m) => m.id);
+  const crids = matches.map((m) => m.chat_room_id).filter(Boolean);
+  if (mids.length) {
+    await AppDataSource.query(`DELETE FROM result_confirmations WHERE game_id IN (SELECT id FROM games WHERE match_id = ANY($1::uuid[]))`, [mids]).catch(() => {});
+    await AppDataSource.query(`DELETE FROM games WHERE match_id = ANY($1::uuid[])`, [mids]).catch(() => {});
+    await AppDataSource.query(`DELETE FROM match_acceptances WHERE match_id = ANY($1::uuid[])`, [mids]);
+    await AppDataSource.query(`DELETE FROM matches WHERE id = ANY($1::uuid[])`, [mids]);
+  }
+  if (crids.length) {
+    await AppDataSource.query(`DELETE FROM messages WHERE chat_room_id = ANY($1::uuid[])`, [crids]);
+    await AppDataSource.query(`DELETE FROM chat_rooms WHERE id = ANY($1::uuid[])`, [crids]);
+  }
+
+  // 게시판 (post 자식 → post 순서)
+  const posts: Array<{ id: string }> = await AppDataSource.query(
+    `SELECT id FROM posts WHERE author_id = ANY($1::uuid[])`, [idArr],
+  ).catch(() => [] as Array<{ id: string }>);
+  const postIds = posts.map((p) => p.id);
+  if (postIds.length) {
+    for (const [t, col] of [['comments', 'post_id'], ['post_likes', 'post_id'], ['post_images', 'post_id']] as const) {
+      await AppDataSource.query(`DELETE FROM ${t} WHERE ${col} = ANY($1::uuid[])`, [postIds]).catch(() => {});
+    }
+  }
+  for (const [t, col] of [['comments', 'author_id'], ['post_likes', 'user_id']] as const) {
+    await AppDataSource.query(`DELETE FROM ${t} WHERE ${col} = ANY($1::uuid[])`, [idArr]).catch(() => {});
+  }
+  await AppDataSource.query(`DELETE FROM posts WHERE author_id = ANY($1::uuid[])`, [idArr]).catch(() => {});
+
+  for (const [table, col] of [
+    ['team_chat_room_members', 'user_id'],
+    ['team_invites', 'invitee_user_id'],
+    ['team_invites', 'inviter_user_id'],
+    ['team_members', 'user_id'],
+    ['match_requests', 'requester_id'],
+    ['auto_match_targets', 'user_id'],
+    ['device_tokens', 'user_id'],
+    ['notification_settings', 'user_id'],
+    ['notifications', 'user_id'],
+    ['score_histories', 'user_id'],
+    ['user_pins', 'user_id'],
+    ['pin_activities', 'user_id'],
+    ['user_locations', 'user_id'],
+    ['social_accounts', 'user_id'],
+  ] as const) {
+    await AppDataSource.query(
+      `DELETE FROM ${table} WHERE ${col} = ANY($1::uuid[])`, [idArr],
+    ).catch(() => { /* 테이블/컬럼 없으면 무시 */ });
+  }
+  await AppDataSource.query(
+    `DELETE FROM user_blocks WHERE blocker_id = ANY($1::uuid[]) OR blocked_id = ANY($1::uuid[])`, [idArr],
+  ).catch(() => {});
+  await AppDataSource.query(
+    `DELETE FROM ranking_entries WHERE sports_profile_id = ANY($1::uuid[])`, [pidArr],
+  ).catch(() => {});
+  await AppDataSource.query(`DELETE FROM sports_profiles WHERE user_id = ANY($1::uuid[])`, [idArr]);
+  await AppDataSource.query(`DELETE FROM users WHERE id = ANY($1::uuid[])`, [idArr]);
+
+  console.log(c.yellow(`[INFO] 기존 테스트 유저 ${users.length}명 삭제 완료`));
 }
 
 // ─────────────────────────────────────
@@ -132,7 +196,6 @@ async function seedTestUsers(): Promise<TestUser[]> {
     process.exit(1);
   }
 
-  // 기존 테스트 유저 정리
   await cleanupExistingTestUsers();
 
   console.log(c.blue('[INFO] 100명의 테스트 유저 생성 시작...'));
@@ -148,7 +211,7 @@ async function seedTestUsers(): Promise<TestUser[]> {
     const num = String(i).padStart(3, '0');
     const nickname = `test_user_${num}`;
     const email = `test_user_${num}@sportsmatch.test`;
-    const gender = i <= 50 ? 'MALE' : 'FEMALE'; // 50:50
+    const gender = (i <= 50 ? 'MALE' : 'FEMALE') as 'MALE' | 'FEMALE';
     const age = randInt(15, 55);
     const score = randInt(800, 1600);
     const tier = calcTier(score);
@@ -157,68 +220,59 @@ async function seedTestUsers(): Promise<TestUser[]> {
     const lng = BASE_LNG + randFloat(-COORD_RANGE, COORD_RANGE);
 
     try {
-      // 유저 생성 (트랜잭션)
-      const result = await prisma.$transaction(async (tx) => {
-        // 1) User 생성
-        const user = await tx.user.create({
-          data: {
-            email,
-            nickname,
-            status: 'ACTIVE',
-          },
-        });
+      const { userId, profileId } = await AppDataSource.transaction(async (manager) => {
+        // 1) User (매칭 필터 통과용 gender/birth_date/last_login_at 포함)
+        const userRows = await manager.query(
+          `INSERT INTO users (email, nickname, status, gender, birth_date, is_verified, setup_step, last_login_at)
+           VALUES ($1, $2, 'ACTIVE', $3, $4::date, true, 4, now())
+           RETURNING id`,
+          [email, nickname, gender, birthDate],
+        );
+        const uid = userRows[0].id as string;
 
         // 2) SocialAccount (KAKAO 더미)
-        await tx.socialAccount.create({
-          data: {
-            userId: user.id,
-            provider: 'KAKAO',
-            providerId: `test_kakao_${num}`,
-          },
-        });
+        await manager.query(
+          `INSERT INTO social_accounts (user_id, provider, provider_id)
+           VALUES ($1::uuid, 'KAKAO', $2)`,
+          [uid, `test_kakao_${num}`],
+        );
 
-        // 3) UserLocation (PostGIS — raw query 필요)
-        await tx.$queryRaw`
-          INSERT INTO user_locations (id, user_id, current_point, home_point, home_address, match_radius_km, updated_at)
-          VALUES (
-            gen_random_uuid(),
-            ${user.id}::uuid,
-            ST_GeogFromText(${`POINT(${lng} ${lat})`}),
-            ST_GeogFromText(${`POINT(${lng} ${lat})`}),
-            ${'서울 강남구 역삼동'},
-            ${10.0},
-            now()
-          )
-        `;
+        // 3) UserLocation (PostGIS)
+        await manager.query(
+          `INSERT INTO user_locations (user_id, current_point, home_point, home_address, match_radius_km, updated_at)
+           VALUES ($1::uuid, ST_GeogFromText($2), ST_GeogFromText($2), '서울 강남구 역삼동', 10.0, now())`,
+          [uid, `POINT(${lng} ${lat})`],
+        );
 
-        // 4) SportsProfile (GOLF)
-        const sportsProfile = await tx.sportsProfile.create({
-          data: {
-            userId: user.id,
-            sportType: 'GOLF',
-            displayName: nickname,
-            initialScore: score,
-            currentScore: score,
-            tier,
-            isActive: true,
-          },
-        });
+        // 4) 더미 디바이스 토큰 (매칭 요청의 MATCH_NO_DEVICE_TOKEN 가드 통과용)
+        await manager.query(
+          `INSERT INTO device_tokens (user_id, token, platform, is_active)
+           VALUES ($1::uuid, $2, 'IOS'::"DevicePlatform", true)`,
+          [uid, `seed_dummy_token_${num}`],
+        );
 
-        return { user, sportsProfile };
+        // 5) SportsProfile (GOLF)
+        const profRows = await manager.query(
+          `INSERT INTO sports_profiles (user_id, sport_type, display_name, initial_score, current_score, tier, is_active)
+           VALUES ($1::uuid, 'GOLF'::"SportType", $2, $3, $4, $5::"Tier", true)
+           RETURNING id`,
+          [uid, nickname, score, score, tier],
+        );
+
+        return { userId: uid, profileId: profRows[0].id as string };
       });
 
-      // JWT 토큰 발급
-      const token = await signTestAccessToken(result.user.id, email);
+      const token = await signTestAccessToken(userId, email);
 
       testUsers.push({
-        id: result.user.id,
+        id: userId,
         email,
         nickname,
         gender,
         age,
         score,
         tier,
-        sportsProfileId: result.sportsProfile.id,
+        sportsProfileId: profileId,
         token,
       });
 
@@ -265,12 +319,13 @@ async function seedTestUsers(): Promise<TestUser[]> {
 
 async function main() {
   try {
+    await AppDataSource.initialize();
     await seedTestUsers();
   } catch (err) {
     console.error(c.red('[ERROR] 시드 실패:'), err);
-    process.exit(1);
+    process.exitCode = 1;
   } finally {
-    await prisma.$disconnect();
+    await AppDataSource.destroy().catch(() => {});
   }
 }
 

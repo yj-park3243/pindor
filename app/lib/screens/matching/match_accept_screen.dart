@@ -47,6 +47,9 @@ class _MatchAcceptScreenState extends ConsumerState<MatchAcceptScreen> {
   bool _isNavigating = false; // 중복 네비게이션 방지
   StreamSubscription<Map<String, dynamic>>? _statusSub;
   StreamSubscription<Map<String, dynamic>>? _notiSub;
+  // 폴링 제어용 notifier 캐시 — dispose 에서 ref.read 를 쓰면 "ref after disposed" 로 크래시하므로
+  // initState 에서 미리 참조를 잡아둔다.
+  MatchAcceptNotifier? _acceptNotifier;
 
   // 서버에서 직접 가져온 매칭 데이터 (SWR 우회)
   Match? _match;
@@ -81,7 +84,8 @@ class _MatchAcceptScreenState extends ConsumerState<MatchAcceptScreen> {
     _listenMatchStatus();
     // 소켓 미연결 시에도 상대 수락/거절/타임아웃을 감지하도록 폴링 fallback 시작.
     // (소켓만 구독하면 끊긴 채 이 화면에 머물 때 상대 응답을 놓치고 만료로만 빠져나옴 — 목록 카드와 동일하게)
-    ref.read(matchAcceptProvider(widget.matchId).notifier).startPolling();
+    _acceptNotifier = ref.read(matchAcceptProvider(widget.matchId).notifier);
+    _acceptNotifier!.startPolling();
   }
 
   @override
@@ -90,7 +94,7 @@ class _MatchAcceptScreenState extends ConsumerState<MatchAcceptScreen> {
     _statusSub?.cancel();
     _notiSub?.cancel();
     _countdownTimer?.cancel();
-    ref.read(matchAcceptProvider(widget.matchId).notifier).stopPolling();
+    _acceptNotifier?.stopPolling();
     super.dispose();
   }
 

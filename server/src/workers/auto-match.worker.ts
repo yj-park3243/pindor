@@ -50,6 +50,13 @@ export function startAutoMatchWorkers() {
     'auto-match-offer-timeout',
     async (job) => {
       const svc = await getService();
+      if (job.name === 'offer-reminder') {
+        await svc.handleOfferReminder(
+          job.data.matchId as string,
+          (job.data as any).candidateUserId as string,
+        );
+        return;
+      }
       await svc.handleOfferTimeout(job.data.matchId as string);
     },
     { connection: bullmqRedis, concurrency: 4 },

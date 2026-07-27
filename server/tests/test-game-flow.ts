@@ -130,9 +130,40 @@ async function cleanup(user: TestUser): Promise<void> {
 const BASE_LAT = 37.5009;
 const BASE_LNG = 127.0363;
 
+async function cleanupResiduals(): Promise<void> {
+  const { AppDataSource } = await import('../src/config/database.js');
+  if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+  await AppDataSource.query(`UPDATE match_requests SET status='CANCELLED'
+    WHERE status='WAITING' AND requester_id IN (SELECT id FROM users WHERE nickname LIKE 'test_user_%')`);
+  await AppDataSource.query(`UPDATE matches SET status='CANCELLED'
+    WHERE status::text IN ('PENDING_ACCEPT','CHAT','CONFIRMED')
+      AND (requester_profile_id IN (SELECT id FROM sports_profiles WHERE user_id IN (SELECT id FROM users WHERE nickname LIKE 'test_user_%'))
+        OR opponent_profile_id IN (SELECT id FROM sports_profiles WHERE user_id IN (SELECT id FROM users WHERE nickname LIKE 'test_user_%')))`);
+}
+
+async function acceptAllPending(...tokens: string[]): Promise<void> {
+  for (const token of tokens) {
+    const { data } = await apiRequest<any>('GET', '/matches?status=PENDING_ACCEPT', token);
+    for (const m of (data?.data ?? [])) {
+      await apiRequest('POST', `/matches/${m.id}/accept`, token);
+    }
+  }
+}
+
+let _pinId: string | null = null;
+async function getTestPinId(): Promise<string> {
+  if (_pinId) return _pinId;
+  const { AppDataSource } = await import('../src/config/database.js');
+  if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+  const rows = await AppDataSource.query(`SELECT id FROM pins ORDER BY id LIMIT 1`);
+  _pinId = rows[0].id as string;
+  return _pinId!;
+}
+
 async function createAndMatchUsers(user1: TestUser, user2: TestUser): Promise<string | null> {
   const body = {
     sportType: 'GOLF',
+    pinId: await getTestPinId(),
     latitude: BASE_LAT,
     longitude: BASE_LNG,
     locationName: '역삼동 테스트',
@@ -153,12 +184,15 @@ async function createAndMatchUsers(user1: TestUser, user2: TestUser): Promise<st
   });
   if (s2 !== 201) return null;
 
-  // 매칭 대기
-  await new Promise(res => setTimeout(res, 1000));
-
-  const { data } = await apiRequest<any>('GET', '/matches?status=CHAT', user1.token);
-  const matches: any[] = data?.data ?? [];
-  return matches.length > 0 ? matches[0].id : null;
+  // 매칭 대기 — PENDING_ACCEPT(수락창)면 양측 수락 대행 후 CHAT 확인 (최대 10초)
+  for (let i = 0; i < 10; i++) {
+    await new Promise(res => setTimeout(res, 1000));
+    await acceptAllPending(user1.token, user2.token);
+    const { data } = await apiRequest<any>('GET', '/matches?status=CHAT', user1.token);
+    const matches: any[] = data?.data ?? [];
+    if (matches.length > 0) return matches[0].id;
+  }
+  return null;
 }
 
 // ─────────────────────────────────────
@@ -171,8 +205,15 @@ async function testGameFlow(users: TestUser[]): Promise<void> {
   console.log(c.bold(c.blue('=========================================\n')));
 
   // 테스트에 사용할 유저 선택 (index 40, 41)
-  const user1 = users[40];
-  const user2 = users[41];
+  // 점수 인접 페어 선택 — 시드 점수가 랜덤이라 고정 인덱스는 점수차 캡에 걸릴 수 있음
+  const sorted = [...users].sort((a, b) => a.score - b.score);
+  let pairIdx = 0;
+  for (let i = 0; i < sorted.length - 1; i++) {
+    if (Math.abs(sorted[i + 1].score - sorted[i].score) <
+        Math.abs(sorted[pairIdx + 1].score - sorted[pairIdx].score)) pairIdx = i;
+  }
+  const user1 = sorted[pairIdx];
+  const user2 = sorted[pairIdx + 1];
 
   console.log(c.blue(`[INFO] 테스트 유저: ${user1.nickname}(${user1.score}점) vs ${user2.nickname}(${user2.score}점)`));
   console.log();
@@ -219,14 +260,15 @@ async function testGameFlow(users: TestUser[]): Promise<void> {
     // 계속 진행 시도
   }
 
-  // ─── STEP 3-B: user2 경기 확정 ───
+  // ─── STEP 3-B: 매치 CONFIRMED 도달 확인 ───
+  // 현행 정책: 한쪽 확정만으로 CONFIRMED (두 번째 confirm은 400이 정상)
   t = Date.now();
-  const { status: cs2 } = await apiRequest('PATCH', `/matches/${matchId}/confirm`, user2.token, {});
-
-  if (cs2 === 200) {
-    pass('STEP 3-B', 'user2 경기 확정 → CONFIRMED 상태로 전환', Date.now() - t);
+  await apiRequest('PATCH', `/matches/${matchId}/confirm`, user2.token, {});
+  const { data: afterConfirm } = await apiRequest<any>('GET', `/matches/${matchId}`, user1.token);
+  if (afterConfirm?.data?.status === 'CONFIRMED') {
+    pass('STEP 3-B', '매치 CONFIRMED 도달', Date.now() - t);
   } else {
-    fail('STEP 3-B', `user2 경기 확정 실패 (status: ${cs2})`, Date.now() - t);
+    fail('STEP 3-B', `매치가 CONFIRMED가 아님 (status: ${afterConfirm?.data?.status})`, Date.now() - t);
   }
 
   // 매칭 상태 CONFIRMED 확인
@@ -256,20 +298,40 @@ async function testGameFlow(users: TestUser[]): Promise<void> {
   pass('STEP 4', `게임 레코드 확인 (gameId: ${gameId.slice(0, 8)}..., status: ${game.resultStatus})`, Date.now() - t);
 
   // ─── STEP 5: user1 점수 조회 (경기 전) ───
+  // 배치고사(5판) 중에는 API가 점수를 null로 숨기므로(의도된 정책) DB에서 직접 읽는다
   t = Date.now();
-  const { data: user1Before } = await apiRequest<any>('GET', '/users/me', user1.token);
-  const scoreBefore1 = user1Before?.data?.sportsProfiles?.find((p: any) => p.sportType === 'GOLF')?.currentScore ?? user1.score;
-  pass('STEP 5', `user1 경기 전 점수: ${scoreBefore1}`, Date.now() - t);
+  const dbScore = async (profileId: string): Promise<number> => {
+    const { AppDataSource } = await import('../src/config/database.js');
+    if (!AppDataSource.isInitialized) await AppDataSource.initialize();
+    const rows = await AppDataSource.query(
+      `SELECT current_score FROM sports_profiles WHERE id = $1::uuid`, [profileId]);
+    return rows[0]?.current_score as number;
+  };
+  const scoreBefore1 = await dbScore(user1.sportsProfileId);
+  pass('STEP 5', `user1 경기 전 점수(DB): ${scoreBefore1}`, Date.now() - t);
+  const scoreBefore2 = await dbScore(user2.sportsProfileId);
+  pass('STEP 5', `user2 경기 전 점수(DB): ${scoreBefore2}`, Date.now() - t);
 
-  const { data: user2Before } = await apiRequest<any>('GET', '/users/me', user2.token);
-  const scoreBefore2 = user2Before?.data?.sportsProfiles?.find((p: any) => p.sportType === 'GOLF')?.currentScore ?? user2.score;
-  pass('STEP 5', `user2 경기 전 점수: ${scoreBefore2}`, Date.now() - t);
+  // ─── STEP 5.5: 양측 '우리 만났어요' 확인 (현행: 결과 입력 전제 조건) ───
+  t = Date.now();
+  const met1 = await apiRequest('POST', `/matches/${matchId}/confirm-met`, user1.token, {
+    latitude: BASE_LAT, longitude: BASE_LNG,
+  });
+  const met2 = await apiRequest('POST', `/matches/${matchId}/confirm-met`, user2.token, {
+    latitude: BASE_LAT, longitude: BASE_LNG,
+  });
+  if (met1.status === 200 && met2.status === 200) {
+    pass('STEP 5.5', '양측 만남 확인(confirm-met) 완료', Date.now() - t);
+  } else {
+    fail('STEP 5.5', `만남 확인 실패 (u1: ${met1.status}, u2: ${met2.status})`, Date.now() - t, met2.data ?? met1.data);
+  }
 
   // ─── STEP 6: user1이 결과 제출 (user1 승리) ───
   t = Date.now();
   const { status: rs, data: resultData } = await apiRequest('POST', `/games/${gameId}/result`, user1.token, {
     myScore: 72,
     opponentScore: 85,
+    claimedResult: 'WIN',
     winnerId: user1.sportsProfileId,
     playedAt: new Date().toISOString(),
     venueName: '강남 골프 클럽',
@@ -287,14 +349,15 @@ async function testGameFlow(users: TestUser[]): Promise<void> {
     // 계속 진행 시도
   }
 
-  // ─── STEP 7: user2가 결과 확인 (동의) ───
+  // ─── STEP 7: user2가 결과 맞제출 (현행 맞대조 — 양측 결과 일치 시 VERIFIED) ───
   t = Date.now();
-  const { status: cfs, data: confirmData } = await apiRequest('POST', `/games/${gameId}/confirm`, user2.token, {
-    isConfirmed: true,
-    comment: '결과 확인했습니다.',
+  const { status: cfs, data: confirmData } = await apiRequest('POST', `/games/${gameId}/result`, user2.token, {
+    myScore: 85,
+    opponentScore: 72,
+    claimedResult: 'LOSS',
   });
 
-  if (cfs === 200) {
+  if (cfs === 200 || cfs === 201) {
     pass('STEP 7', `user2 결과 확인 동의 (resultStatus: ${confirmData?.data?.resultStatus ?? 'unknown'})`, Date.now() - t);
   } else {
     fail('STEP 7', `user2 결과 확인 실패 (status: ${cfs})`, Date.now() - t, confirmData);
@@ -315,11 +378,8 @@ async function testGameFlow(users: TestUser[]): Promise<void> {
 
   // ─── STEP 9: 점수 변동 확인 ───
   t = Date.now();
-  const { data: user1After } = await apiRequest<any>('GET', '/users/me', user1.token);
-  const scoreAfter1 = user1After?.data?.sportsProfiles?.find((p: any) => p.sportType === 'GOLF')?.currentScore;
-
-  const { data: user2After } = await apiRequest<any>('GET', '/users/me', user2.token);
-  const scoreAfter2 = user2After?.data?.sportsProfiles?.find((p: any) => p.sportType === 'GOLF')?.currentScore;
+  const scoreAfter1 = await dbScore(user1.sportsProfileId);
+  const scoreAfter2 = await dbScore(user2.sportsProfileId);
 
   if (scoreAfter1 !== undefined && scoreAfter1 !== scoreBefore1) {
     const diff1 = scoreAfter1 - scoreBefore1;
@@ -386,6 +446,8 @@ function printSummary(): void {
 // ─────────────────────────────────────
 
 async function main(): Promise<void> {
+  await cleanupResiduals();
+
   // test-users.json 로드
   const usersPath = join(__dirname, 'test-users.json');
   let users: TestUser[];
@@ -410,6 +472,7 @@ async function main(): Promise<void> {
 
   await testGameFlow(users);
   printSummary();
+  if (results.some(r => !r.passed)) process.exitCode = 1;
 }
 
 main().catch(err => {

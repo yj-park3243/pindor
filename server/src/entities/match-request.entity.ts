@@ -83,6 +83,11 @@ export class MatchRequest {
   @Column({ name: 'auto_state', type: 'enum', enum: AutoMatchState, enumName: 'AutoMatchState', nullable: true })
   autoState!: AutoMatchState | null;
 
+  // 백그라운드 페어링(createPairOffer)이 second(최종확인측) 명의로 만든 요청 여부.
+  // 능동 startAutoMatch 요청과 구분해 second 측도 일일 제안 상한에 카운트하기 위함.
+  @Column({ name: 'pair_generated', type: 'boolean', default: false })
+  pairGenerated!: boolean;
+
   @Column({ name: 'expires_at', type: 'timestamptz' })
   expiresAt!: Date;
 

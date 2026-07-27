@@ -88,6 +88,7 @@ async function createMultiUser(
       nickname: `${NICK}${idx}`,
       status: 'ACTIVE' as any,
       isVerified: true,
+      lastLoginAt: new Date(), // 7일+ 미접속 자동매칭 제외 필터 통과용
       favoritePinId: pinId,
       preferredSportType: sports[0],
     }) as any,

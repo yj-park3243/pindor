@@ -192,6 +192,21 @@ class _AutoMatchSettingsScreenState
       AppToast.error('핀을 1개 이상 선택해 주세요.');
       return;
     }
+    // 둘 다 비어있으면 = 자동매칭 구독 전체 해제 → 실수 방지 확인
+    if (_selectedSports.isEmpty && _selectedPinIds.isEmpty) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('자동매칭 구독 해제'),
+          content: const Text('선택한 종목·핀이 없어 자동매칭 구독이 모두 해제됩니다. 계속할까요?'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('취소')),
+            TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('해제')),
+          ],
+        ),
+      );
+      if (ok != true) return;
+    }
     setState(() => _saving = true);
     try {
       await ref.read(autoMatchTargetsProvider.notifier).saveTargets(
