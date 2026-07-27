@@ -67,6 +67,10 @@ export class TeamMatch {
   @Column({ name: 'result_submitted_by_team_id', type: 'uuid', nullable: true })
   resultSubmittedByTeamId!: string | null;
 
+  // 제출 시각 — 상대 무응답 72h 자동 확정 기준 (design §4.4)
+  @Column({ name: 'result_submitted_at', type: 'timestamptz', nullable: true })
+  resultSubmittedAt!: Date | null;
+
   @Column({ name: 'confirmed_at', type: 'timestamptz', nullable: true })
   confirmedAt!: Date | null;
 

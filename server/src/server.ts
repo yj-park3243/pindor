@@ -860,6 +860,13 @@ async function start(): Promise<void> {
     // 5분마다 리그 라이프사이클 (SCHEDULED→ACTIVE→ENDED→ARCHIVED + 시작/마감/종료/수상 푸시)
     const { runLeagueLifecycle } = await import('./workers/league-lifecycle.worker.js');
     setInterval(() => runLeagueLifecycle().catch(console.error), 5 * 60 * 1000);
+
+    // 1시간마다 팀 결과 확인 무응답 72h 자동 확정 (docs/team-2v2-design.md §4.4)
+    const { TeamsService } = await import('./modules/teams/teams.service.js');
+    const teamsSweep = new TeamsService(notificationService);
+    setInterval(() => {
+      teamsSweep.autoConfirmOverdueTeamResults().catch((e) => console.error('[team-result-autoconfirm]', e));
+    }, 60 * 60 * 1000);
   }
 
   // ─────────────────────────────────────

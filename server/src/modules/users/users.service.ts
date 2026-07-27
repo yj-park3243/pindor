@@ -6,6 +6,7 @@ import { User, SportsProfile, Game, UserStatus, MatchRequest, Match, MatchReques
 import type { UpdateUserDto, UpdateLocationDto } from './users.schema.js';
 import { sendAdminAlert, escapeHtml } from '../../shared/services/telegram.service.js';
 import { ProfilesService } from '../profiles/profiles.service.js';
+import { TeamsService } from '../teams/teams.service.js';
 
 export class UsersService {
   constructor(private dataSource: DataSource) {}
@@ -403,6 +404,32 @@ export class UsersService {
         ],
       );
     });
+
+    // 4. 팀 정리 — 소속 팀 전부 탈퇴 처리 (주장 승계·마지막 멤버 시 해산은 leaveTeam이 수행)
+    //    본 트랜잭션과 분리 실행: 팀 한 곳의 실패가 탈퇴 자체를 막지 않도록 개별 격리
+    const teamsService = new TeamsService();
+    const memberships: Array<{ team_id: string }> = await this.dataSource.query(
+      `SELECT tm.team_id FROM team_members tm JOIN teams t ON t.id = tm.team_id
+        WHERE tm.user_id = $1::uuid AND tm.status = 'ACTIVE' AND t.status = 'ACTIVE'::"TeamStatus"`,
+      [userId],
+    );
+    for (const m of memberships) {
+      try {
+        await teamsService.leaveTeam(userId, m.team_id);
+      } catch (e) {
+        console.error(
+          `[Users] 탈퇴 팀 정리 실패 (team=${m.team_id}):`,
+          e instanceof Error ? e.message : e,
+        );
+      }
+    }
+
+    // 5. 받은 PENDING 팀 초대 만료 처리
+    await this.dataSource.query(
+      `UPDATE team_invites SET status = 'EXPIRED'::"TeamInviteStatus", responded_at = NOW()
+        WHERE invitee_user_id = $1::uuid AND status = 'PENDING'::"TeamInviteStatus"`,
+      [userId],
+    );
 
     void sendAdminAlert(
       `👋 <b>회원 탈퇴</b>\n` +

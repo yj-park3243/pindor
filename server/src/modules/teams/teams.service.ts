@@ -1165,6 +1165,7 @@ export class TeamsService {
       awayScore: dto.awayScore,
       winnerTeamId,
       resultSubmittedByTeamId: submitterTeamId,
+      resultSubmittedAt: new Date(),
       resultStatus: 'PROOF_UPLOADED' as any,
     };
 
@@ -1251,15 +1252,36 @@ export class TeamsService {
       return matchRepo.findOne({ where: { id: matchId } });
     }
 
+    const applied = await this.finalizeTeamResult(match);
+    if (!applied) {
+      throw AppError.conflict(ErrorCode.MATCH_INVALID_STATUS, '이미 처리된 결과입니다.');
+    }
+
+    await this.notifyTeamMembers(
+      [match.homeTeamId, match.awayTeamId],
+      'TEAM_RESULT_CONFIRMED',
+      '팀 경기 결과가 확정됐어요',
+      `최종 스코어 ${match.homeScore} : ${match.awayScore}`,
+      { teamMatchId: matchId, deepLink: `/team-matches/${matchId}` },
+    );
+
+    return matchRepo.findOne({ where: { id: matchId } });
+  }
+
+  /**
+   * 결과 확정 트랜잭션 — 조건부 UPDATE(중복 확정·취소 매치 부활 방지) + 팀 점수/전적 반영.
+   * confirmTeamResult(수동)와 autoConfirmOverdueTeamResults(72h 자동)가 공용.
+   * @returns 실제 확정 반영 여부 (false = 이미 처리됨)
+   */
+  private async finalizeTeamResult(match: TeamMatch): Promise<boolean> {
+    let applied = false;
     await AppDataSource.transaction(async (manager) => {
-      // 조건부 UPDATE로 중복 확정(동시 confirm)·취소 매치 부활 방지
       const res = await manager.getRepository(TeamMatch).update(
-        { id: matchId, resultStatus: 'PROOF_UPLOADED' as any, status: In(['CHAT', 'CONFIRMED']) as any },
+        { id: match.id, resultStatus: 'PROOF_UPLOADED' as any, status: In(['CHAT', 'CONFIRMED']) as any },
         { status: 'COMPLETED' as any, resultStatus: 'VERIFIED' as any, completedAt: new Date() },
       );
-      if (!res.affected) {
-        throw AppError.conflict(ErrorCode.MATCH_INVALID_STATUS, '이미 처리된 결과입니다.');
-      }
+      if (!res.affected) return;
+      applied = true;
 
       // 팀 점수/전적 반영 (승 +25 / 패 -15 하한 0 / 무승부 변동 없음)
       const tRepo = manager.getRepository(Team);
@@ -1278,16 +1300,46 @@ export class TeamsService {
         await tRepo.update(match.awayTeamId, { draws: () => 'draws + 1' } as any);
       }
     });
+    return applied;
+  }
 
-    await this.notifyTeamMembers(
-      [match.homeTeamId, match.awayTeamId],
-      'TEAM_RESULT_CONFIRMED',
-      '팀 경기 결과가 확정됐어요',
-      `최종 스코어 ${match.homeScore} : ${match.awayScore}`,
-      { teamMatchId: matchId, deepLink: `/team-matches/${matchId}` },
-    );
+  // ─────────────────────────────────────
+  // 결과 확인 무응답 72h 자동 확정 (design §4.4 — server.ts 주기 호출)
+  // ─────────────────────────────────────
 
-    return matchRepo.findOne({ where: { id: matchId } });
+  async autoConfirmOverdueTeamResults(): Promise<number> {
+    const timeoutMs = Number(process.env.TEAM_RESULT_AUTO_CONFIRM_MS) || 72 * 60 * 60 * 1000;
+    const cutoff = new Date(Date.now() - timeoutMs);
+
+    // result_submitted_at이 없는 구버전 행은 updated_at으로 대체 판정
+    const overdue = await AppDataSource.getRepository(TeamMatch)
+      .createQueryBuilder('m')
+      .where(`m.result_status = 'PROOF_UPLOADED'`)
+      .andWhere(`m.status IN ('CHAT', 'CONFIRMED')`)
+      .andWhere('m.result_submitted_by_team_id IS NOT NULL')
+      .andWhere('COALESCE(m.result_submitted_at, m.updated_at) < :cutoff', { cutoff })
+      .getMany();
+
+    let confirmed = 0;
+    for (const match of overdue) {
+      try {
+        if (!(await this.finalizeTeamResult(match))) continue;
+        confirmed += 1;
+        await this.notifyTeamMembers(
+          [match.homeTeamId, match.awayTeamId],
+          'TEAM_RESULT_CONFIRMED',
+          '팀 경기 결과가 자동 확정됐어요',
+          `상대 팀 확인 없이 72시간이 지나 제출된 스코어 ${match.homeScore} : ${match.awayScore}로 확정됐어요.`,
+          { teamMatchId: match.id, deepLink: `/team-matches/${match.id}` },
+        );
+      } catch (e) {
+        console.error(
+          `[team-result-autoconfirm] match ${match.id} 확정 실패:`,
+          e instanceof Error ? e.message : e,
+        );
+      }
+    }
+    return confirmed;
   }
 
   // ─────────────────────────────────────

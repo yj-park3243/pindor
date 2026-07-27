@@ -19,6 +19,7 @@ import 'reflect-metadata';
 import 'dotenv/config';
 import { AppDataSource } from '../src/config/database.js';
 import { TeamsService } from '../src/modules/teams/teams.service.js';
+import { UsersService } from '../src/modules/users/users.service.js';
 import { User } from '../src/entities/index.js';
 import { AppError } from '../src/shared/errors/app-error.js';
 
@@ -360,6 +361,110 @@ async function main() {
   await svc.leaveTeam(u20, teamE.id); // teamE 마지막 ACTIVE 멤버
   const rowE4 = await teamRow(teamE.id);
   check('마지막 멤버(주장) 탈퇴 → 팀 자동 해산', rowE4.status === 'DISBANDED');
+
+  console.log(c.bold('\n[13] 결과 확인 무응답 72h 자동 확정 (§4.4)'));
+  const u26 = await createUser(26);
+  const u27 = await createUser(27);
+  const u28 = await createUser(28);
+  const u29 = await createUser(29);
+  const teamH: any = await svc.createTeam(u26, {
+    name: `${PREFIX}H`, sportType: 'BOWLING' as any, latitude: 37.5, longitude: 127.0, minMembers: 2, maxMembers: 4,
+  } as any);
+  await svc.createTeamInvite(u26, teamH.id, `${PREFIX}u27`);
+  const inv27 = await svc.getMyTeamInvites(u27);
+  await svc.acceptTeamInvite(u27, inv27[0].id);
+  const teamI: any = await svc.createTeam(u28, {
+    name: `${PREFIX}I`, sportType: 'BOWLING' as any, latitude: 37.51, longitude: 127.01, minMembers: 2, maxMembers: 4,
+  } as any);
+  await svc.createTeamInvite(u28, teamI.id, `${PREFIX}u29`);
+  const inv29 = await svc.getMyTeamInvites(u29);
+  await svc.acceptTeamInvite(u29, inv29[0].id);
+  const reqH: any = await svc.createTeamMatchRequest(u26, teamH.id, {
+    latitude: 37.5, longitude: 127.0, radiusKm: 20,
+  } as any);
+  const matchHI: any = await svc.acceptTeamMatchRequest(u28, reqH.id, teamI.id);
+  await svc.submitTeamResult(u26, matchHI.id, { homeScore: 2, awayScore: 0 } as any);
+
+  // 아직 72h 안 지남 → 스윕이 건드리지 않아야 함
+  await svc.autoConfirmOverdueTeamResults();
+  const freshRow = await AppDataSource.query(
+    `SELECT result_status FROM team_matches WHERE id = $1::uuid`, [matchHI.id]);
+  check('72h 이전에는 자동 확정 안 됨', freshRow[0].result_status === 'PROOF_UPLOADED');
+
+  // 제출 시각을 73h 전으로 백데이트 → 자동 확정 대상
+  await AppDataSource.query(
+    `UPDATE team_matches SET result_submitted_at = NOW() - INTERVAL '73 hours' WHERE id = $1::uuid`,
+    [matchHI.id],
+  );
+  const swept = await svc.autoConfirmOverdueTeamResults();
+  const hiRow = await AppDataSource.query(
+    `SELECT status, result_status FROM team_matches WHERE id = $1::uuid`, [matchHI.id]);
+  const rowH = await teamRow(teamH.id);
+  const rowI = await teamRow(teamI.id);
+  check('72h 경과 → COMPLETED + VERIFIED 자동 확정',
+    swept >= 1 && hiRow[0].status === 'COMPLETED' && hiRow[0].result_status === 'VERIFIED');
+  check('자동 확정 점수 반영 (H +25 / I -15)', rowH.team_score === 1025 && rowI.team_score === 985,
+    `H=${rowH.team_score} I=${rowI.team_score}`);
+
+  // 멱등성: 재실행해도 이미 확정된 매치는 더 안 건드림
+  await svc.autoConfirmOverdueTeamResults();
+  const rowH2 = await teamRow(teamH.id);
+  check('재실행 멱등 (점수 이중 반영 없음)', rowH2.team_score === 1025);
+
+  // 구버전 행(result_submitted_at NULL) → updated_at 폴백 판정
+  await AppDataSource.query(
+    `UPDATE team_matches SET result_submitted_at = NULL, status = 'CONFIRMED',
+       result_status = 'PROOF_UPLOADED', updated_at = NOW() - INTERVAL '73 hours'
+     WHERE id = $1::uuid`,
+    [matchHI.id],
+  );
+  const sweptLegacy = await svc.autoConfirmOverdueTeamResults();
+  const legacyRow = await AppDataSource.query(
+    `SELECT result_status FROM team_matches WHERE id = $1::uuid`, [matchHI.id]);
+  check('구버전 행(submitted_at NULL) updated_at 폴백 확정',
+    sweptLegacy >= 1 && legacyRow[0].result_status === 'VERIFIED');
+
+  console.log(c.bold('\n[14] 회원탈퇴(deleteMe) 팀 정리'));
+  const usersSvc = new UsersService(AppDataSource);
+  const u30 = await createUser(30);
+  const u31 = await createUser(31);
+  const u32 = await createUser(32);
+  const teamJ: any = await svc.createTeam(u30, {
+    name: `${PREFIX}J`, sportType: 'TENNIS' as any, minMembers: 2, maxMembers: 4,
+  } as any);
+  await svc.createTeamInvite(u30, teamJ.id, `${PREFIX}u31`);
+  const inv31 = await svc.getMyTeamInvites(u31);
+  await svc.acceptTeamInvite(u31, inv31[0].id);
+  await svc.createTeamInvite(u30, teamJ.id, `${PREFIX}u32`); // u32는 PENDING 초대만 보유
+
+  // (a) 주장 탈퇴 → 멤버십 정리 + 승계
+  await usersSvc.deleteMe(u30);
+  const j1 = await teamRow(teamJ.id);
+  const jMembers = await AppDataSource.query(
+    `SELECT user_id, role, status FROM team_members WHERE team_id = $1::uuid`, [teamJ.id]);
+  const u30Row = jMembers.find((r: any) => r.user_id === u30);
+  const u31Row = jMembers.find((r: any) => r.user_id === u31);
+  check('탈퇴 → 멤버십 INACTIVE + 카운터 감소', u30Row?.status === 'INACTIVE' && j1.current_members === 1,
+    `status=${u30Row?.status} count=${j1.current_members}`);
+  check('탈퇴 주장 → 남은 멤버 CAPTAIN 승계', u31Row?.role === 'CAPTAIN');
+
+  // (b) 초대 받은 유저 탈퇴 → PENDING 초대 EXPIRED
+  await usersSvc.deleteMe(u32);
+  const inv32 = await AppDataSource.query(
+    `SELECT status FROM team_invites WHERE team_id = $1::uuid AND invitee_user_id = $2::uuid`,
+    [teamJ.id, u32]);
+  check('탈퇴 → 받은 PENDING 초대 EXPIRED', inv32[0]?.status === 'EXPIRED');
+
+  // (c) 마지막 멤버 탈퇴 → 팀 해산
+  await usersSvc.deleteMe(u31);
+  const j2 = await teamRow(teamJ.id);
+  check('마지막 멤버 탈퇴 → 팀 자동 해산', j2.status === 'DISBANDED');
+
+  // deleteMe가 닉네임을 마스킹하므로 cleanup의 prefix 검색용으로 원복
+  for (const [uid, idx] of [[u30, 30], [u31, 31], [u32, 32]] as Array<[string, number]>) {
+    await AppDataSource.query(
+      `UPDATE users SET nickname = $2 WHERE id = $1::uuid`, [uid, `${PREFIX}u${idx}`]);
+  }
 
   await cleanup();
   await AppDataSource.destroy();
