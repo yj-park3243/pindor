@@ -322,6 +322,18 @@ void showGameResultSheet(
                                     ref.read(currentUserProvider);
                                 final game =
                                     await gameRepo.getGameDetail(gameId);
+                                // 시트가 열려있는 동안 3분 자동확정 등으로 이미 종결된 경기 —
+                                // 제출 시도(GAME_002) 대신 시트를 닫고 안내한다
+                                if (!game.isPending &&
+                                    !game.isProofUploaded) {
+                                  if (ctx.mounted) Navigator.pop(ctx);
+                                  ref.invalidate(
+                                      matchDetailProvider(matchId));
+                                  ref.invalidate(matchListProvider(null));
+                                  AppToast.info(
+                                      '경기 결과가 이미 확정되어 입력할 수 없습니다.');
+                                  return;
+                                }
                                 final isRequester =
                                     game.requesterUserId ==
                                         currentUser?.id;
@@ -357,6 +369,17 @@ void showGameResultSheet(
                                 ref.invalidate(matchListProvider(null));
                                 onSubmitted?.call();
                               } catch (e, st) {
+                                // 확인~제출 사이 자동확정이 끼어든 경우(GAME_002) —
+                                // 에러가 아닌 확정 안내로 처리하고 시트를 닫는다 (에러 리포트 제외)
+                                if (e is ApiException &&
+                                    e.code == 'GAME_002') {
+                                  if (ctx.mounted) Navigator.pop(ctx);
+                                  ref.invalidate(
+                                      matchDetailProvider(matchId));
+                                  ref.invalidate(matchListProvider(null));
+                                  AppToast.info(e.message);
+                                  return;
+                                }
                                 // 서버에도 에러 기록 (app_error_logs)
                                 try {
                                   await ErrorReporter.instance.reportError(

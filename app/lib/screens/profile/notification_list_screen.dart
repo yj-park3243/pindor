@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:timeago/timeago.dart' as timeago;
 import '../../config/theme.dart';
 import '../../models/notification.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/notification_provider.dart';
 import '../../widgets/common/loading_indicator.dart';
 import '../../widgets/common/empty_state.dart';
@@ -23,6 +24,8 @@ class _NotificationListScreenState
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      // 비로그인 상태(토큰 없음)에서 진입 시 markAllAsRead가 AUTH_001로 실패 — 호출 자체를 막는다
+      if (!mounted || !ref.read(isAuthenticatedProvider)) return;
       final notifier = ref.read(notificationListProvider.notifier);
       final state = ref.read(notificationListProvider);
       final hasUnread = state.maybeWhen(
