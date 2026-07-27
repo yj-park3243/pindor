@@ -270,6 +270,7 @@ class OpenRoomMessagesNotifier
   String? _cursor;
   bool _hasMore = true;
   StreamSubscription<Map<String, dynamic>>? _messageSub;
+  StreamSubscription<bool>? _connStateSub;
 
   @override
   Future<List<Map<String, dynamic>>> build(String arg) async {
@@ -277,7 +278,11 @@ class OpenRoomMessagesNotifier
     _hasMore = true;
     final result = await _fetch();
     _subscribeMessages(arg);
-    ref.onDispose(() => _messageSub?.cancel());
+    _subscribeReconnect(arg);
+    ref.onDispose(() {
+      _messageSub?.cancel();
+      _connStateSub?.cancel();
+    });
     return result;
   }
 
@@ -290,9 +295,52 @@ class OpenRoomMessagesNotifier
       final room = ref.read(openRoomDetailProvider(arg)).valueOrNull;
       if (room?.chatRoomId != msgRoomId) return;
 
-      final msgs = state.valueOrNull ?? [];
-      state = AsyncData([...msgs, data]);
+      appendMessage(data);
     });
+  }
+
+  /// 소켓 재연결 시 끊긴 동안 놓친 메시지를 서버에서 다시 받아온다(채팅 화면과 동일 캐치업).
+  /// 이 매칭 룸을 실제로 보고 있을 때(활성 소켓 룸 == 이 방의 chatRoomId)만 refresh 한다.
+  void _subscribeReconnect(String roomId) {
+    _connStateSub?.cancel();
+    _connStateSub =
+        SocketService.instance.onConnectionState.listen((connected) {
+      if (!connected) return;
+      final chatRoomId =
+          ref.read(openRoomDetailProvider(roomId)).valueOrNull?.chatRoomId;
+      if (chatRoomId == null) return;
+      if (SocketService.instance.activeRoomId != chatRoomId) return;
+      unawaited(_refreshLatest());
+    });
+  }
+
+  /// 소켓/HTTP로 도착한 새 메시지를 id 기준 중복 제거 후 추가.
+  /// 소켓 NEW_MESSAGE 중복 수신·HTTP 폴백 전송 결과의 이중 반영을 막는다.
+  void appendMessage(Map<String, dynamic> msg) {
+    final msgs = state.valueOrNull ?? [];
+    final id = msg['id'];
+    if (id != null && msgs.any((m) => m['id'] == id)) return;
+    state = AsyncData([...msgs, msg]);
+  }
+
+  /// 최신 메시지 페이지를 재조회해 기존 목록에 없는(id 기준) 메시지만 뒤에 병합한다.
+  /// cursor/hasMore 는 건드리지 않아 이미 로드한 과거 페이지의 페이지네이션을 보존한다.
+  Future<void> _refreshLatest() async {
+    try {
+      final repo = ref.read(openRoomRepositoryProvider);
+      final result = await repo.fetchMessages(arg);
+      final data = result['data'] as List<dynamic>? ?? [];
+      final latest = data.map((e) => e as Map<String, dynamic>).toList();
+      final current = state.valueOrNull ?? [];
+      final ids = current.map((m) => m['id']).whereType<Object>().toSet();
+      final missed = latest
+          .where((m) => m['id'] != null && !ids.contains(m['id']))
+          .toList();
+      if (missed.isEmpty) return;
+      state = AsyncData([...current, ...missed]);
+    } catch (e) {
+      debugPrint('[OpenRoomMessages] refreshLatest 실패: $e');
+    }
   }
 
   Future<List<Map<String, dynamic>>> _fetch() async {

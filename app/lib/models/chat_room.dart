@@ -21,7 +21,10 @@ class ChatRoom {
   factory ChatRoom.fromJson(Map<String, dynamic> json) {
     return ChatRoom(
       id: json['id'] as String,
-      matchId: json['matchId'] as String? ?? '',
+      // teamMatchId: 팀 매치 채팅방(team_chat_rooms) 응답 호환
+      matchId: json['matchId'] as String? ??
+          json['teamMatchId'] as String? ??
+          '',
       opponent: ChatRoomParticipant.fromJson(
           json['opponent'] as Map<String, dynamic>? ?? {}),
       lastMessage: json['lastMessage'] != null

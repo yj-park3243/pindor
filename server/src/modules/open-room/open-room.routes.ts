@@ -60,6 +60,13 @@ const messagesQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).optional(),
 });
 
+// 메시지 전송(HTTP 폴백) — 타입별 세부 검증은 서비스가 소켓 핸들러와 동일하게 수행.
+const sendMessageSchema = z.object({
+  content: z.string().optional(),
+  messageType: z.string().optional(),
+  extraData: z.record(z.unknown()).optional(),
+});
+
 // ─── 라우트 등록 ───
 
 export async function openRoomRoutes(fastify: FastifyInstance): Promise<void> {
@@ -283,6 +290,24 @@ export async function openRoomRoutes(fastify: FastifyInstance): Promise<void> {
       const { cursor, limit } = messagesQuerySchema.parse(request.query);
       const result = await service.listMessages(request.user.userId, request.params.id, cursor, limit);
       return reply.send({ success: true, data: result.data, meta: result.meta });
+    },
+  );
+
+  // ─── POST /open-rooms/:id/messages (HTTP fallback) ───
+  fastify.post(
+    '/open-rooms/:id/messages',
+    {
+      onRequest: [fastify.authenticate],
+      schema: {
+        tags: ['OpenRoom'],
+        summary: '채팅 메시지 전송 (HTTP fallback)',
+        security: [{ bearerAuth: [] }],
+      },
+    },
+    async (request: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) => {
+      const dto = sendMessageSchema.parse(request.body);
+      const data = await service.sendMessage(request.user.userId, request.params.id, dto);
+      return reply.status(201).send({ success: true, data });
     },
   );
 

@@ -97,6 +97,25 @@ class OpenRoomRepository {
     return res as Map<String, dynamic>;
   }
 
+  /// HTTP 폴백 메시지 전송 (소켓 ACK 실패 시) — POST /open-rooms/:id/messages.
+  /// 저장된 메시지 객체를 반환한다(소켓 NEW_MESSAGE 페이로드와 동일 필드).
+  Future<Map<String, dynamic>> sendMessageHttp(
+    String roomId, {
+    required String content,
+    String messageType = 'TEXT',
+    Map<String, dynamic>? extraData,
+  }) async {
+    final body = <String, dynamic>{
+      'messageType': messageType,
+      'content': content,
+    };
+    if (extraData != null) {
+      body['extraData'] = extraData;
+    }
+    final res = await _api.post('/open-rooms/$roomId/messages', body: body);
+    return res['data'] as Map<String, dynamic>;
+  }
+
   // ─── 매너 평가 ───
 
   Future<void> submitMannerRating(

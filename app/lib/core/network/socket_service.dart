@@ -30,6 +30,10 @@ class SocketService {
   // JOIN_ROOM 은 transport 가 ready 되기 전이라 유실될 수 있어 ack 로 확인한다.
   final Set<String> _joinedRooms = {};
 
+  // 팀 채팅방 (team_chat_rooms — 상시 팀방/매치방). 화면 중첩 대비 Set 추적
+  final Set<String> _activeTeamRoomIds = {};
+  final Set<String> _joinedTeamRooms = {};
+
   // ─── 스트림 컨트롤러 ───
   final _notificationController =
       StreamController<Map<String, dynamic>>.broadcast();
@@ -51,6 +55,10 @@ class SocketService {
 
   // 매칭 룸 이벤트 스트림 컨트롤러 (OPEN_ROOM_* 이벤트)
   final _openRoomEventController =
+      StreamController<Map<String, dynamic>>.broadcast();
+
+  // 팀 채팅 메시지 스트림 컨트롤러 (NEW_TEAM_MESSAGE)
+  final _teamMessageController =
       StreamController<Map<String, dynamic>>.broadcast();
 
   // ─── 스트림 공개 인터페이스 ───
@@ -92,6 +100,10 @@ class SocketService {
   /// payload에 '_type' 키로 이벤트 종류가 포함됨
   Stream<Map<String, dynamic>> get onOpenRoomEvent =>
       _openRoomEventController.stream;
+
+  /// 팀 채팅 메시지 스트림 (teamroom:{teamRoomId} 룸 기반)
+  Stream<Map<String, dynamic>> get onNewTeamMessage =>
+      _teamMessageController.stream;
 
   bool get isConnected => _isConnected;
   String? get activeRoomId => _activeRoomId;
@@ -155,6 +167,8 @@ class SocketService {
       ..off('MATCH_STATUS_CHANGED')
       ..off('MATCH_MET_UPDATED')
       ..off('ROOM_JOINED')
+      ..off('NEW_TEAM_MESSAGE')
+      ..off('TEAM_ROOM_JOINED')
       ..off('ERROR')
       ..off('OPEN_ROOM_MEMBER_JOINED')
       ..off('OPEN_ROOM_MEMBER_LEFT')
@@ -175,6 +189,9 @@ class SocketService {
           // 재연결 직후 즉시 emit 은 유실될 수 있어 ack 기반 재시도로 입장.
           _emitJoinRoomWithRetry(_activeRoomId!, 0);
         }
+        for (final teamRoomId in _activeTeamRoomIds.toList()) {
+          _emitJoinTeamRoomWithRetry(teamRoomId, 0);
+        }
         for (final requestId in _activeMatchRequestRooms) {
           _socket?.emit('JOIN_MATCH_REQUEST', {'requestId': requestId});
           debugPrint('[Socket] 연결 후 매칭 요청 룸 자동 입장: $requestId');
@@ -189,6 +206,7 @@ class SocketService {
         _connecting = false;
         // 끊기면 룸 ack 무효 — 재연결 시 다시 JOIN_ROOM ack 를 받아야 한다.
         _joinedRooms.clear();
+        _joinedTeamRooms.clear();
         _connectionStateController.add(false);
         debugPrint('[Socket] 연결 끊김');
       })
@@ -201,6 +219,10 @@ class SocketService {
         // 재연결 시 현재 채팅방 자동 재입장
         if (_activeRoomId != null) {
           joinRoom(_activeRoomId!);
+        }
+        // 재연결 시 추적 중인 팀 채팅방 전부 자동 재입장
+        for (final teamRoomId in _activeTeamRoomIds.toList()) {
+          joinTeamRoom(teamRoomId);
         }
         // 재연결 시 매칭 요청 룸 자동 재입장
         for (final requestId in _activeMatchRequestRooms) {
@@ -235,6 +257,23 @@ class SocketService {
         if (rid != null) {
           _joinedRooms.add(rid);
           debugPrint('[Socket] ROOM_JOINED ack: $rid');
+        }
+      })
+
+      // 팀 채팅 메시지 수신
+      ..on('NEW_TEAM_MESSAGE', (data) {
+        final parsed = Map<String, dynamic>.from(data as Map);
+        _teamMessageController.add(parsed);
+        debugPrint('[Socket] NEW_TEAM_MESSAGE 수신: room=${parsed['teamRoomId']}');
+      })
+
+      // 팀 채팅방 입장 ack
+      ..on('TEAM_ROOM_JOINED', (data) {
+        final parsed = Map<String, dynamic>.from(data as Map);
+        final rid = parsed['teamRoomId'] as String?;
+        if (rid != null) {
+          _joinedTeamRooms.add(rid);
+          debugPrint('[Socket] TEAM_ROOM_JOINED ack: $rid');
         }
       })
 
@@ -374,6 +413,65 @@ class SocketService {
     }
   }
 
+  /// 팀 채팅방 입장 (team_chat_rooms) — ack 기반 재시도
+  void joinTeamRoom(String teamRoomId) {
+    _activeTeamRoomIds.add(teamRoomId);
+    _joinedTeamRooms.remove(teamRoomId);
+    if (!_isConnected) {
+      unawaited(_ensureConnected());
+      return;
+    }
+    _emitJoinTeamRoomWithRetry(teamRoomId, 0);
+  }
+
+  void _emitJoinTeamRoomWithRetry(String teamRoomId, int attempt) {
+    if (attempt >= 5) {
+      debugPrint('[Socket] JOIN_TEAM_ROOM 재시도 한계 도달 — $teamRoomId');
+      return;
+    }
+    if (_joinedTeamRooms.contains(teamRoomId)) return;
+    if (!_isConnected || !_activeTeamRoomIds.contains(teamRoomId)) return;
+    _socket?.emit('JOIN_TEAM_ROOM', {'teamRoomId': teamRoomId});
+    debugPrint('[Socket] JOIN_TEAM_ROOM emit (시도 ${attempt + 1}): $teamRoomId');
+    Future.delayed(const Duration(milliseconds: 500), () {
+      if (!_joinedTeamRooms.contains(teamRoomId)) {
+        _emitJoinTeamRoomWithRetry(teamRoomId, attempt + 1);
+      }
+    });
+  }
+
+  /// 팀 채팅방 퇴장
+  void leaveTeamRoom(String teamRoomId) {
+    _activeTeamRoomIds.remove(teamRoomId);
+    _joinedTeamRooms.remove(teamRoomId);
+    if (!_isConnected) return;
+    _socket!.emit('LEAVE_TEAM_ROOM', {'teamRoomId': teamRoomId});
+    debugPrint('[Socket] 팀 채팅방 퇴장: $teamRoomId');
+  }
+
+  /// 팀 채팅 메시지 전송 — `SEND_TEAM_ROOM_MESSAGE` (TEXT 전용)
+  /// ACK: { ok: boolean, id?: string }
+  Future<bool> sendTeamMessage(String teamRoomId, String content) async {
+    if (!_isConnected || _socket == null) {
+      debugPrint('[Socket] 연결 안됨 - 팀 메시지 전송 실패');
+      throw SocketNotConnectedException();
+    }
+    final completer = Completer<bool>();
+    _socket!.emitWithAck('SEND_TEAM_ROOM_MESSAGE', {
+      'teamRoomId': teamRoomId,
+      'content': content,
+    }, ack: (res) {
+      if (completer.isCompleted) return;
+      completer.complete(res is Map && res['ok'] == true);
+    });
+    try {
+      return await completer.future.timeout(const Duration(seconds: 4));
+    } on TimeoutException {
+      debugPrint('[Socket] SEND_TEAM_ROOM_MESSAGE ACK 타임아웃');
+      return false;
+    }
+  }
+
   /// 오픈 매칭 룸(매칭 룸) 채팅 메시지 전송 — `SEND_OPEN_ROOM_MESSAGE` 이벤트
   /// payload: { openRoomId, content, messageType?, extraData? }
   /// ACK: { ok: boolean, id?: string }
@@ -417,6 +515,10 @@ class SocketService {
   /// 매칭 요청 룸 입장 (매칭 성사 알림 수신용)
   /// 연결 전이라도 추적 set 에 등록하여, 연결 직후 자동 입장된다.
   void joinMatchRequest(String requestId) {
+    // 이미 추적 중이면 재입장 emit 을 생략(멱등) — _fetchRequests 가 매 build 마다
+    // WAITING 요청 전부에 대해 호출하므로 중복 JOIN_MATCH_REQUEST emit 폭주를 막는다.
+    // 재연결 시 재입장은 onConnect/onReconnect 핸들러가 담당한다.
+    if (_activeMatchRequestRooms.contains(requestId)) return;
     _activeMatchRequestRooms.add(requestId);
     if (!_isConnected) {
       // 연결 후 onConnect 핸들러가 _activeMatchRequestRooms 를 자동 재입장한다.
@@ -533,6 +635,7 @@ class SocketService {
     _messagesReadController.close();
     _matchFoundController.close();
     _matchStatusChangedController.close();
+    _matchMetUpdatedController.close();
     _openRoomEventController.close();
   }
 

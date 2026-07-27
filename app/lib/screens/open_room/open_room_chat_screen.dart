@@ -13,6 +13,7 @@ import '../../core/network/socket_service.dart';
 import '../../models/open_room.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/open_room_provider.dart';
+import '../../repositories/open_room_repository.dart';
 import '../../models/message.dart' show LocationData;
 import '../../repositories/upload_repository.dart';
 import '../../widgets/common/app_toast.dart';
@@ -130,19 +131,44 @@ class _OpenRoomChatScreenState extends ConsumerState<OpenRoomChatScreen>
     setState(() => _isSending = true);
     _inputController.clear();
     try {
-      // 매칭 룸 전용 소켓 이벤트 사용 — open_room_chat_messages 테이블에 저장됨
-      final ok = await SocketService.instance
-          .sendOpenRoomMessage(room.id, text);
-      if (!ok) {
-        // ACK 미수신(좀비 연결 추정) — 사용자에게 토스트만 안내. HTTP 폴백 라우트 미제공
-        if (mounted) {
-          AppToast.warning('전송 확인이 늦어집니다. 잠시 후 다시 시도해주세요');
-        }
-      }
-    } catch (e) {
-      if (mounted) AppToast.error(extractErrorMessage(e, '전송 실패'));
+      await _sendViaSocketOrHttp(room, text, failMessage: '전송 실패');
     } finally {
       if (mounted) setState(() => _isSending = false);
+    }
+  }
+
+  /// 매칭 룸 메시지 전송 — 소켓 ACK → HTTP 폴백 (1:1 채팅과 동일 패턴).
+  /// 소켓 미연결/좀비(ACK 미확인)면 HTTP(POST /open-rooms/:id/messages)로 재전송하고
+  /// 반환된 메시지를 로컬에 즉시 반영한다(소켓 재수신 시 id 로 dedupe). 최종 실패 시에만 토스트.
+  Future<void> _sendViaSocketOrHttp(
+    OpenRoom room,
+    String content, {
+    String type = 'TEXT',
+    Map<String, dynamic>? extraData,
+    required String failMessage,
+  }) async {
+    bool delivered = false;
+    try {
+      // 매칭 룸 전용 소켓 이벤트 사용 — open_room_chat_messages 테이블에 저장됨
+      delivered = await SocketService.instance
+          .sendOpenRoomMessage(room.id, content, type: type, extraData: extraData);
+    } catch (_) {
+      delivered = false;
+    }
+    if (delivered) return;
+    try {
+      final repo = ref.read(openRoomRepositoryProvider);
+      final msg = await repo.sendMessageHttp(
+        room.id,
+        content: content,
+        messageType: type,
+        extraData: extraData,
+      );
+      ref
+          .read(openRoomMessagesProvider(widget.roomId).notifier)
+          .appendMessage(msg);
+    } catch (e) {
+      if (mounted) AppToast.error(extractErrorMessage(e, failMessage));
     }
   }
 
@@ -160,15 +186,13 @@ class _OpenRoomChatScreenState extends ConsumerState<OpenRoomChatScreen>
     try {
       final uploadRepo = ref.read(uploadRepositoryProvider);
       final url = await uploadRepo.uploadChatImage(image.path);
-      final ok = await SocketService.instance.sendOpenRoomMessage(
-        room.id,
+      await _sendViaSocketOrHttp(
+        room,
         '',
         type: 'IMAGE',
         extraData: {'imageUrl': url},
+        failMessage: '이미지 전송 실패',
       );
-      if (!ok && mounted) {
-        AppToast.warning('전송 확인이 늦어집니다. 잠시 후 다시 시도해주세요');
-      }
     } catch (e) {
       if (mounted) AppToast.error(extractErrorMessage(e, '이미지 전송 실패'));
     }
@@ -188,24 +212,18 @@ class _OpenRoomChatScreenState extends ConsumerState<OpenRoomChatScreen>
 
     if (lat == null || lng == null) return;
 
-    try {
-      final ok = await SocketService.instance.sendOpenRoomMessage(
-        room.id,
-        '',
-        type: 'LOCATION',
-        extraData: {
-          'latitude': lat,
-          'longitude': lng,
-          if (address != null) 'address': address,
-          if (placeName != null) 'placeName': placeName,
-        },
-      );
-      if (!ok && mounted) {
-        AppToast.warning('전송 확인이 늦어집니다. 잠시 후 다시 시도해주세요');
-      }
-    } catch (e) {
-      if (mounted) AppToast.error(extractErrorMessage(e, '위치 전송 실패'));
-    }
+    await _sendViaSocketOrHttp(
+      room,
+      '',
+      type: 'LOCATION',
+      extraData: {
+        'latitude': lat,
+        'longitude': lng,
+        if (address != null) 'address': address,
+        if (placeName != null) 'placeName': placeName,
+      },
+      failMessage: '위치 전송 실패',
+    );
   }
 
   /// 동전 던지기: 클라이언트에서 결과 결정 후 SYSTEM 메시지 전송

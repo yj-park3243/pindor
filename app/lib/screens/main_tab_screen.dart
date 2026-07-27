@@ -165,10 +165,10 @@ class _MainTabScreenState extends ConsumerState<MainTabScreen> with WidgetsBindi
   void didChangeAppLifecycleState(AppLifecycleState state) {
     super.didChangeAppLifecycleState(state);
     if (state == AppLifecycleState.resumed) {
-      // foreground 복귀 시:
-      // 1) 끊긴 소켓 즉시 재연결 (백그라운드 동안 OS가 끊었을 가능성)
-      // 2) 매칭 목록 + 채팅방(unread) 강제 갱신 → 백그라운드 동안 놓친 데이터 보정
-      _ensureSocketConnected();
+      // foreground 복귀 시 매칭 목록 + 채팅방(unread) 강제 갱신 → 백그라운드 동안 놓친 데이터 보정.
+      // 소켓 재연결/재검증은 앱 최상위(_AppInitializer)의 resume 핸들러로 일원화했다
+      // (revalidateConnection 이 강제 disconnect→connect 라 resume 당 중복 호출 시
+      //  이벤트 유실·API 폭주 소지가 있어 한 곳에서만 타도록 함).
       _checkPendingMatchAndNavigate();
       try {
         ref.invalidate(chatRoomListProvider);
@@ -246,19 +246,23 @@ class _MainTabScreenState extends ConsumerState<MainTabScreen> with WidgetsBindi
   Future<void> _checkPendingMatchAndNavigate() async {
     if (!mounted) return;
     final loc = GoRouterState.of(context).matchedLocation;
-    // 이미 매칭 관련 화면에 있으면 자동 이동 X (사용자 컨텍스트 보존)
-    if (loc.startsWith('/matches/') || loc.startsWith('/chats/')) return;
+    final onMatchScreen = loc.startsWith('/matches/') || loc.startsWith('/chats/');
 
-    try {
-      ref.read(matchListForceRefreshProvider.notifier).state = true;
-      ref.invalidate(matchListProvider(null));
-      // 대기 요청(WAITING) 상태도 재조회 — 끊긴 동안 매칭이 끝났는데 홈에 '매칭 중'/
-      // '상대 찾는 중'으로 남는 것 방지(홈 탭 새로고침과 동일하게 둘 다 갱신).
-      ref.invalidate(matchRequestProvider);
-      // matchListProvider가 갱신되면 ref.listen에서 자동 이동 처리됨
-    } catch (_) {}
+    // 이미 매칭/채팅 화면이면 매칭목록 기반 자동이동은 생략(사용자 컨텍스트 보존).
+    if (!onMatchScreen) {
+      try {
+        ref.read(matchListForceRefreshProvider.notifier).state = true;
+        ref.invalidate(matchListProvider(null));
+        // 대기 요청(WAITING) 상태도 재조회 — 끊긴 동안 매칭이 끝났는데 홈에 '매칭 중'/
+        // '상대 찾는 중'으로 남는 것 방지(홈 탭 새로고침과 동일하게 둘 다 갱신).
+        ref.invalidate(matchRequestProvider);
+        // matchListProvider가 갱신되면 ref.listen에서 자동 이동 처리됨
+      } catch (_) {}
+    }
 
-    // 후보(B) 폴링 fallback — 소켓/푸시 미수신 시 OFFERED offer 감지
+    // 후보(B) 폴링 fallback — 화면 위치와 무관하게 OFFERED offer 감지.
+    // (매칭 목록 화면에 머무는 동안에도 놓치면 120s 타임아웃으로 페어가 깨짐.
+    //  이미 같은 매치 accept 화면이면 _navigateToMatchAccept 의 중복가드가 흡수한다.)
     try {
       final matchId = await ref.read(matchingRepositoryProvider).getAutoPendingOffer();
       if (matchId != null && mounted) {
@@ -662,6 +666,7 @@ class _MainTabScreenState extends ConsumerState<MainTabScreen> with WidgetsBindi
                   BottomNavigationBarItem(icon: Icon(CupertinoIcons.sportscourt_fill), label: '매칭'),
                   // [임시 비활성] 룸 탭 — 나중에 복구 (router StatefulShellBranch 도 같이)
                   // BottomNavigationBarItem(icon: Icon(CupertinoIcons.person_3_fill), label: '번개'),
+                  BottomNavigationBarItem(icon: Icon(CupertinoIcons.person_2_fill), label: '팀'),
                   BottomNavigationBarItem(icon: Icon(CupertinoIcons.person_fill), label: '마이'),
                 ],
               )
@@ -685,6 +690,10 @@ class _MainTabScreenState extends ConsumerState<MainTabScreen> with WidgetsBindi
           //   icon: 'person.3.fill',
           //   label: '번개',
           // ),
+          const AdaptiveNavigationDestination(
+            icon: 'person.2.fill',
+            label: '팀',
+          ),
           const AdaptiveNavigationDestination(
             icon: 'person.fill',
             label: '마이',
@@ -724,6 +733,11 @@ class _MainTabScreenState extends ConsumerState<MainTabScreen> with WidgetsBindi
             //   selectedIcon: Icon(Icons.groups_rounded, color: AppTheme.primaryColor),
             //   label: '번개',
             // ),
+            NavigationDestination(
+              icon: const Icon(Icons.groups_outlined),
+              selectedIcon: Icon(Icons.groups_rounded, color: AppTheme.primaryColor),
+              label: '팀',
+            ),
             NavigationDestination(
               icon: const Icon(Icons.person_outline),
               selectedIcon: Icon(Icons.person_rounded, color: AppTheme.primaryColor),

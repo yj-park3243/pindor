@@ -704,6 +704,112 @@ export class OpenRoomService {
     return { data: enriched as any, meta: { cursor: nextCursor, hasMore } };
   }
 
+  // ─── 채팅 메시지 전송 (HTTP 폴백) ───
+  // 소켓 SEND_OPEN_ROOM_MESSAGE 핸들러와 동일한 검증·저장·브로드캐스트를 HTTP로 재현한다.
+  // rate-limit은 소켓 전용(in-memory)이라 생략. 반환/브로드캐스트 페이로드는 소켓 NEW_MESSAGE와 동일 필드.
+  async sendMessage(
+    userId: string,
+    roomId: string,
+    dto: { content?: string; messageType?: string; extraData?: Record<string, unknown> },
+  ): Promise<{
+    id: string;
+    roomId: string;
+    openRoomId: string;
+    senderId: string;
+    sender: { id: string; nickname: string; profileImageUrl: string | null } | null;
+    content: string;
+    messageType: string;
+    extraData: Record<string, unknown>;
+    createdAt: Date;
+  }> {
+    const allowedTypes = ['TEXT', 'IMAGE', 'LOCATION', 'SYSTEM'];
+    const msgType = (dto.messageType ?? 'TEXT').toUpperCase();
+
+    if (!allowedTypes.includes(msgType)) {
+      throw AppError.badRequest(ErrorCode.BAD_REQUEST, `지원하지 않는 메시지 타입입니다: ${msgType}`);
+    }
+
+    // TEXT는 content 필수. 나머지(IMAGE/LOCATION/SYSTEM)는 content 없어도 허용.
+    if (msgType === 'TEXT' && !dto.content) {
+      throw AppError.badRequest(ErrorCode.BAD_REQUEST, '텍스트 메시지는 내용이 필요합니다.');
+    }
+    if (msgType === 'IMAGE' && !dto.extraData?.imageUrl) {
+      throw AppError.badRequest(ErrorCode.BAD_REQUEST, '이미지 메시지는 imageUrl이 필요합니다.');
+    }
+    if (msgType === 'LOCATION') {
+      if (dto.extraData?.latitude == null || dto.extraData?.longitude == null) {
+        throw AppError.badRequest(ErrorCode.BAD_REQUEST, '위치 메시지는 latitude, longitude가 필요합니다.');
+      }
+    }
+    if (msgType === 'SYSTEM') {
+      const systemType = dto.extraData?.systemType as string | undefined;
+      if (!systemType || !['COIN_FLIP', 'NUMBER_DRAW'].includes(systemType)) {
+        throw AppError.badRequest(ErrorCode.BAD_REQUEST, 'SYSTEM 메시지는 systemType(COIN_FLIP|NUMBER_DRAW)이 필요합니다.');
+      }
+    }
+
+    const contentStr = dto.content ?? '';
+    if (contentStr.length > 2000) {
+      throw AppError.badRequest(ErrorCode.CHAT_MESSAGE_TOO_LONG);
+    }
+
+    // 활성 멤버 확인
+    const activeMember = await this.memberRepo.findOne({
+      where: { openRoomId: roomId, userId },
+    });
+    if (!activeMember || activeMember.leftAt || activeMember.kickedAt) {
+      throw AppError.forbidden(ErrorCode.AUTH_FORBIDDEN, '참여 중인 룸에서만 메시지를 전송할 수 있습니다.');
+    }
+
+    // chat_room 조회
+    const chatRoom = await this.chatRoomRepo.findOne({
+      where: { openRoomId: roomId },
+    });
+    if (!chatRoom) {
+      throw AppError.notFound(ErrorCode.CHAT_ROOM_NOT_FOUND, '채팅방을 찾을 수 없습니다.');
+    }
+
+    // 메시지 저장
+    const newMsg = this.chatMessageRepo.create({
+      chatRoomId: chatRoom.id,
+      senderId: userId,
+      messageType: msgType as any,
+      content: contentStr,
+      extraData: dto.extraData ?? {},
+    });
+    const savedMsg = await this.chatMessageRepo.save(newMsg);
+
+    // lastMessageAt 업데이트
+    await this.chatRoomRepo.update(chatRoom.id, { lastMessageAt: savedMsg.createdAt });
+
+    // sender 정보 로드
+    const senderRow = await this.dataSource.getRepository(User).findOne({
+      where: { id: userId },
+      select: { id: true, nickname: true, profileImageUrl: true },
+    });
+
+    const payload = {
+      id: savedMsg.id,
+      roomId: chatRoom.id,
+      openRoomId: roomId,
+      senderId: userId,
+      sender: senderRow
+        ? { id: senderRow.id, nickname: senderRow.nickname, profileImageUrl: senderRow.profileImageUrl }
+        : null,
+      content: savedMsg.content ?? '',
+      messageType: savedMsg.messageType as string,
+      extraData: savedMsg.extraData,
+      createdAt: savedMsg.createdAt,
+    };
+
+    // 채팅 룸 소켓에 브로드캐스트 (소켓 경로와 동일하게 room:${chatRoomId})
+    if (this.io) {
+      this.io.to(`room:${chatRoom.id}`).emit('NEW_MESSAGE', payload);
+    }
+
+    return payload;
+  }
+
   // ─── 읽음 처리 ───
   // open_room_members.last_read_at을 현재 시각으로 갱신 (활성 멤버만 허용)
   async markRead(userId: string, roomId: string): Promise<Date> {

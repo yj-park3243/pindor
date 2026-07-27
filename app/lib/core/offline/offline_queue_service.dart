@@ -160,8 +160,15 @@ class OfflineQueueService {
         final content = payload['content'] as String;
         final messageType = payload['messageType'] as String? ?? 'TEXT';
 
+        // 소켓 전송은 ACK 를 await 해 실제 전달을 확인한다. 좀비 연결이면 ACK 타임아웃으로
+        // false 가 오는데, 이때 예외를 던져 큐에서 제거하지 않고 다음 드레인에 재시도한다
+        // (예전 fire-and-forget 은 미전송인데도 큐에서 제거돼 메시지가 소실됐다).
         if (SocketService.instance.isConnected) {
-          SocketService.instance.sendMessage(roomId, content, type: messageType);
+          final delivered = await SocketService.instance
+              .sendMessage(roomId, content, type: messageType);
+          if (!delivered) {
+            throw Exception('소켓 ACK 미확인 — 큐 유지 후 재시도');
+          }
         } else {
           await _api.post(
             '/chat-rooms/$roomId/messages',
