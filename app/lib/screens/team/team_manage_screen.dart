@@ -173,7 +173,7 @@ class _TeamManageScreenState extends ConsumerState<TeamManageScreen> {
 
     try {
       final repo = ref.read(teamRepositoryProvider);
-      await repo.kickMember(widget.teamId, member.id);
+      await repo.kickMember(widget.teamId, member.userId);
       ref.invalidate(teamMembersProvider(widget.teamId));
 
       if (mounted) {
@@ -189,7 +189,7 @@ class _TeamManageScreenState extends ConsumerState<TeamManageScreen> {
   Future<void> _changeRole(TeamMember member, String role) async {
     try {
       final repo = ref.read(teamRepositoryProvider);
-      await repo.changeRole(widget.teamId, member.id, role);
+      await repo.changeRole(widget.teamId, member.userId, role);
       ref.invalidate(teamMembersProvider(widget.teamId));
       // 방장 넘기기면 화면 종료
       if (role == 'CAPTAIN' && mounted) {
@@ -199,6 +199,50 @@ class _TeamManageScreenState extends ConsumerState<TeamManageScreen> {
     } catch (e) {
       if (mounted) {
         AppToast.error(extractErrorMessage(e, '변경에 실패했습니다.'));
+      }
+    }
+  }
+
+  Future<void> _showInviteDialog() async {
+    final controller = TextEditingController();
+    final nickname = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF1E1E1E),
+        title: const Text('팀원 초대', style: TextStyle(fontSize: 17)),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          maxLength: 20,
+          decoration: const InputDecoration(
+            hintText: '초대할 유저의 닉네임',
+            counterText: '',
+          ),
+          onSubmitted: (v) => Navigator.of(ctx).pop(v.trim()),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('취소'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(controller.text.trim()),
+            child: const Text('초대 보내기'),
+          ),
+        ],
+      ),
+    );
+    if (nickname == null || nickname.isEmpty) return;
+
+    try {
+      final repo = ref.read(teamRepositoryProvider);
+      await repo.createInvite(widget.teamId, nickname);
+      if (mounted) {
+        AppToast.success('$nickname님에게 초대를 보냈습니다.');
+      }
+    } catch (e) {
+      if (mounted) {
+        AppToast.error(extractErrorMessage(e, '초대 발송에 실패했습니다.'));
       }
     }
   }
@@ -395,6 +439,17 @@ class _TeamManageScreenState extends ConsumerState<TeamManageScreen> {
 
               // ─── 멤버 관리 ───
               const _SectionHeader(title: '멤버 관리'),
+              const SizedBox(height: 12),
+
+              // 멤버 초대 (닉네임 기반, 최대 4명)
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: _showInviteDialog,
+                  icon: const Icon(Icons.person_add_alt_outlined, size: 20),
+                  label: const Text('닉네임으로 초대'),
+                ),
+              ),
               const SizedBox(height: 12),
 
               membersAsync.when(

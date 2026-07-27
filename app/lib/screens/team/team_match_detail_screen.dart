@@ -60,6 +60,20 @@ class _MatchDetailContentState extends ConsumerState<_MatchDetailContent> {
     final match = widget.match;
     final currentUser = ref.watch(currentUserProvider);
 
+    // 내 팀 판별 (맞대조 UI: 제출한 팀 vs 확인할 팀)
+    // myTeams 로딩 전에는 판별 불가 — 이때 승인/이의 버튼을 그리면 제출자에게 반대로 보인다.
+    final myTeamsAsync = ref.watch(myTeamsProvider);
+    final myTeamsLoaded = myTeamsAsync.hasValue;
+    final myTeams = myTeamsAsync.valueOrNull ?? [];
+    final myTeamIds = myTeams.map((t) => t.id).toSet();
+    final String? myTeamId = myTeamIds.contains(match.homeTeamId)
+        ? match.homeTeamId
+        : myTeamIds.contains(match.awayTeamId)
+            ? match.awayTeamId
+            : null;
+    final isMySubmission = match.resultSubmittedByTeamId != null &&
+        match.resultSubmittedByTeamId == myTeamId;
+
     return SingleChildScrollView(
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       padding: const EdgeInsets.all(20),
@@ -102,8 +116,25 @@ class _MatchDetailContentState extends ConsumerState<_MatchDetailContent> {
             const SizedBox(height: 10),
           ],
 
-          // ─── 결과 입력 (CONFIRMED 상태) ───
-          if (match.isConfirmed) ...[
+          // ─── 경기 확정 (CHAT 상태 — 일정 조율 후) ───
+          if (match.isChat) ...[
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: _isSubmitting ? null : _confirmMatch,
+                icon: const Icon(Icons.event_available_outlined),
+                label: const Text('경기 확정'),
+              ),
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              '채팅으로 일정을 조율한 뒤 확정해 주세요. 확정 후 결과를 입력할 수 있어요.',
+              style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+            ),
+          ],
+
+          // ─── 결과 입력 (CONFIRMED + 미제출) ───
+          if (match.isConfirmed && match.resultStatus == 'PENDING') ...[
             SizedBox(
               width: double.infinity,
               child: OutlinedButton.icon(
@@ -115,9 +146,119 @@ class _MatchDetailContentState extends ConsumerState<_MatchDetailContent> {
               ),
             ),
           ],
+
+          // ─── 결과 맞대조 (제출됨 → 상대 팀 확인 대기) ───
+          if (match.isResultPendingConfirm && myTeamsLoaded) ...[
+            if (isMySubmission)
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: AppTheme.primaryColor.withOpacity(0.08),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                      color: AppTheme.primaryColor.withOpacity(0.3)),
+                ),
+                child: const Text(
+                  '결과를 제출했어요. 상대 팀의 확인을 기다리는 중입니다.',
+                  style: TextStyle(fontSize: 13, height: 1.5),
+                ),
+              )
+            else ...[
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF1E1E1E),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFF2A2A2A)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      '상대 팀이 결과를 제출했어요',
+                      style: TextStyle(
+                          fontSize: 14, fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      '제출된 스코어: ${match.homeScore ?? 0} : ${match.awayScore ?? 0}\n맞으면 승인해 주세요. 승인 시 팀 점수에 반영됩니다.',
+                      style: const TextStyle(
+                          fontSize: 13,
+                          color: AppTheme.textSecondary,
+                          height: 1.5),
+                    ),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: _isSubmitting
+                                ? null
+                                : () => _confirmResult(false),
+                            style: OutlinedButton.styleFrom(
+                              side: const BorderSide(
+                                  color: AppTheme.errorColor),
+                            ),
+                            child: const Text('이의 제기',
+                                style:
+                                    TextStyle(color: AppTheme.errorColor)),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: ElevatedButton(
+                            onPressed: _isSubmitting
+                                ? null
+                                : () => _confirmResult(true),
+                            child: const Text('결과 승인'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ],
         ],
       ),
     );
+  }
+
+  Future<void> _confirmMatch() async {
+    setState(() => _isSubmitting = true);
+    try {
+      final repo = ref.read(teamRepositoryProvider);
+      await repo.confirmMatch(widget.matchId, {});
+      ref.invalidate(teamMatchDetailProvider(widget.matchId));
+      if (mounted) AppToast.success('경기가 확정되었습니다.');
+    } catch (e) {
+      if (mounted) {
+        AppToast.error(extractErrorMessage(e, '경기 확정에 실패했습니다.'));
+      }
+    } finally {
+      if (mounted) setState(() => _isSubmitting = false);
+    }
+  }
+
+  Future<void> _confirmResult(bool accept) async {
+    setState(() => _isSubmitting = true);
+    try {
+      final repo = ref.read(teamRepositoryProvider);
+      await repo.confirmResult(widget.matchId, accept);
+      ref.invalidate(teamMatchDetailProvider(widget.matchId));
+      if (mounted) {
+        AppToast.success(accept ? '결과가 확정되었습니다.' : '이의를 제기했습니다.');
+      }
+    } catch (e) {
+      if (mounted) {
+        AppToast.error(extractErrorMessage(e, '처리에 실패했습니다.'));
+      }
+    } finally {
+      if (mounted) setState(() => _isSubmitting = false);
+    }
   }
 
   void _showResultDialog(BuildContext context) {
@@ -314,6 +455,16 @@ class _StatusBanner extends StatelessWidget {
         label = '수락됨';
         icon = Icons.check_circle_outline;
         break;
+      case 'CHAT':
+        color = AppTheme.primaryColor;
+        label = '일정 조율 중';
+        icon = Icons.chat_bubble_outline;
+        break;
+      case 'DISPUTED':
+        color = AppTheme.errorColor;
+        label = '결과 분쟁 중';
+        icon = Icons.gavel_outlined;
+        break;
       case 'CONFIRMED':
         color = AppTheme.secondaryColor;
         label = '경기 확정';
@@ -380,7 +531,7 @@ class _TeamsSection extends StatelessWidget {
           Expanded(child: _TeamInfo(team: match.homeTeam, label: '홈')),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: match.isCompleted
+            child: match.homeScore != null && match.awayScore != null
                 ? Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [

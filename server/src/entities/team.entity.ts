@@ -42,10 +42,11 @@ export class Team {
   @Column({ name: 'activity_region', type: 'varchar', length: 100, nullable: true })
   activityRegion!: string | null;
 
-  @Column({ name: 'min_members', type: 'int', default: 3 })
+  // 2:2 팀 매칭 — 로스터 2~4명 (docs/team-2v2-design.md §1)
+  @Column({ name: 'min_members', type: 'int', default: 2 })
   minMembers!: number;
 
-  @Column({ name: 'max_members', type: 'int', default: 11 })
+  @Column({ name: 'max_members', type: 'int', default: 4 })
   maxMembers!: number;
 
   @Column({ name: 'current_members', type: 'int', default: 0 })

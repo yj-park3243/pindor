@@ -82,7 +82,6 @@ class TeamRepository {
   }
 
   /// 내 팀 목록
-  /// NOTE: 서버에 GET /teams/my 라우트가 없음 — 서버 추가 필요
   Future<List<Team>> getMyTeams() async {
     final response = await _api.get('/teams/my');
     final data = response['data'] as List<dynamic>;
@@ -115,14 +114,12 @@ class TeamRepository {
     await _api.post('/teams/$teamId/members/$memberId/kick', body: {});
   }
 
-  /// 역할 변경 (CAPTAIN 전용)
-  Future<TeamMember> changeRole(
-      String teamId, String memberId, String role) async {
-    final response = await _api.patch(
+  /// 역할 변경 (CAPTAIN 전용) — 서버 응답은 {message}뿐이라 파싱하지 않음
+  Future<void> changeRole(String teamId, String memberId, String role) async {
+    await _api.patch(
       '/teams/$teamId/members/$memberId/role',
       body: {'role': role},
     );
-    return TeamMember.fromJson(response['data'] as Map<String, dynamic>);
   }
 
   /// 팀 탈퇴
@@ -132,14 +129,54 @@ class TeamRepository {
 
   // ─── 팀 매칭 ───
 
-  /// 팀 매칭 요청 생성
-  Future<TeamMatch> createTeamMatchRequest(
+  /// 팀 매칭 요청 생성 (서버 응답: {id, status, expiresAt})
+  Future<TeamMatchRequest> createTeamMatchRequest(
       String teamId, Map<String, dynamic> data) async {
     final response = await _api.post('/team-matches/requests', body: {
       'teamId': teamId,
       ...data,
     });
+    return TeamMatchRequest.fromJson(response['data'] as Map<String, dynamic>);
+  }
+
+  /// 내 팀 매칭 신청 목록
+  Future<List<TeamMatchRequest>> getTeamMatchRequests(String teamId) async {
+    final response = await _api.get(
+      '/team-matches/requests',
+      queryParameters: {'teamId': teamId},
+    );
+    final data = response['data'] as List<dynamic>;
+    return data
+        .map((e) => TeamMatchRequest.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  /// 주변 팀 매칭 신청 목록 (받은 신청 둘러보기)
+  Future<List<TeamMatchRequest>> getNearbyTeamMatchRequests(
+      String teamId) async {
+    final response = await _api.get(
+      '/team-matches/requests/nearby',
+      queryParameters: {'teamId': teamId},
+    );
+    final data = response['data'] as List<dynamic>;
+    return data
+        .map((e) => TeamMatchRequest.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  /// 팀 매칭 신청 수락 → 매치 성사
+  Future<TeamMatch> acceptTeamMatchRequest(
+      String requestId, String teamId) async {
+    final response = await _api.post(
+      '/team-matches/requests/$requestId/accept',
+      body: {'teamId': teamId},
+    );
     return TeamMatch.fromJson(response['data'] as Map<String, dynamic>);
+  }
+
+  /// 팀 매칭 신청 취소
+  Future<void> cancelTeamMatchRequest(String requestId) async {
+    await _api.delete('/team-matches/requests/$requestId');
   }
 
   /// 팀 매칭 목록
@@ -186,14 +223,59 @@ class TeamRepository {
     return TeamMatch.fromJson(response['data'] as Map<String, dynamic>);
   }
 
+  /// 경기 결과 확인/이의 (상대 팀 리더의 맞대조)
+  Future<TeamMatch> confirmResult(String matchId, bool accept) async {
+    final response = await _api.post(
+      '/team-matches/$matchId/result/confirm',
+      body: {'accept': accept},
+    );
+    return TeamMatch.fromJson(response['data'] as Map<String, dynamic>);
+  }
+
+  // ─── 팀 초대 ───
+
+  /// 팀 초대 발송 (닉네임 기반)
+  Future<void> createInvite(String teamId, String nickname) async {
+    await _api.post('/teams/$teamId/invites', body: {'nickname': nickname});
+  }
+
+  /// 내가 받은 초대 목록
+  Future<List<TeamInvite>> getMyInvites() async {
+    final response = await _api.get('/me/team-invites');
+    final data = response['data'] as List<dynamic>;
+    return data
+        .map((e) => TeamInvite.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  /// 초대 수락
+  Future<void> acceptInvite(String inviteId) async {
+    await _api.post('/me/team-invites/$inviteId/accept', body: {});
+  }
+
+  /// 초대 거절
+  Future<void> declineInvite(String inviteId) async {
+    await _api.post('/me/team-invites/$inviteId/decline', body: {});
+  }
+
   // ─── 팀 채팅 ───
 
-  /// 팀 채팅방 목록
+  /// 팀 채팅방 목록 — 서버는 내가 속한 모든 팀방을 반환하므로 해당 팀 것만 필터
   Future<List<ChatRoom>> getTeamChatRooms(String teamId) async {
     final response = await _api.get('/team-chat-rooms');
     final data = response['data'] as List<dynamic>;
+    bool belongsToTeam(Map<String, dynamic> room) {
+      if (room['teamId'] == teamId) return true; // 상시 팀방
+      final members = room['members'] as List<dynamic>? ?? [];
+      // 매치방: 멤버 중 내 팀 소속이 있으면 이 팀의 방
+      return members
+          .any((m) => (m as Map<String, dynamic>)['teamId'] == teamId);
+    }
+
     return data
-        .map((e) => ChatRoom.fromJson(e as Map<String, dynamic>))
+        .map((e) => e as Map<String, dynamic>)
+        .where(belongsToTeam)
+        .map(ChatRoom.fromJson)
         .toList();
   }
 

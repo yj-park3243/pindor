@@ -1,6 +1,9 @@
+import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../core/network/socket_service.dart';
 import '../models/team.dart';
 import '../models/chat_room.dart';
+import '../models/message.dart';
 import '../repositories/team_repository.dart';
 
 // ─── 내 팀 목록 ───
@@ -90,13 +93,12 @@ class TeamMatchesNotifier
     state = state.copyWith(isLoading: true);
     try {
       final repo = ref.read(teamRepositoryProvider);
-      final results = await Future.wait([
-        repo.getTeamMatches(_teamId, status: 'ACTIVE'),
-        repo.getTeamMatches(_teamId, status: 'COMPLETED'),
-      ]);
+      // 서버는 status 필터를 지원하지 않음 — 전체를 받아 클라이언트에서 분리
+      final all = await repo.getTeamMatches(_teamId);
+      const done = {'COMPLETED', 'CANCELLED'};
       state = state.copyWith(
-        active: results[0],
-        completed: results[1],
+        active: all.where((m) => !done.contains(m.status)).toList(),
+        completed: all.where((m) => done.contains(m.status)).toList(),
         isLoading: false,
       );
     } catch (e) {
@@ -111,6 +113,34 @@ final teamMatchesProvider = NotifierProvider.autoDispose
     .family<TeamMatchesNotifier, TeamMatchesState, String>(
   TeamMatchesNotifier.new,
 );
+
+// ─── 팀 매칭 신청 (내 팀) ───
+
+final teamMatchRequestsProvider =
+    FutureProvider.autoDispose.family<List<TeamMatchRequest>, String>(
+  (ref, teamId) async {
+    final repo = ref.read(teamRepositoryProvider);
+    return repo.getTeamMatchRequests(teamId);
+  },
+);
+
+// ─── 주변 팀 매칭 신청 (받은 신청 둘러보기) ───
+
+final nearbyTeamMatchRequestsProvider =
+    FutureProvider.autoDispose.family<List<TeamMatchRequest>, String>(
+  (ref, teamId) async {
+    final repo = ref.read(teamRepositoryProvider);
+    return repo.getNearbyTeamMatchRequests(teamId);
+  },
+);
+
+// ─── 내가 받은 팀 초대 ───
+
+final myTeamInvitesProvider =
+    FutureProvider.autoDispose<List<TeamInvite>>((ref) async {
+  final repo = ref.read(teamRepositoryProvider);
+  return repo.getMyInvites();
+});
 
 // ─── 팀 매칭 상세 ───
 
@@ -317,4 +347,62 @@ final teamChatRoomsProvider =
     final repo = ref.read(teamRepositoryProvider);
     return repo.getTeamChatRooms(teamId);
   },
+);
+
+// ─── 팀 채팅 메시지 (REST 로딩 + 팀 소켓 실시간 수신) ───
+
+class TeamChatMessagesNotifier
+    extends AutoDisposeFamilyNotifier<AsyncValue<List<Message>>, String> {
+  late String _roomId;
+
+  @override
+  AsyncValue<List<Message>> build(String roomId) {
+    _roomId = roomId;
+
+    final socket = SocketService.instance;
+    socket.joinTeamRoom(roomId);
+
+    final sub = socket.onNewTeamMessage.listen((data) {
+      if (data['teamRoomId'] != _roomId) return;
+      final msg = Message.fromJson(data);
+      final current = state.valueOrNull ?? [];
+      if (current.any((m) => m.id == msg.id)) return;
+      state = AsyncData([...current, msg]);
+    });
+
+    ref.onDispose(() {
+      sub.cancel();
+      socket.leaveTeamRoom(roomId);
+    });
+
+    Future.microtask(_load);
+    return const AsyncLoading();
+  }
+
+  Future<void> _load() async {
+    try {
+      final items = await ref
+          .read(teamRepositoryProvider)
+          .getTeamChatMessages(_roomId);
+      final sorted = [...items]
+        ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+      state = AsyncData(sorted);
+    } catch (e, st) {
+      state = AsyncError(e, st);
+    }
+  }
+
+  /// 텍스트 전송 — 성공 시 서버가 NEW_TEAM_MESSAGE 로 브로드캐스트하여 목록에 반영됨
+  Future<bool> sendText(String text) async {
+    try {
+      return await SocketService.instance.sendTeamMessage(_roomId, text);
+    } on SocketNotConnectedException {
+      return false;
+    }
+  }
+}
+
+final teamChatMessagesProvider = NotifierProvider.autoDispose
+    .family<TeamChatMessagesNotifier, AsyncValue<List<Message>>, String>(
+  TeamChatMessagesNotifier.new,
 );

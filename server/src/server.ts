@@ -152,7 +152,10 @@ async function start(): Promise<void> {
          NEW.region_code IS DISTINCT FROM OLD.region_code OR
          NEW.is_active IS DISTINCT FROM OLD.is_active OR
          NEW.metadata IS DISTINCT FROM OLD.metadata OR
-         NEW.search_keywords IS DISTINCT FROM OLD.search_keywords
+         NEW.search_keywords IS DISTINCT FROM OLD.search_keywords OR
+         NEW.allowed_sports IS DISTINCT FROM OLD.allowed_sports OR
+         NEW.min_age IS DISTINCT FROM OLD.min_age OR
+         NEW.max_age IS DISTINCT FROM OLD.max_age
        ) THEN
          NEW.updated_at = NOW();
        END IF;
@@ -164,6 +167,11 @@ async function start(): Promise<void> {
        BEFORE UPDATE ON pins
        FOR EACH ROW EXECUTE FUNCTION pins_bump_updated_at();`
   ).catch((e: any) => console.warn('[Server] CREATE TRIGGER pins_bump_updated_at:', e.message));
+
+  // pins.center 공간 인덱스(GIST) — getPinSportStats 등 ST_DWithin 반경 질의의 seq-scan 방지.
+  await AppDataSource.query(
+    `CREATE INDEX IF NOT EXISTS idx_pins_center_gist ON pins USING gist (center);`
+  ).catch((e: any) => console.warn('[Server] CREATE INDEX idx_pins_center_gist:', e.message));
 
   // users: 디바이스 플랫폼(IOS/ANDROID) 기록 컬럼 추가 (없으면)
   // - X-Platform 헤더로 인증된 요청에서 set. NULL이면 옛 빌드 사용자 → iOS로 간주
@@ -194,6 +202,12 @@ async function start(): Promise<void> {
   await AppDataSource.query(
     `ALTER TABLE app_versions ADD COLUMN IF NOT EXISTS sport_config JSONB NULL;`
   ).catch((e: any) => console.warn('[Server] ALTER TABLE app_versions (sport_config):', e.message));
+
+  // teams: 2:2 재포지셔닝 — 기존 클럽형(3~11) 행을 2~4 범위로 클램프 (docs/team-2v2-design.md §1)
+  await AppDataSource.query(
+    `UPDATE teams SET max_members = 4 WHERE max_members > 4;
+     UPDATE teams SET min_members = 2 WHERE min_members > 2;`
+  ).catch((e: any) => console.warn('[Server] UPDATE teams (2v2 clamp):', e.message));
 
   // ─── 캠페인 알림 마이그레이션 ───
   // notification_settings: 캠페인 토글 컬럼 추가
@@ -689,6 +703,8 @@ async function start(): Promise<void> {
 
   // ─────────────────────────────────────
   // Redis pub/sub 구독 (워커→메인 서버 알림)
+  // 주의: 수평 확장(멀티 인스턴스) 시 이 pub/sub 수신은 단일 인스턴스로 제한해야
+  // 동일 이벤트 중복 emit을 막을 수 있다 (현재는 단일 프로세스 전제).
   // ─────────────────────────────────────
   const subClient = redis.duplicate();
   await subClient.subscribe('system_notification', 'push_notification', 'match_lifecycle', 'match_lifecycle_user', 'chat_room_message');

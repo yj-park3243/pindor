@@ -56,6 +56,7 @@ import '../screens/team/team_board_screen.dart';
 import '../screens/team/team_post_detail_screen.dart';
 import '../screens/team/team_create_post_screen.dart';
 import '../screens/team/nearby_teams_screen.dart';
+import '../screens/team/team_invites_screen.dart';
 import '../screens/notices/notice_list_screen.dart';
 import '../screens/notices/notice_detail_screen.dart';
 import '../screens/ranking/league_ranking_screen.dart';
@@ -378,31 +379,9 @@ final routerProvider = Provider<GoRouter>((ref) {
           //   ],
           // ),
 
-          // Branch 3: 마이/팀 탭 (룸 비활성으로 인덱스 4 → 3)
+          // Branch 3: 팀 탭 (2:2 팀 매칭)
           StatefulShellBranch(
             routes: [
-              GoRoute(
-                path: AppRoutes.profile,
-                builder: (context, state) => const ProfileScreen(),
-                routes: [
-                  GoRoute(
-                    path: 'edit',
-                    builder: (context, state) => const EditProfileScreen(),
-                  ),
-                  GoRoute(
-                    path: 'sports',
-                    builder: (context, state) => const SportsProfileScreen(),
-                  ),
-                  GoRoute(
-                    path: 'notifications',
-                    builder: (context, state) => const NotificationListScreen(),
-                  ),
-                  GoRoute(
-                    path: 'secret',
-                    builder: (context, state) => const SecretScreen(),
-                  ),
-                ],
-              ),
               GoRoute(
                 path: AppRoutes.teams,
                 builder: (context, state) => const TeamHomeScreen(),
@@ -414,6 +393,10 @@ final routerProvider = Provider<GoRouter>((ref) {
                   GoRoute(
                     path: 'nearby',
                     builder: (context, state) => const NearbyTeamsScreen(),
+                  ),
+                  GoRoute(
+                    path: 'invites',
+                    builder: (context, state) => const TeamInvitesScreen(),
                   ),
                   GoRoute(
                     path: ':id',
@@ -461,6 +444,34 @@ final routerProvider = Provider<GoRouter>((ref) {
                         ],
                       ),
                     ],
+                  ),
+                ],
+              ),
+            ],
+          ),
+
+          // Branch 4: 마이 탭 (팀 브랜치 신설로 인덱스 3 → 4)
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: AppRoutes.profile,
+                builder: (context, state) => const ProfileScreen(),
+                routes: [
+                  GoRoute(
+                    path: 'edit',
+                    builder: (context, state) => const EditProfileScreen(),
+                  ),
+                  GoRoute(
+                    path: 'sports',
+                    builder: (context, state) => const SportsProfileScreen(),
+                  ),
+                  GoRoute(
+                    path: 'notifications',
+                    builder: (context, state) => const NotificationListScreen(),
+                  ),
+                  GoRoute(
+                    path: 'secret',
+                    builder: (context, state) => const SecretScreen(),
                   ),
                 ],
               ),

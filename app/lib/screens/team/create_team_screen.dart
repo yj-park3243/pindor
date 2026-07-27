@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../config/theme.dart';
+import '../../config/sports.dart';
 import '../../providers/team_provider.dart';
 import '../../repositories/team_repository.dart';
 import '../../widgets/common/app_toast.dart';
@@ -22,15 +23,14 @@ class _CreateTeamScreenState extends ConsumerState<CreateTeamScreen> {
   final _regionController = TextEditingController();
 
   String? _selectedSport;
-  int _maxMembers = 10;
+  int _maxMembers = 4;
   bool _isLoading = false;
 
-  static const _sports = [
-    {'key': 'SOCCER', 'label': '축구', 'icon': Icons.sports_soccer},
-    {'key': 'BASEBALL', 'label': '야구', 'icon': Icons.sports_baseball},
-    {'key': 'BASKETBALL', 'label': '농구', 'icon': Icons.sports_basketball},
-    {'key': 'LOL', 'label': 'LoL', 'icon': Icons.computer},
-  ];
+  // 팀 매칭 비허용 종목 (서버 TEAM_DISALLOWED_SPORTS와 동일)
+  static const _disallowedSports = {'ROCK_PAPER_SCISSORS', 'ARM_WRESTLING'};
+
+  List<SportItem> get _sports =>
+      activeSports().where((s) => !_disallowedSports.contains(s.value)).toList();
 
   @override
   void dispose() {
@@ -101,10 +101,10 @@ class _CreateTeamScreenState extends ConsumerState<CreateTeamScreen> {
               crossAxisSpacing: 8,
               childAspectRatio: 0.85,
               children: _sports.map((sport) {
-                final isSelected = _selectedSport == sport['key'] as String;
+                final isSelected = _selectedSport == sport.value;
                 return GestureDetector(
                   onTap: () =>
-                      setState(() => _selectedSport = sport['key'] as String),
+                      setState(() => _selectedSport = sport.value),
                   child: AnimatedContainer(
                     duration: const Duration(milliseconds: 180),
                     decoration: BoxDecoration(
@@ -122,14 +122,10 @@ class _CreateTeamScreenState extends ConsumerState<CreateTeamScreen> {
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Icon(
-                          sport['icon'] as IconData,
-                          color: isSelected ? Colors.white : AppTheme.primaryColor,
-                          size: 28,
-                        ),
+                        SportGlyph(sport.value, size: 28),
                         const SizedBox(height: 6),
                         Text(
-                          sport['label'] as String,
+                          sport.label,
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
@@ -224,7 +220,7 @@ class _CreateTeamScreenState extends ConsumerState<CreateTeamScreen> {
                       ),
                     ),
                     IconButton(
-                      onPressed: _maxMembers < 30
+                      onPressed: _maxMembers < 4
                           ? () => setState(() => _maxMembers++)
                           : null,
                       icon: const Icon(Icons.add_circle_outline),

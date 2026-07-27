@@ -213,6 +213,13 @@ export enum TeamPostCategory {
   FREE = 'FREE',
 }
 
+export enum TeamInviteStatus {
+  PENDING = 'PENDING',
+  ACCEPTED = 'ACCEPTED',
+  DECLINED = 'DECLINED',
+  EXPIRED = 'EXPIRED',
+}
+
 // 번개 성별 제약
 export enum GenderConstraint {
   ANY = 'ANY',

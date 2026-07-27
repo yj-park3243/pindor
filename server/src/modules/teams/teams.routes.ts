@@ -5,6 +5,9 @@ import {
   updateTeamSchema,
   changeRoleSchema,
   createTeamMatchRequestSchema,
+  acceptTeamMatchRequestSchema,
+  createTeamInviteSchema,
+  confirmTeamResultSchema,
   submitTeamResultSchema,
   createTeamPostSchema,
   updateTeamPostSchema,
@@ -27,9 +30,13 @@ import {
   type GetTeamMessagesQuery,
 } from './teams.schema.js';
 import { requireVerified } from '../../shared/middleware/require-verified.middleware.js';
+import type { INotificationService } from '../../shared/types/index.js';
 
 export async function teamsRoutes(fastify: FastifyInstance): Promise<void> {
-  const teamsService = new TeamsService();
+  const notificationService: INotificationService | undefined =
+    (global as any).__notificationService;
+  const io = (global as any).__io;
+  const teamsService = new TeamsService(notificationService, io);
 
   // ═══════════════════════════════════════
   // 팀 CRUD
@@ -84,6 +91,23 @@ export async function teamsRoutes(fastify: FastifyInstance): Promise<void> {
     ) => {
       const query = nearbyTeamsQuerySchema.parse(request.query);
       const data = await teamsService.getNearbyTeams(query);
+      return reply.send({ success: true, data });
+    },
+  );
+
+  // ─── GET /teams/my ─── (내가 속한 팀 목록)
+  fastify.get(
+    '/teams/my',
+    {
+      onRequest: [fastify.authenticate, requireVerified],
+      schema: {
+        tags: ['Teams'],
+        summary: '내 팀 목록',
+        security: [{ bearerAuth: [] }],
+      },
+    },
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      const data = await teamsService.getMyTeams(request.user.userId);
       return reply.send({ success: true, data });
     },
   );
@@ -365,6 +389,91 @@ export async function teamsRoutes(fastify: FastifyInstance): Promise<void> {
     },
   );
 
+  // ─── GET /team-matches/requests ─── (내 팀의 신청 목록)
+  fastify.get(
+    '/team-matches/requests',
+    {
+      onRequest: [fastify.authenticate, requireVerified],
+      schema: {
+        tags: ['TeamMatches'],
+        summary: '내 팀 매칭 요청 목록',
+        security: [{ bearerAuth: [] }],
+        querystring: {
+          type: 'object',
+          properties: { teamId: { type: 'string', format: 'uuid' } },
+          required: ['teamId'],
+        },
+      },
+    },
+    async (
+      request: FastifyRequest<{ Querystring: { teamId: string } }>,
+      reply: FastifyReply,
+    ) => {
+      const data = await teamsService.getTeamMatchRequests(
+        request.user.userId,
+        request.query.teamId,
+      );
+      return reply.send({ success: true, data });
+    },
+  );
+
+  // ─── GET /team-matches/requests/nearby ─── (받은 신청 둘러보기)
+  fastify.get(
+    '/team-matches/requests/nearby',
+    {
+      onRequest: [fastify.authenticate, requireVerified],
+      schema: {
+        tags: ['TeamMatches'],
+        summary: '주변 팀 매칭 신청 목록 (같은 종목·반경 내 WAITING)',
+        security: [{ bearerAuth: [] }],
+        querystring: {
+          type: 'object',
+          properties: { teamId: { type: 'string', format: 'uuid' } },
+          required: ['teamId'],
+        },
+      },
+    },
+    async (
+      request: FastifyRequest<{ Querystring: { teamId: string } }>,
+      reply: FastifyReply,
+    ) => {
+      const data = await teamsService.getNearbyTeamMatchRequests(
+        request.user.userId,
+        request.query.teamId,
+      );
+      return reply.send({ success: true, data });
+    },
+  );
+
+  // ─── POST /team-matches/requests/:id/accept ─── (성사 파이프라인)
+  fastify.post(
+    '/team-matches/requests/:id/accept',
+    {
+      onRequest: [fastify.authenticate, requireVerified],
+      schema: {
+        tags: ['TeamMatches'],
+        summary: '팀 매칭 요청 수락 → 매치 + 매치 채팅방 생성 (캡틴/부캡틴 전용)',
+        security: [{ bearerAuth: [] }],
+        params: {
+          type: 'object',
+          properties: { id: { type: 'string', format: 'uuid' } },
+        },
+      },
+    },
+    async (
+      request: FastifyRequest<{ Params: { id: string }; Body: { teamId: string } }>,
+      reply: FastifyReply,
+    ) => {
+      const dto = acceptTeamMatchRequestSchema.parse(request.body);
+      const data = await teamsService.acceptTeamMatchRequest(
+        request.user.userId,
+        request.params.id,
+        dto.teamId,
+      );
+      return reply.status(201).send({ success: true, data });
+    },
+  );
+
   // ─── DELETE /team-matches/requests/:id ───
   fastify.delete(
     '/team-matches/requests/:id',
@@ -494,6 +603,133 @@ export async function teamsRoutes(fastify: FastifyInstance): Promise<void> {
         dto,
       );
       return reply.send({ success: true, data });
+    },
+  );
+
+  // ─── POST /team-matches/:id/result/confirm ─── (맞대조: 상대 팀 확인/이의)
+  fastify.post(
+    '/team-matches/:id/result/confirm',
+    {
+      onRequest: [fastify.authenticate, requireVerified],
+      schema: {
+        tags: ['TeamMatches'],
+        summary: '팀 경기 결과 확인/이의 (상대 팀 캡틴/부캡틴 전용)',
+        security: [{ bearerAuth: [] }],
+        params: {
+          type: 'object',
+          properties: { id: { type: 'string', format: 'uuid' } },
+        },
+      },
+    },
+    async (
+      request: FastifyRequest<{ Params: { id: string }; Body: { accept: boolean } }>,
+      reply: FastifyReply,
+    ) => {
+      const dto = confirmTeamResultSchema.parse(request.body);
+      const data = await teamsService.confirmTeamResult(
+        request.user.userId,
+        request.params.id,
+        dto.accept,
+      );
+      return reply.send({ success: true, data });
+    },
+  );
+
+  // ═══════════════════════════════════════
+  // 팀 초대
+  // ═══════════════════════════════════════
+
+  // ─── POST /teams/:id/invites ───
+  fastify.post(
+    '/teams/:id/invites',
+    {
+      onRequest: [fastify.authenticate, requireVerified],
+      schema: {
+        tags: ['Teams'],
+        summary: '팀 초대 발송 (캡틴/부캡틴 전용, 닉네임 기반)',
+        security: [{ bearerAuth: [] }],
+        params: {
+          type: 'object',
+          properties: { id: { type: 'string', format: 'uuid' } },
+        },
+      },
+    },
+    async (
+      request: FastifyRequest<{ Params: { id: string }; Body: { nickname: string } }>,
+      reply: FastifyReply,
+    ) => {
+      const dto = createTeamInviteSchema.parse(request.body);
+      const data = await teamsService.createTeamInvite(
+        request.user.userId,
+        request.params.id,
+        dto.nickname,
+      );
+      return reply.status(201).send({ success: true, data });
+    },
+  );
+
+  // ─── GET /me/team-invites ───
+  fastify.get(
+    '/me/team-invites',
+    {
+      onRequest: [fastify.authenticate, requireVerified],
+      schema: {
+        tags: ['Teams'],
+        summary: '내가 받은 팀 초대 목록 (PENDING)',
+        security: [{ bearerAuth: [] }],
+      },
+    },
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      const data = await teamsService.getMyTeamInvites(request.user.userId);
+      return reply.send({ success: true, data });
+    },
+  );
+
+  // ─── POST /me/team-invites/:id/accept ───
+  fastify.post(
+    '/me/team-invites/:id/accept',
+    {
+      onRequest: [fastify.authenticate, requireVerified],
+      schema: {
+        tags: ['Teams'],
+        summary: '팀 초대 수락',
+        security: [{ bearerAuth: [] }],
+        params: {
+          type: 'object',
+          properties: { id: { type: 'string', format: 'uuid' } },
+        },
+      },
+    },
+    async (
+      request: FastifyRequest<{ Params: { id: string } }>,
+      reply: FastifyReply,
+    ) => {
+      const data = await teamsService.acceptTeamInvite(request.user.userId, request.params.id);
+      return reply.send({ success: true, data });
+    },
+  );
+
+  // ─── POST /me/team-invites/:id/decline ───
+  fastify.post(
+    '/me/team-invites/:id/decline',
+    {
+      onRequest: [fastify.authenticate, requireVerified],
+      schema: {
+        tags: ['Teams'],
+        summary: '팀 초대 거절',
+        security: [{ bearerAuth: [] }],
+        params: {
+          type: 'object',
+          properties: { id: { type: 'string', format: 'uuid' } },
+        },
+      },
+    },
+    async (
+      request: FastifyRequest<{ Params: { id: string } }>,
+      reply: FastifyReply,
+    ) => {
+      await teamsService.declineTeamInvite(request.user.userId, request.params.id);
+      return reply.send({ success: true, data: { message: '초대를 거절했습니다.' } });
     },
   );
 

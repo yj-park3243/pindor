@@ -23,6 +23,11 @@ class TeamHomeScreen extends ConsumerWidget {
         elevation: 0,
         actions: [
           IconButton(
+            icon: const Icon(Icons.mail_outline),
+            onPressed: () => context.push('/teams/invites'),
+            tooltip: '받은 초대',
+          ),
+          IconButton(
             icon: const Icon(Icons.add),
             onPressed: () => context.push('/teams/create'),
             tooltip: '팀 만들기',

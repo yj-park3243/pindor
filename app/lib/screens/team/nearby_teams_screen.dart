@@ -4,10 +4,13 @@ import 'package:flutter_naver_map/flutter_naver_map.dart';
 import 'package:go_router/go_router.dart';
 import 'package:geolocator/geolocator.dart';
 import '../../config/theme.dart';
+import '../../config/sports.dart';
+import '../../core/network/api_client.dart';
 import '../../core/utils/location_utils.dart';
 import '../../core/utils/permission_helper.dart';
 import '../../models/team.dart';
 import '../../providers/team_provider.dart';
+import '../../repositories/team_repository.dart';
 import '../../widgets/common/loading_indicator.dart';
 import '../../widgets/team/team_card.dart';
 import '../../widgets/common/app_toast.dart';
@@ -27,13 +30,15 @@ class _NearbyTeamsScreenState extends ConsumerState<NearbyTeamsScreen> {
   String? _selectedSport;
   bool _showMap = true;
 
-  static const _sports = [
-    {'key': '', 'label': '전체'},
-    {'key': 'SOCCER', 'label': '축구'},
-    {'key': 'BASEBALL', 'label': '야구'},
-    {'key': 'BASKETBALL', 'label': '농구'},
-    {'key': 'LOL', 'label': 'LoL'},
-  ];
+  // 팀 매칭 비허용 종목 제외한 공용 종목 목록 + '전체'
+  static const _disallowedSports = {'ROCK_PAPER_SCISSORS', 'ARM_WRESTLING'};
+
+  List<Map<String, String>> get _sports => [
+        {'key': '', 'label': '전체'},
+        ...activeSports()
+            .where((s) => !_disallowedSports.contains(s.value))
+            .map((s) => {'key': s.value, 'label': s.label}),
+      ];
 
   @override
   void initState() {
@@ -201,14 +206,14 @@ class _MapView extends StatelessWidget {
   }
 }
 
-class _TeamListView extends StatelessWidget {
+class _TeamListView extends ConsumerWidget {
   final List<Team> teams;
   final bool isLoading;
 
   const _TeamListView({required this.teams, required this.isLoading});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     if (isLoading) return const FullScreenLoading();
 
     if (teams.isEmpty) {
@@ -235,7 +240,7 @@ class _TeamListView extends StatelessWidget {
           team: teams[index],
           onTap: () => context.push('/teams/${teams[index].id}'),
           trailing: OutlinedButton(
-            onPressed: () => _showJoinDialog(context, teams[index]),
+            onPressed: () => _showJoinDialog(context, ref, teams[index]),
             style: OutlinedButton.styleFrom(
               padding:
                   const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -249,7 +254,7 @@ class _TeamListView extends StatelessWidget {
     );
   }
 
-  void _showJoinDialog(BuildContext context, Team team) {
+  void _showJoinDialog(BuildContext context, WidgetRef ref, Team team) {
     showAppCardSheet(
       context: context,
       backgroundColor: const Color(0xFF1E1E1E),
@@ -309,9 +314,18 @@ class _TeamListView extends StatelessWidget {
                 const SizedBox(width: 12),
                 Expanded(
                   child: ElevatedButton(
-                    onPressed: () {
+                    onPressed: () async {
                       Navigator.pop(ctx);
-                      AppToast.success('${team.name}에 가입 신청을 보냈습니다.');
+                      try {
+                        await ref
+                            .read(teamRepositoryProvider)
+                            .joinTeam(team.id);
+                        ref.invalidate(myTeamsProvider);
+                        AppToast.success('${team.name}에 가입했습니다!');
+                      } catch (e) {
+                        AppToast.error(
+                            extractErrorMessage(e, '가입에 실패했습니다.'));
+                      }
                     },
                     style: ElevatedButton.styleFrom(
                       backgroundColor: const Color(0xFF4F46E5),

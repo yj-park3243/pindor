@@ -36,6 +36,7 @@ export { Team } from './team.entity.js';
 export { TeamMember } from './team-member.entity.js';
 export { TeamMatchRequest } from './team-match-request.entity.js';
 export { TeamMatch } from './team-match.entity.js';
+export { TeamInvite } from './team-invite.entity.js';
 export { TeamChatRoom } from './team-chat-room.entity.js';
 export { TeamChatRoomMember } from './team-chat-room-member.entity.js';
 export { TeamChatMessage } from './team-chat-message.entity.js';

@@ -55,7 +55,9 @@ class Team {
       teamScore: json['teamScore'] as int? ?? 1000,
       isRecruiting: json['isRecruiting'] as bool? ?? true,
       status: json['status'] as String? ?? 'ACTIVE',
-      createdAt: DateTime.parse(json['createdAt'] as String),
+      // 일부 응답(주변 팀 등)에 createdAt이 없어도 크래시하지 않게 방어
+      createdAt: DateTime.tryParse(json['createdAt'] as String? ?? '') ??
+          DateTime.now(),
     );
   }
 
@@ -181,6 +183,139 @@ class TeamMember {
   }
 }
 
+/// 팀 요약 (주변 신청 목록의 상대 팀 정보 — 전체 Team 필드가 없는 응답용)
+class TeamSummary {
+  final String id;
+  final String name;
+  final String? logoUrl;
+  final int teamScore;
+  final int wins;
+  final int losses;
+  final int draws;
+  final int currentMembers;
+
+  const TeamSummary({
+    required this.id,
+    required this.name,
+    this.logoUrl,
+    required this.teamScore,
+    required this.wins,
+    required this.losses,
+    required this.draws,
+    required this.currentMembers,
+  });
+
+  factory TeamSummary.fromJson(Map<String, dynamic> json) {
+    return TeamSummary(
+      id: json['id'] as String,
+      name: json['name'] as String,
+      logoUrl: json['logoUrl'] as String?,
+      teamScore: json['teamScore'] as int? ?? 1000,
+      wins: json['wins'] as int? ?? 0,
+      losses: json['losses'] as int? ?? 0,
+      draws: json['draws'] as int? ?? 0,
+      currentMembers: json['currentMembers'] as int? ?? 0,
+    );
+  }
+}
+
+/// 팀 매칭 신청 모델 (내 팀 신청 + 주변 받은 신청 공용)
+class TeamMatchRequest {
+  final String id;
+  final String? requesterTeamId;
+  final String? sportType;
+  final String status; // WAITING | MATCHED | CANCELLED | EXPIRED
+  final String? desiredDate;
+  final String? desiredTimeSlot;
+  final String? locationName;
+  final String? message;
+  final double? distanceMeters;
+  final DateTime? expiresAt;
+  final DateTime? createdAt;
+  final TeamSummary? requesterTeam;
+
+  const TeamMatchRequest({
+    required this.id,
+    this.requesterTeamId,
+    this.sportType,
+    required this.status,
+    this.desiredDate,
+    this.desiredTimeSlot,
+    this.locationName,
+    this.message,
+    this.distanceMeters,
+    this.expiresAt,
+    this.createdAt,
+    this.requesterTeam,
+  });
+
+  factory TeamMatchRequest.fromJson(Map<String, dynamic> json) {
+    return TeamMatchRequest(
+      id: json['id'] as String,
+      requesterTeamId: json['requesterTeamId'] as String?,
+      sportType: json['sportType'] as String?,
+      status: json['status'] as String? ?? 'WAITING',
+      desiredDate: json['desiredDate'] as String?,
+      desiredTimeSlot: json['desiredTimeSlot'] as String?,
+      locationName: json['locationName'] as String?,
+      message: json['message'] as String?,
+      distanceMeters: (json['distanceMeters'] as num?)?.toDouble(),
+      expiresAt: json['expiresAt'] != null
+          ? DateTime.tryParse(json['expiresAt'] as String)
+          : null,
+      createdAt: json['createdAt'] != null
+          ? DateTime.tryParse(json['createdAt'] as String)
+          : null,
+      requesterTeam: json['requesterTeam'] != null
+          ? TeamSummary.fromJson(json['requesterTeam'] as Map<String, dynamic>)
+          : null,
+    );
+  }
+
+  bool get isWaiting => status == 'WAITING';
+}
+
+/// 팀 초대 모델
+class TeamInvite {
+  final String id;
+  final String teamId;
+  final String status; // PENDING | ACCEPTED | DECLINED | EXPIRED
+  final DateTime? expiresAt;
+  final DateTime? createdAt;
+  final Team? team;
+  final User? inviter;
+
+  const TeamInvite({
+    required this.id,
+    required this.teamId,
+    required this.status,
+    this.expiresAt,
+    this.createdAt,
+    this.team,
+    this.inviter,
+  });
+
+  factory TeamInvite.fromJson(Map<String, dynamic> json) {
+    return TeamInvite(
+      id: json['id'] as String,
+      teamId: json['teamId'] as String,
+      status: json['status'] as String? ?? 'PENDING',
+      expiresAt: json['expiresAt'] != null
+          ? DateTime.tryParse(json['expiresAt'] as String)
+          : null,
+      createdAt: json['createdAt'] != null
+          ? DateTime.tryParse(json['createdAt'] as String)
+          : null,
+      team: json['team'] != null
+          ? Team.fromJson(json['team'] as Map<String, dynamic>)
+          : null,
+      inviter: json['inviter'] != null
+          ? User.fromJson(json['inviter'] as Map<String, dynamic>)
+          : null,
+    );
+  }
+}
+
 /// 팀 매칭 모델
 class TeamMatch {
   final String id;
@@ -191,7 +326,8 @@ class TeamMatch {
   final int? homeScore;
   final int? awayScore;
   final String? winnerTeamId;
-  final String resultStatus; // PENDING | HOME_WIN | AWAY_WIN | DRAW
+  final String resultStatus; // PENDING | PROOF_UPLOADED | VERIFIED | DISPUTED
+  final String? resultSubmittedByTeamId; // 결과 맞대조: 점수를 제출한 팀
   final Team? homeTeam;
   final Team? awayTeam;
   final String? scheduledDate;
@@ -211,6 +347,7 @@ class TeamMatch {
     this.awayScore,
     this.winnerTeamId,
     required this.resultStatus,
+    this.resultSubmittedByTeamId,
     this.homeTeam,
     this.awayTeam,
     this.scheduledDate,
@@ -232,6 +369,7 @@ class TeamMatch {
       awayScore: json['awayScore'] as int?,
       winnerTeamId: json['winnerTeamId'] as String?,
       resultStatus: json['resultStatus'] as String? ?? 'PENDING',
+      resultSubmittedByTeamId: json['resultSubmittedByTeamId'] as String?,
       homeTeam: json['homeTeam'] != null
           ? Team.fromJson(json['homeTeam'] as Map<String, dynamic>)
           : null,
@@ -249,9 +387,14 @@ class TeamMatch {
 
   bool get isPending => status == 'PENDING';
   bool get isAccepted => status == 'ACCEPTED';
+  bool get isChat => status == 'CHAT';
   bool get isConfirmed => status == 'CONFIRMED';
   bool get isCompleted => status == 'COMPLETED';
   bool get isCancelled => status == 'CANCELLED';
+  bool get isDisputed => status == 'DISPUTED';
+
+  /// 결과가 제출되어 상대 팀 확인 대기 중인지 (맞대조)
+  bool get isResultPendingConfirm => resultStatus == 'PROOF_UPLOADED';
 
   String get statusDisplayName {
     switch (status) {
@@ -259,12 +402,16 @@ class TeamMatch {
         return '요청 중';
       case 'ACCEPTED':
         return '수락됨';
+      case 'CHAT':
+        return '일정 조율 중';
       case 'CONFIRMED':
         return '경기 확정';
       case 'COMPLETED':
         return '경기 완료';
       case 'CANCELLED':
         return '취소됨';
+      case 'DISPUTED':
+        return '결과 분쟁 중';
       default:
         return status;
     }

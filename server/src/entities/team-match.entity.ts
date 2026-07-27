@@ -63,6 +63,10 @@ export class TeamMatch {
   @Column({ name: 'result_status', type: 'enum', enum: GameResultStatus, enumName: 'GameResultStatus', default: GameResultStatus.PENDING })
   resultStatus!: GameResultStatus;
 
+  // 결과 맞대조: 점수를 제출한 팀. 상대 팀 리더가 확인해야 COMPLETED + 점수 반영
+  @Column({ name: 'result_submitted_by_team_id', type: 'uuid', nullable: true })
+  resultSubmittedByTeamId!: string | null;
+
   @Column({ name: 'confirmed_at', type: 'timestamptz', nullable: true })
   confirmedAt!: Date | null;
 

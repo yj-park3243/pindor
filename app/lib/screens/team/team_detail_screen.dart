@@ -435,7 +435,7 @@ class _MatchTab extends ConsumerWidget {
         children: [
           if (isLeader)
             Padding(
-              padding: const EdgeInsets.only(bottom: 16),
+              padding: const EdgeInsets.only(bottom: 8),
               child: OutlinedButton.icon(
                 onPressed: () =>
                     context.push('/teams/$teamId/match/request'),
@@ -443,6 +443,16 @@ class _MatchTab extends ConsumerWidget {
                 label: const Text('팀 매칭 요청'),
               ),
             ),
+
+          // 받은/보낸 신청 확인·수락 (매치 목록 화면의 '신청' 탭)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 16),
+            child: ElevatedButton.icon(
+              onPressed: () => context.push('/teams/$teamId/matches'),
+              icon: const Icon(Icons.inbox_outlined),
+              label: const Text('매치 신청함 (받은 신청 수락)'),
+            ),
+          ),
 
           if (matchesState.isLoading)
             const FullScreenLoading()

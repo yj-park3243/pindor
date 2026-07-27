@@ -1,13 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:pull_down_button/pull_down_button.dart';
 import '../../config/theme.dart';
-import '../../core/utils/permission_helper.dart';
-import '../../models/message.dart';
 import '../../providers/auth_provider.dart';
-import '../../providers/chat_provider.dart';
-import '../../repositories/upload_repository.dart';
+import '../../providers/team_provider.dart';
 import '../../widgets/chat/message_bubble.dart';
 import '../../widgets/chat/chat_input_bar.dart';
 import '../../widgets/common/loading_indicator.dart';
@@ -46,32 +42,9 @@ class _TeamChatScreenState extends ConsumerState<TeamChatScreen> {
     });
   }
 
-  Future<void> _sendImage() async {
-    if (!mounted) return;
-
-    final picker = ImagePicker();
-    final image = await picker.pickImage(
-      source: ImageSource.gallery,
-      imageQuality: 80,
-    );
-    if (image == null) return;
-
-    try {
-      final uploadRepo = ref.read(uploadRepositoryProvider);
-      final url = await uploadRepo.uploadProfileImage(image.path);
-      await ref
-          .read(chatMessagesProvider(widget.roomId).notifier)
-          .sendImageMessage(url);
-    } catch (e) {
-      if (mounted) {
-        AppToast.error('이미지 전송 실패');
-      }
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
-    final messagesAsync = ref.watch(chatMessagesProvider(widget.roomId));
+    final messagesAsync = ref.watch(teamChatMessagesProvider(widget.roomId));
     final currentUser = ref.watch(currentUserProvider);
 
     return Scaffold(
@@ -141,15 +114,17 @@ class _TeamChatScreenState extends ConsumerState<TeamChatScreen> {
             ),
           ),
 
-          // ─── 입력바 ───
+          // ─── 입력바 (팀 채팅은 텍스트 전용) ───
           ChatInputBar(
             onSendText: (text) async {
-              await ref
-                  .read(chatMessagesProvider(widget.roomId).notifier)
-                  .sendTextMessage(text);
+              final ok = await ref
+                  .read(teamChatMessagesProvider(widget.roomId).notifier)
+                  .sendText(text);
+              if (!ok && mounted) {
+                AppToast.error('전송에 실패했어요. 연결 상태를 확인해 주세요.');
+              }
               _scrollToBottom();
             },
-            onPlusPressed: _sendImage,
           ),
         ],
       ),

@@ -14,8 +14,8 @@ export const createTeamSchema = z.object({
   latitude: z.number().min(-90).max(90).optional(),
   longitude: z.number().min(-180).max(180).optional(),
   activityRegion: z.string().max(100).optional(),
-  minMembers: z.number().int().min(2).max(50).default(3),
-  maxMembers: z.number().int().min(2).max(50).default(11),
+  minMembers: z.number().int().min(2).max(4).default(2),
+  maxMembers: z.number().int().min(2).max(4).default(4),
 }).refine(
   (data) => data.minMembers <= data.maxMembers,
   { message: '최소 인원은 최대 인원보다 작거나 같아야 합니다.', path: ['minMembers'] },
@@ -33,8 +33,8 @@ export const updateTeamSchema = z.object({
   latitude: z.number().min(-90).max(90).optional(),
   longitude: z.number().min(-180).max(180).optional(),
   activityRegion: z.string().max(100).optional().nullable(),
-  minMembers: z.number().int().min(2).max(50).optional(),
-  maxMembers: z.number().int().min(2).max(50).optional(),
+  minMembers: z.number().int().min(2).max(4).optional(),
+  maxMembers: z.number().int().min(2).max(4).optional(),
   isRecruiting: z.boolean().optional(),
 });
 
@@ -61,6 +61,34 @@ export const createTeamMatchRequestSchema = z.object({
   locationName: z.string().max(255).optional(),
   radiusKm: z.number().min(1).max(100).default(20),
   message: z.string().max(500).optional(),
+});
+
+// ─────────────────────────────────────
+// 팀 매칭 요청 수락 / 조회
+// ─────────────────────────────────────
+
+export const acceptTeamMatchRequestSchema = z.object({
+  teamId: z.string().uuid('올바른 팀 ID 형식이 아닙니다.'),
+});
+
+export const teamMatchRequestsQuerySchema = z.object({
+  teamId: z.string().uuid(),
+});
+
+// ─────────────────────────────────────
+// 팀 초대
+// ─────────────────────────────────────
+
+export const createTeamInviteSchema = z.object({
+  nickname: z.string().min(1, '닉네임을 입력해 주세요.').max(20),
+});
+
+// ─────────────────────────────────────
+// 팀 경기 결과 확인 (맞대조)
+// ─────────────────────────────────────
+
+export const confirmTeamResultSchema = z.object({
+  accept: z.boolean(),
 });
 
 // ─────────────────────────────────────
@@ -151,6 +179,10 @@ export type CreateTeamDto = z.infer<typeof createTeamSchema>;
 export type UpdateTeamDto = z.infer<typeof updateTeamSchema>;
 export type ChangeRoleDto = z.infer<typeof changeRoleSchema>;
 export type CreateTeamMatchRequestDto = z.infer<typeof createTeamMatchRequestSchema>;
+export type AcceptTeamMatchRequestDto = z.infer<typeof acceptTeamMatchRequestSchema>;
+export type TeamMatchRequestsQuery = z.infer<typeof teamMatchRequestsQuerySchema>;
+export type CreateTeamInviteDto = z.infer<typeof createTeamInviteSchema>;
+export type ConfirmTeamResultDto = z.infer<typeof confirmTeamResultSchema>;
 export type SubmitTeamResultDto = z.infer<typeof submitTeamResultSchema>;
 export type CreateTeamPostDto = z.infer<typeof createTeamPostSchema>;
 export type UpdateTeamPostDto = z.infer<typeof updateTeamPostSchema>;
