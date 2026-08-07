@@ -666,7 +666,8 @@ class _MainTabScreenState extends ConsumerState<MainTabScreen> with WidgetsBindi
                   BottomNavigationBarItem(icon: Icon(CupertinoIcons.sportscourt_fill), label: '매칭'),
                   // [임시 비활성] 룸 탭 — 나중에 복구 (router StatefulShellBranch 도 같이)
                   // BottomNavigationBarItem(icon: Icon(CupertinoIcons.person_3_fill), label: '번개'),
-                  BottomNavigationBarItem(icon: Icon(CupertinoIcons.person_2_fill), label: '팀'),
+                  // [임시 숨김] 팀 탭 — 심사용, 나중에 복구 (router StatefulShellBranch 도 같이)
+                  // BottomNavigationBarItem(icon: Icon(CupertinoIcons.person_2_fill), label: '팀'),
                   BottomNavigationBarItem(icon: Icon(CupertinoIcons.person_fill), label: '마이'),
                 ],
               )
@@ -690,10 +691,11 @@ class _MainTabScreenState extends ConsumerState<MainTabScreen> with WidgetsBindi
           //   icon: 'person.3.fill',
           //   label: '번개',
           // ),
-          const AdaptiveNavigationDestination(
-            icon: 'person.2.fill',
-            label: '팀',
-          ),
+          // [임시 숨김] 팀 탭 — 심사용, 나중에 복구
+          // const AdaptiveNavigationDestination(
+          //   icon: 'person.2.fill',
+          //   label: '팀',
+          // ),
           const AdaptiveNavigationDestination(
             icon: 'person.fill',
             label: '마이',
@@ -733,11 +735,12 @@ class _MainTabScreenState extends ConsumerState<MainTabScreen> with WidgetsBindi
             //   selectedIcon: Icon(Icons.groups_rounded, color: AppTheme.primaryColor),
             //   label: '번개',
             // ),
-            NavigationDestination(
-              icon: const Icon(Icons.groups_outlined),
-              selectedIcon: Icon(Icons.groups_rounded, color: AppTheme.primaryColor),
-              label: '팀',
-            ),
+            // [임시 숨김] 팀 탭 — 심사용, 나중에 복구
+            // NavigationDestination(
+            //   icon: const Icon(Icons.groups_outlined),
+            //   selectedIcon: Icon(Icons.groups_rounded, color: AppTheme.primaryColor),
+            //   label: '팀',
+            // ),
             NavigationDestination(
               icon: const Icon(Icons.person_outline),
               selectedIcon: Icon(Icons.person_rounded, color: AppTheme.primaryColor),

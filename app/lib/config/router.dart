@@ -44,19 +44,20 @@ import '../screens/profile/auto_match_settings_screen.dart';
 import '../screens/profile/inquiry_screen.dart';
 import '../screens/profile/secret_screen.dart';
 import '../screens/dev/ad_test_screen.dart';
-import '../screens/team/team_home_screen.dart';
-import '../screens/team/create_team_screen.dart';
-import '../screens/team/team_detail_screen.dart';
-import '../screens/team/team_manage_screen.dart';
-import '../screens/team/team_match_request_screen.dart';
-import '../screens/team/team_match_list_screen.dart';
+// [임시 숨김] 팀 탭 Branch 주석과 함께 비활성 — 나중에 복구
+// import '../screens/team/team_home_screen.dart';
+// import '../screens/team/create_team_screen.dart';
+// import '../screens/team/team_detail_screen.dart';
+// import '../screens/team/team_manage_screen.dart';
+// import '../screens/team/team_match_request_screen.dart';
+// import '../screens/team/team_match_list_screen.dart';
 import '../screens/team/team_match_detail_screen.dart';
 import '../screens/team/team_chat_screen.dart';
-import '../screens/team/team_board_screen.dart';
-import '../screens/team/team_post_detail_screen.dart';
-import '../screens/team/team_create_post_screen.dart';
-import '../screens/team/nearby_teams_screen.dart';
-import '../screens/team/team_invites_screen.dart';
+// import '../screens/team/team_board_screen.dart';
+// import '../screens/team/team_post_detail_screen.dart';
+// import '../screens/team/team_create_post_screen.dart';
+// import '../screens/team/nearby_teams_screen.dart';
+// import '../screens/team/team_invites_screen.dart';
 import '../screens/notices/notice_list_screen.dart';
 import '../screens/notices/notice_detail_screen.dart';
 import '../screens/ranking/league_ranking_screen.dart';
@@ -379,78 +380,78 @@ final routerProvider = Provider<GoRouter>((ref) {
           //   ],
           // ),
 
-          // Branch 3: 팀 탭 (2:2 팀 매칭)
-          StatefulShellBranch(
-            routes: [
-              GoRoute(
-                path: AppRoutes.teams,
-                builder: (context, state) => const TeamHomeScreen(),
-                routes: [
-                  GoRoute(
-                    path: 'create',
-                    builder: (context, state) => const CreateTeamScreen(),
-                  ),
-                  GoRoute(
-                    path: 'nearby',
-                    builder: (context, state) => const NearbyTeamsScreen(),
-                  ),
-                  GoRoute(
-                    path: 'invites',
-                    builder: (context, state) => const TeamInvitesScreen(),
-                  ),
-                  GoRoute(
-                    path: ':id',
-                    builder: (context, state) => TeamDetailScreen(
-                      teamId: state.pathParameters['id']!,
-                    ),
-                    routes: [
-                      GoRoute(
-                        path: 'manage',
-                        builder: (context, state) => TeamManageScreen(
-                          teamId: state.pathParameters['id']!,
-                        ),
-                      ),
-                      GoRoute(
-                        path: 'match/request',
-                        builder: (context, state) => TeamMatchRequestScreen(
-                          teamId: state.pathParameters['id']!,
-                        ),
-                      ),
-                      GoRoute(
-                        path: 'matches',
-                        builder: (context, state) => TeamMatchListScreen(
-                          teamId: state.pathParameters['id']!,
-                        ),
-                      ),
-                      GoRoute(
-                        path: 'board',
-                        builder: (context, state) => TeamBoardScreen(
-                          teamId: state.pathParameters['id']!,
-                        ),
-                        routes: [
-                          GoRoute(
-                            path: 'write',
-                            builder: (context, state) => TeamCreatePostScreen(
-                              teamId: state.pathParameters['id']!,
-                            ),
-                          ),
-                          GoRoute(
-                            path: ':postId',
-                            builder: (context, state) => TeamPostDetailScreen(
-                              teamId: state.pathParameters['id']!,
-                              postId: state.pathParameters['postId']!,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ],
-          ),
+          // [임시 숨김] 팀 탭 Branch — 심사용, 나중에 복구 (main_tab_screen 3곳도 같이)
+          // StatefulShellBranch(
+          //   routes: [
+          //     GoRoute(
+          //       path: AppRoutes.teams,
+          //       builder: (context, state) => const TeamHomeScreen(),
+          //       routes: [
+          //         GoRoute(
+          //           path: 'create',
+          //           builder: (context, state) => const CreateTeamScreen(),
+          //         ),
+          //         GoRoute(
+          //           path: 'nearby',
+          //           builder: (context, state) => const NearbyTeamsScreen(),
+          //         ),
+          //         GoRoute(
+          //           path: 'invites',
+          //           builder: (context, state) => const TeamInvitesScreen(),
+          //         ),
+          //         GoRoute(
+          //           path: ':id',
+          //           builder: (context, state) => TeamDetailScreen(
+          //             teamId: state.pathParameters['id']!,
+          //           ),
+          //           routes: [
+          //             GoRoute(
+          //               path: 'manage',
+          //               builder: (context, state) => TeamManageScreen(
+          //                 teamId: state.pathParameters['id']!,
+          //               ),
+          //             ),
+          //             GoRoute(
+          //               path: 'match/request',
+          //               builder: (context, state) => TeamMatchRequestScreen(
+          //                 teamId: state.pathParameters['id']!,
+          //               ),
+          //             ),
+          //             GoRoute(
+          //               path: 'matches',
+          //               builder: (context, state) => TeamMatchListScreen(
+          //                 teamId: state.pathParameters['id']!,
+          //               ),
+          //             ),
+          //             GoRoute(
+          //               path: 'board',
+          //               builder: (context, state) => TeamBoardScreen(
+          //                 teamId: state.pathParameters['id']!,
+          //               ),
+          //               routes: [
+          //                 GoRoute(
+          //                   path: 'write',
+          //                   builder: (context, state) => TeamCreatePostScreen(
+          //                     teamId: state.pathParameters['id']!,
+          //                   ),
+          //                 ),
+          //                 GoRoute(
+          //                   path: ':postId',
+          //                   builder: (context, state) => TeamPostDetailScreen(
+          //                     teamId: state.pathParameters['id']!,
+          //                     postId: state.pathParameters['postId']!,
+          //                   ),
+          //                 ),
+          //               ],
+          //             ),
+          //           ],
+          //         ),
+          //       ],
+          //     ),
+          //   ],
+          // ),
 
-          // Branch 4: 마이 탭 (팀 브랜치 신설로 인덱스 3 → 4)
+          // Branch 3: 마이 탭 (팀 탭 임시 숨김으로 인덱스 4 → 3)
           StatefulShellBranch(
             routes: [
               GoRoute(
