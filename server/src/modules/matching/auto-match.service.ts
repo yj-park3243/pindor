@@ -76,6 +76,7 @@ interface PairWaiter {
   pinLng: number;
   sportType: string;
   nickname: string;
+  lastLoginAt: Date;
   autoMatchSchedule: Record<string, [string, string][]> | null;
 }
 
@@ -207,6 +208,7 @@ export class AutoMatchService {
         ST_X(tp.center::geometry) AS "pinLng",
         amt.sport_type::text AS "sportType",
         u.nickname,
+        u.last_login_at AS "lastLoginAt",
         ns.auto_match_schedule AS "autoMatchSchedule"
       FROM auto_match_targets amt
       JOIN users u ON u.id = amt.user_id
@@ -315,13 +317,16 @@ export class AutoMatchService {
               if (dice !== 7 && dice !== 11 && dice !== 19) continue; // 이 쌍 미당첨 — 다음 후보로
             }
 
-            // 페어 성립 — 점수 낮은 x 에게 먼저 제안, y 가 최종확인
+            // 페어 성립 — 더 최근에 접속한 쪽을 B(먼저 응답)로.
+            // B 무응답 타임아웃이 성사 최대 병목이라, 반응 확률이 높은 쪽에 먼저 묻는다.
+            const [first, second] =
+              new Date(x.lastLoginAt) >= new Date(y.lastLoginAt) ? [x, y] : [y, x];
             usedProfiles.add(x.sportsProfileId);
             usedProfiles.add(y.sportsProfileId);
             usedUsers.add(x.userId);
             usedUsers.add(y.userId);
             try {
-              await this.createPairOffer(x, y);
+              await this.createPairOffer(first, second);
             } catch (err) {
               console.error(
                 '[AutoMatch] createPairOffer failed:',
@@ -583,6 +588,7 @@ export class AutoMatchService {
           u.birth_date AS "birthDate",
           amt.pin_id AS "pinId",
           ns.auto_match_schedule AS "autoMatchSchedule",
+          (u.last_login_at > NOW() - INTERVAL '3 days') AS "isRecentActive",
           ST_Distance(cfp.center, rp.center) AS "dist"
         FROM auto_match_targets amt
         JOIN users u ON u.id = amt.user_id
@@ -656,7 +662,8 @@ export class AutoMatchService {
           )
         ORDER BY sp.id, ST_Distance(cfp.center, rp.center) ASC
       ) cand
-      ORDER BY ABS(cand."currentScore" - $8) ASC, cand."dist" ASC
+      -- 3일 내 접속 후보 우선 타진 — 무응답 타임아웃(offer 사망 1위 원인) 완화
+      ORDER BY cand."isRecentActive" DESC, ABS(cand."currentScore" - $8) ASC, cand."dist" ASC
       LIMIT 30`,
       [
         request.pinId,

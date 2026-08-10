@@ -98,6 +98,14 @@ interface Waiter {
   label: string;
 }
 
+// B(먼저 제안받는 쪽) = 더 최근 접속자 규칙 검증용 — 접속시각을 명시 제어
+async function setLastLogin(userId: string, hoursAgo: number): Promise<void> {
+  await AppDataSource.query(
+    `UPDATE users SET last_login_at = NOW() - make_interval(hours => $2) WHERE id = $1::uuid`,
+    [userId, hoursAgo],
+  );
+}
+
 async function createWaiter(
   rating: number,
   idx: number,
@@ -333,6 +341,11 @@ async function main() {
         await createWaiter(1200, 2, pinId),
         await createWaiter(1300, 3, pinId),
       ];
+      // B(먼저 제안) = 더 최근 접속자: r1100·r1300 을 최근(1h), r1000·r1200 을 3일 전으로
+      await setLastLogin(w[0].userId, 72);
+      await setLastLogin(w[1].userId, 1);
+      await setLastLogin(w[2].userId, 72);
+      await setLastLogin(w[3].userId, 1);
       const pids = w.map((x) => x.profileId);
       await svc.runPairing();
       const offers = await activeOffers(pids);
@@ -340,12 +353,12 @@ async function main() {
       const pairs = offers
         .map((o) => `${labelOf.get(o.firstProfileId)}→${labelOf.get(o.secondProfileId)}`)
         .sort();
-      // 기대: 점수 가까운 순 (1000,1100) (1200,1300). 먼저제안=점수낮은쪽.
+      // 기대: 점수 가까운 순 (1000,1100) (1200,1300). 먼저제안=최근접속쪽(r1100·r1300).
       const pass =
         offers.length === 2 &&
-        pairs.includes('r1000→r1100') &&
-        pairs.includes('r1200→r1300');
-      record('1. 4명 → 2페어 생성 + 점수 낮은 쪽이 먼저 제안받음', pass, `페어(먼저→확인): [${pairs.join(', ')}]`);
+        pairs.includes('r1100→r1000') &&
+        pairs.includes('r1300→r1200');
+      record('1. 4명 → 2페어 생성 + 최근 접속 쪽이 먼저 제안받음', pass, `페어(먼저→확인): [${pairs.join(', ')}]`);
     }
 
     // ── Case 2: 거절 시 1회성 종료 (다음 후보 안 찾음) ──
@@ -434,12 +447,16 @@ async function main() {
     // ── Case 5: 일일 한도 — 한도 도달자는 풀에서 제외 ──
     await cleanup();
     {
-      // 3명, daily_limit=1. 1라운드: 점수 낮은 r1000 이 먼저 제안받음(candidate).
+      // 3명, daily_limit=1. 1라운드: 최근 접속자 r1000 이 먼저 제안받음(candidate).
       const w = [
         await createWaiter(1000, 0, pinId, { dailyLimit: 1 }),
         await createWaiter(1100, 1, pinId, { dailyLimit: 1 }),
         await createWaiter(1200, 2, pinId, { dailyLimit: 1 }),
       ];
+      // B=최근접속 규칙에서 r1000 이 first 가 되도록 접속시각 고정
+      await setLastLogin(w[0].userId, 1);
+      await setLastLogin(w[1].userId, 48);
+      await setLastLogin(w[2].userId, 48);
       const pids = w.map((x) => x.profileId);
       const labelOf = new Map(w.map((x) => [x.profileId, x.label]));
       await svc.runPairing();
